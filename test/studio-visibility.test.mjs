@@ -131,7 +131,7 @@ test("every social layout renders the slide's swipe text in the carousel canvas 
 });
 
 test("editorial previews and exports use the saved headline accent", () => {
-  for (const templateId of ["social-bold-opener", "social-split-editorial", "social-cloud-statement"]) {
+  for (const templateId of ["social-bold-opener", "social-split-editorial", "social-cloud-statement", "event-bold-opener"]) {
     const {content} = createStudioProject(templateId);
     for (const editorMode of [true, false]) {
       const markup = renderToStaticMarkup(React.createElement(EventPreview, {

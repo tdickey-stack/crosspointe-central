@@ -936,6 +936,64 @@ test("the Studio client assigns revision one while migrating a legacy Social Pos
   }
 });
 
+test("Bold Opener events save and reopen their event details, accent and artwork references", async () => {
+  const context = environment.authenticatedContext("owner");
+  const firestore = context.firestore();
+  const cloud = createStudioCloud({
+    auth: {}, firestore, storage: context.storage(), user: {uid: "owner"},
+  });
+  const project = createStudioProject("event-bold-opener");
+  const id = project.id;
+  project.name = "Community Night";
+  Object.assign(project.content, {
+    title: "Community Night", date: "NOVEMBER 10", time: "6 PM",
+    location: "Central", cta: "Register today", accentTextColor: "#CE7733",
+  });
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    await cloud.saveProject(project);
+    const [listed] = await cloud.loadProjects();
+    assert.equal(listed.id, id);
+    assert.equal(listed.templateId, "event-bold-opener");
+    assert.equal(listed.content.fontKey, "bebas-neue");
+    assert.equal(listed.content.accentTextColor, "#ce7733");
+    assert.equal(listed.content.cta, "Register today");
+    const logoPath = `studio-projects/${id}/logo.png`;
+    const photoPath = `studio-projects/${id}/background.jpg`;
+    Object.assign(listed.content, {
+      heroMode: "logo",
+      heroLogoSource: "upload", heroLogoStoragePath: logoPath, heroLogoName: "Event mark",
+      backgroundImageSource: "upload", backgroundImageStoragePath: photoPath,
+    });
+    await cloud.saveProject(listed);
+    const reopened = await cloud.loadProject(id);
+    assert.equal(reopened.content.date, "NOVEMBER 10");
+    assert.equal(reopened.content.time, "6 PM");
+    assert.equal(reopened.content.location, "Central");
+    assert.equal(reopened.content.heroLogoStoragePath, logoPath);
+    assert.equal(reopened.content.backgroundImageStoragePath, photoPath);
+    assert.equal(reopened.content.accentTextColor, "#ce7733");
+    reopened.content.accentTextColor = "";
+    const cleared = await cloud.saveProject(reopened);
+    assert.equal((await cloud.loadProject(id)).content.accentTextColor, undefined);
+    const reference = firestore.doc(`centralStudioProjects/${id}`);
+    for (const changes of [
+      {"content.swipeCue": "arrow"},
+      {"content.composition": "pointe-glass"},
+      {"content.accentTextColor": "yellow"},
+    ]) {
+      await assertFails(reference.update({
+        ...changes, revision: cleared._cloudRevision + 1,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test("event projects accept valid sources and reject cross-project upload paths", async () => {
   const db = environment.authenticatedContext("owner").firestore();
   const reference = db.doc("centralStudioProjects/event-a");

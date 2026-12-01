@@ -13,7 +13,7 @@ import {
   getBrandColor,
   getEventPalette,
   getEventFont,
-  getSocialAccentTextColor,
+  getGraphicAccentTextColor,
   getSocialProjectSlides,
   getSocialSwipeCue,
   getTemplateById,
@@ -1924,7 +1924,6 @@ function SocialPostContent({
       <div
         ref={layoutRef}
         className={`editorial-layout${hasAttribution ? " has-supporting-text" : ""}${cueSpacing}`}
-        style={{"--editorial-accent": getSocialAccentTextColor(content, template.id)}}
       >
         <div className="editorial-brand">{mark}</div>
         <div className="editorial-kicker-slot" data-statement-fit="the context label">
@@ -2178,6 +2177,7 @@ export function EventPreview({
       onClick={editorMode ? () => onSelectField("") : undefined}
       style={{
         ...backgroundStyle,
+        "--editorial-accent": getGraphicAccentTextColor(content, template.id),
         "--event-display-font": `"${displayFont.family}"`,
         "--event-global-font-weight": selectedFontWeight?.weight || undefined,
         "--event-logo-scale": Math.min(

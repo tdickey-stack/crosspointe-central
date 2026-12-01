@@ -68,7 +68,7 @@ import {
   getEventCompositionOptions,
   getEventFontOptions,
   getProjectWarnings,
-  getSocialAccentTextColor,
+  getGraphicAccentTextColor,
   getSocialProjectSlides,
   getSocialSwipeCue,
   getTemplateById,
@@ -79,7 +79,6 @@ import {
   migrateLegacyStudioProject,
   normalizeEventComposition,
   supportsHeroLogoTemplate,
-  supportsSocialAccentTextColor,
   textToLines,
 } from "./templates.js";
 import "./studio.css";
@@ -1319,9 +1318,7 @@ function EventQuickToolbar({
   const isSocial = isSocialTemplateId(templateId);
   const template = getTemplateById(templateId);
   const isSmallGroupLeader = template.variant === "small-group-leader";
-  const accentColor = supportsSocialAccentTextColor(templateId)
-    ? getSocialAccentTextColor(content, templateId)
-    : null;
+  const accentColor = getGraphicAccentTextColor(content, templateId);
   const supportsHeroLogo = supportsHeroLogoTemplate(templateId);
   const alignment = content.textAlignment || "left";
   const fontOptions = getEventFontOptions(templateId);

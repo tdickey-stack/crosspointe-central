@@ -33,13 +33,13 @@ import {
   getTemplateById,
   getProjectWarnings,
   getSocialProjectSlides,
-  getSocialAccentTextColor,
+  getGraphicAccentTextColor,
   getSocialSwipeCue,
   isGraphicTemplateId,
   isSocialTemplateId,
   migrateLegacyStudioProject,
   supportsHeroLogoTemplate,
-  supportsSocialAccentTextColor,
+  supportsGraphicAccentTextColor,
 } from "../src/studio/templates.js";
 import {
   EVENT_TEXT_FIELDS,
@@ -107,6 +107,7 @@ test("event templates share title fitting and custom hero logos", () => {
     eventTemplates.map((template) => template.id),
     [
       "event-signal-stack",
+      "event-bold-opener",
       "event-rally-poster",
       "event-future-block",
       "event-pointe-glass",
@@ -147,6 +148,28 @@ test("event templates share title fitting and custom hero logos", () => {
     createStudioProject("event-future-block").content.fontKey,
     "unbounded",
   );
+});
+
+test("Bold Opener saves as an event with event fields, three formats, and a resettable headline accent", () => {
+  const project = createStudioProject("event-bold-opener");
+  const template = getTemplateById(project.templateId);
+  assert.equal(template.kind, "event");
+  assert.deepEqual(template.formats, ["1:1", "4:5", "16:9"]);
+  assert.equal(getGraphicTextFields(template), EVENT_TEXT_FIELDS);
+  assert.deepEqual(getProjectWarnings(project), []);
+  assert.equal(getGraphicAccentTextColor(project.content, template.id), "#ffe228");
+  for (const format of ["square", "portrait", "screen"]) {
+    Object.assign(project.content, {format, accentTextColor: "#4BC3A7"});
+    const payload = projectForCloud(project, "studio-admin");
+    assert.equal(payload.content.format, format);
+    assert.equal(payload.content.accentTextColor, "#4bc3a7");
+    assert.equal(payload.content.date, project.content.date);
+    assert.equal(payload.content.time, project.content.time);
+    assert.equal(payload.content.location, project.content.location);
+    assert.equal(payload.postMode, undefined);
+  }
+  project.content.accentTextColor = "";
+  assert.equal(projectForCloud(project, "studio-admin").content.accentTextColor, undefined);
 });
 
 function eventProject() {
@@ -433,20 +456,20 @@ test("editorial text colors reset to each layout's default and retain explicit c
   for (const [id, defaultColor] of Object.entries(defaults)) {
     const project = createStudioProject(id);
     const [slide] = getSocialProjectSlides(project);
-    assert.equal(supportsSocialAccentTextColor(id), true);
-    assert.equal(getSocialAccentTextColor(slide.content, id), defaultColor);
+    assert.equal(supportsGraphicAccentTextColor(id), true);
+    assert.equal(getGraphicAccentTextColor(slide.content, id), defaultColor);
     slide.content.accentTextColor = "#C573FE";
     const switched = applySocialSlideTemplate(slide, "social-quote");
-    assert.equal(supportsSocialAccentTextColor(switched.templateId), false);
-    assert.equal(getSocialAccentTextColor(switched.content, switched.templateId), undefined);
+    assert.equal(supportsGraphicAccentTextColor(switched.templateId), false);
+    assert.equal(getGraphicAccentTextColor(switched.content, switched.templateId), undefined);
     assert.equal(socialSlideForCloud(switched, id, project.id, "carousel").content.accentTextColor, "#c573fe");
     assert.equal(socialSlideForCloud(switched, id, project.id, "single").content.accentTextColor, undefined);
     const back = applySocialSlideTemplate(switched, id);
-    assert.equal(getSocialAccentTextColor(back.content, id), "#c573fe");
+    assert.equal(getGraphicAccentTextColor(back.content, id), "#c573fe");
     assert.equal(socialSlideForCloud(back, id, project.id, "single").content.accentTextColor, "#c573fe");
     for (const value of ["", "red", "#abc", "#ffe228ff"]) {
       back.content.accentTextColor = value;
-      assert.equal(getSocialAccentTextColor(back.content, id), defaultColor);
+      assert.equal(getGraphicAccentTextColor(back.content, id), defaultColor);
       assert.equal(socialSlideForCloud(back, id, project.id, "carousel").content.accentTextColor, undefined);
     }
   }

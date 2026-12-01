@@ -515,7 +515,7 @@ service cloud.firestore {
       return templateId.matches(
         "^(event-promotion|event-signal-stack|event-rally-poster|" +
         "event-future-block|event-pointe-glass|event-center-stage|" +
-        "event-timeless-center|" +
+        "event-timeless-center|event-bold-opener|" +
         "event-editorial-invitation|event-scripted-welcome)$"
       );
     }
@@ -547,7 +547,7 @@ service cloud.firestore {
         "color-overlay|flat)|" +
         "event-scripted-welcome:" +
         "(welcome-halo|welcome-arch|welcome-ribbons|color-overlay|flat)|" +
-        "document-small-group-leader:groups-gradient" +
+        "event-bold-opener:flat|document-small-group-leader:groups-gradient" +
         ")$"
       );
     }
@@ -914,7 +914,7 @@ service cloud.firestore {
         data.templateId.matches(
           "^(policy-document|event-promotion|event-signal-stack|" +
           "event-rally-poster|event-future-block|event-pointe-glass|" +
-          "event-center-stage|" +
+          "event-center-stage|event-bold-opener|" +
           "event-timeless-center|event-editorial-invitation|" +
           "event-scripted-welcome|social-scripture|social-quote|" +
           "social-statement|" +
@@ -935,7 +935,11 @@ service cloud.firestore {
         (
           data.templateId == "policy-document" ?
             validPolicyContent(data.content) :
-            !data.content.keys().hasAny(["swipeCue", "accentTextColor"]) &&
+            !("swipeCue" in data.content) &&
+            (!("accentTextColor" in data.content) || (
+              data.templateId == "event-bold-opener" &&
+              data.content.accentTextColor.matches("^#[0-9a-f]{6}$")
+            )) &&
             validEventContent(data.content, projectId, data.templateId)
         );
     }

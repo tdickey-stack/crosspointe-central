@@ -23,14 +23,15 @@ export function getSocialSwipeCue(content, templateId) {
 }
 
 export const EDITORIAL_YELLOW = "#ffe228";
-const SOCIAL_ACCENT_TEXT_DEFAULTS = {
+const GRAPHIC_ACCENT_TEXT_DEFAULTS = {
+  "event-bold-opener": EDITORIAL_YELLOW,
   "social-bold-opener": EDITORIAL_YELLOW,
   "social-split-editorial": EDITORIAL_YELLOW,
   "social-cloud-statement": "#ffffff",
 };
 
-export function supportsSocialAccentTextColor(templateId) {
-  return Object.hasOwn(SOCIAL_ACCENT_TEXT_DEFAULTS, templateId);
+export function supportsGraphicAccentTextColor(templateId) {
+  return Object.hasOwn(GRAPHIC_ACCENT_TEXT_DEFAULTS, templateId);
 }
 
 export function normalizeAccentTextColor(value) {
@@ -39,9 +40,9 @@ export function normalizeAccentTextColor(value) {
     : "";
 }
 
-export function getSocialAccentTextColor(content, templateId) {
-  if (!supportsSocialAccentTextColor(templateId)) return undefined;
-  return normalizeAccentTextColor(content?.accentTextColor) || SOCIAL_ACCENT_TEXT_DEFAULTS[templateId];
+export function getGraphicAccentTextColor(content, templateId) {
+  if (!supportsGraphicAccentTextColor(templateId)) return undefined;
+  return normalizeAccentTextColor(content?.accentTextColor) || GRAPHIC_ACCENT_TEXT_DEFAULTS[templateId];
 }
 
 export const BRAND_COLOR_OPTIONS = [
@@ -220,6 +221,7 @@ const eventTemplate = ({
   accent = "blue",
   titleFitLines = 2,
   titleFitMinScale = 0.56,
+  artwork,
 }) => ({
   id,
   name,
@@ -229,6 +231,7 @@ const eventTemplate = ({
   status: "Ready",
   accent,
   kind: "event",
+  ...(artwork ? {artwork} : {}),
   variant,
   fonts: fonts.map((font) => EVENT_FONT_LIBRARY[font]),
   compositions: compositions.map(
@@ -364,6 +367,14 @@ export const DOCUMENT_PAGE_TEMPLATES = [
   }),
 ];
 
+const openerArtwork = "/studio-assets/editorial-opener.jpg";
+const openerFonts = ["bebas-neue", "league-gothic", "league-spartan"];
+const openerEventCopy = {
+  eyebrow: "YOU'RE INVITED",
+  title: "Worship Night",
+  date: "SEPTEMBER 18",
+};
+
 export const TEMPLATE_CATALOG = [
   ...DOCUMENT_PAGE_TEMPLATES,
   graphicDocumentTemplate({
@@ -403,12 +414,12 @@ export const TEMPLATE_CATALOG = [
   }),
   socialTemplate({
     id: "social-bold-opener",
-    artwork: "/studio-assets/editorial-opener.jpg",
+    artwork: openerArtwork,
     name: "Bold Opener",
     shortName: "Opener",
     description: "A photo cover with a short lead-in and an oversized closing phrase.",
     variant: "social-bold-opener",
-    fonts: ["bebas-neue", "league-gothic", "league-spartan"],
+    fonts: openerFonts,
     compositions: ["flat"],
     defaultFont: "bebas-neue",
     previewCopy: {
@@ -618,6 +629,28 @@ export const TEMPLATE_CATALOG = [
       subtitle: "Come as you are. Leave knowing someone new.",
       date: "SEPTEMBER 18",
       footer: "DETAILS AT CENTRAL.CROSSPOINTE.TV",
+    },
+  }),
+  eventTemplate({
+    id: "event-bold-opener",
+    name: "Bold Opener Event",
+    shortName: "Opener",
+    description: "A full-bleed photo with an oversized event title and a separate line for the date, time, and location.",
+    variant: "event-bold-opener",
+    artwork: openerArtwork,
+    fonts: openerFonts,
+    compositions: ["flat"],
+    defaultFont: "bebas-neue",
+    previewCopy: {...openerEventCopy, footer: "BRING A FRIEND"},
+    defaults: {
+      ...openerEventCopy,
+      subtitle: "",
+      cta: "BRING A FRIEND",
+      format: "square",
+      composition: "flat",
+      textAlignment: "center",
+      brandMark: "full",
+      brandColor: "white",
     },
   }),
   eventTemplate({

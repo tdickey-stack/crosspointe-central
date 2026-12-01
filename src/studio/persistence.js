@@ -10,7 +10,7 @@ import {
   migrateLegacyStudioProject,
   normalizeEventComposition,
   normalizeAccentTextColor,
-  supportsSocialAccentTextColor,
+  supportsGraphicAccentTextColor,
   supportsHeroLogoTemplate,
   textToLines,
 } from "./templates.js";
@@ -311,8 +311,9 @@ function documentPageForCloud(page) {
   };
 }
 
-function eventContentForCloud(content, templateId, projectId) {
+function eventContentForCloud(content, templateId, projectId, postMode = "single") {
   const isSocial = isSocialTemplateId(templateId);
+  const accentTextColor = normalizeAccentTextColor(content.accentTextColor);
   const supportsHero = supportsHeroLogoTemplate(templateId);
   const requestedBackgroundSource = ["upload", "unsplash"].includes(
     content.backgroundImageSource,
@@ -345,6 +346,9 @@ function eventContentForCloud(content, templateId, projectId) {
   const eyebrowVisible = content.eyebrowVisible !== false;
   const subtitleVisible = content.subtitleVisible !== false;
   return {
+    ...(accentTextColor && (postMode === "carousel" || supportsGraphicAccentTextColor(templateId))
+      ? {accentTextColor}
+      : {}),
     eyebrow: stringValue(content.eyebrow),
     optionalTextVisibility: eyebrowVisible
       ? subtitleVisible
@@ -436,15 +440,11 @@ export function socialSlideForCloud(slide, projectTemplateId, projectId, postMod
   const templateId = isSocialTemplateId(slide?.templateId)
     ? slide.templateId
     : projectTemplateId;
-  const accentTextColor = normalizeAccentTextColor(slide?.content?.accentTextColor);
   return {
     schemaVersion: 1,
     templateId,
     content: {
-      ...eventContentForCloud(slide?.content || {}, templateId, projectId),
-      ...(accentTextColor && (postMode === "carousel" || supportsSocialAccentTextColor(templateId))
-        ? {accentTextColor}
-        : {}),
+      ...eventContentForCloud(slide?.content || {}, templateId, projectId, postMode),
       ...(postMode === "carousel" && slide?.content?.swipeCue != null
         ? {swipeCue: getSocialSwipeCue(slide.content, templateId)}
         : {}),

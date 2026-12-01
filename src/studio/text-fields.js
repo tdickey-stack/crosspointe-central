@@ -17,7 +17,7 @@ export const SOCIAL_TEXT_FIELDS = Object.freeze({
   title: Object.freeze({label: "Main text", maximum: 220, multiline: true}),
   subtitle: Object.freeze({
     label: "Reference, attribution, or supporting text",
-    maximum: 110,
+    maximum: 600,
     multiline: true,
   }),
   cta: Object.freeze({label: "Footer text", maximum: 44}),
@@ -34,6 +34,28 @@ export const SMALL_GROUP_TEXT_FIELDS = Object.freeze({
 });
 
 export function getGraphicTextFields(template) {
+  if (template?.variant === "social-bold-opener") {
+    return {
+      ...SOCIAL_TEXT_FIELDS,
+      eyebrow: {...SOCIAL_TEXT_FIELDS.eyebrow, label: "Lead-in"},
+      title: {...SOCIAL_TEXT_FIELDS.title, label: "Cover statement"},
+    };
+  }
+  if (template?.variant === "social-split-editorial") {
+    return {
+      ...SOCIAL_TEXT_FIELDS,
+      title: {...SOCIAL_TEXT_FIELDS.title, label: "Headline"},
+      subtitle: {...SOCIAL_TEXT_FIELDS.subtitle, label: "Body text"},
+      cta: {...SOCIAL_TEXT_FIELDS.cta, label: "Reference"},
+    };
+  }
+  if (template?.variant === "social-cloud-statement") {
+    return {
+      ...SOCIAL_TEXT_FIELDS,
+      title: {...SOCIAL_TEXT_FIELDS.title, label: "Statement"},
+      subtitle: {...SOCIAL_TEXT_FIELDS.subtitle, label: "Supporting line"},
+    };
+  }
   if (template?.variant === "small-group-leader") {
     return SMALL_GROUP_TEXT_FIELDS;
   }

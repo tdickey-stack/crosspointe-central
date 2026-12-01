@@ -52,20 +52,25 @@ import {
 import {
   BRAND_COLOR_OPTIONS,
   DOCUMENT_PAGE_TEMPLATES,
+  EDITORIAL_YELLOW,
   EVENT_PALETTE_OPTIONS,
   GRAPHIC_BRAND_COLOR_OPTIONS,
   GRAPHIC_BRAND_MARK_OPTIONS,
   GRAPHIC_FONT_WEIGHT_OPTIONS,
   MAX_SOCIAL_CAROUSEL_SLIDES,
+  SOCIAL_SWIPE_CUE_OPTIONS,
   STUDIO_STORAGE_KEY,
   TEMPLATE_CATALOG,
+  applySocialSlideTemplate,
   createDocumentPage,
   createSocialCarouselSlide,
   createStudioProject,
   getEventCompositionOptions,
   getEventFontOptions,
   getProjectWarnings,
+  getSocialAccentTextColor,
   getSocialProjectSlides,
+  getSocialSwipeCue,
   getTemplateById,
   isDocumentProject,
   isGraphicTemplateId,
@@ -74,6 +79,7 @@ import {
   migrateLegacyStudioProject,
   normalizeEventComposition,
   supportsHeroLogoTemplate,
+  supportsSocialAccentTextColor,
   textToLines,
 } from "./templates.js";
 import "./studio.css";
@@ -662,6 +668,8 @@ function StudioHeader({authState, view, onHome, saveState}) {
   );
 }
 
+const SOCIAL_TEMPLATES = TEMPLATE_CATALOG.filter((template) => template.kind === "social");
+
 function TemplateArtwork({templateId}) {
   const template = getTemplateById(templateId);
   const previewProject = useMemo(() => {
@@ -711,7 +719,7 @@ function StudioProjectRow({
   const projectDetail = isDocumentProject(project)
     ? `${project.pages?.length || 0} page${project.pages?.length === 1 ? "" : "s"}`
     : isSocialTemplateId(project.templateId) && project.postMode === "carousel"
-      ? `${getSocialProjectSlides(project).length} slides · ${template.name}`
+      ? `${getSocialProjectSlides(project).length} slides · Carousel maker`
       : template.name;
 
   return (
@@ -753,13 +761,14 @@ function StudioProjectRow({
 
 function StudioHome({
   projects,
+  templateFilter,
+  setTemplateFilter,
   canCreate,
   onCreate,
   onOpen,
   onDelete,
   cloudEnabled,
 }) {
-  const [templateFilter, setTemplateFilter] = useState("all");
   const [projectsExpanded, setProjectsExpanded] = useState(false);
   const sortedProjects = useMemo(
     () =>
@@ -772,9 +781,10 @@ function StudioHome({
   );
   const recentProjects = sortedProjects.slice(0, 3);
   const additionalProjects = sortedProjects.slice(3);
+  const isCarouselTab = templateFilter === "carousel";
   const visibleTemplates = useMemo(
     () =>
-      TEMPLATE_CATALOG.filter(
+      templateFilter === "carousel" ? SOCIAL_TEMPLATES : TEMPLATE_CATALOG.filter(
         (template) =>
           templateFilter === "all" || template.kind === templateFilter,
       ),
@@ -909,6 +919,7 @@ function StudioHome({
             {value: "document", label: "Documents"},
             {value: "event", label: "Event Graphics"},
             {value: "social", label: "Social Posts"},
+            {value: "carousel", label: "Carousel maker"},
           ].map((filter) => (
             <button
               key={filter.value}
@@ -922,6 +933,12 @@ function StudioHome({
           ))}
         </div>
 
+        {isCarouselTab ? (
+          <div className="studio-carousel-start">
+            <h3>Choose your opening slide</h3>
+            <p>You can choose a different layout for each slide you add.</p>
+          </div>
+        ) : null}
         <div className="studio-template-grid">
           {visibleTemplates.map((template) => (
             <article className="studio-template-card" key={template.id}>
@@ -953,9 +970,9 @@ function StudioHome({
                 <button
                   className="studio-button is-primary"
                   disabled={!canCreate}
-                  onClick={() => onCreate(template.id)}
+                  onClick={() => onCreate(template.id, isCarouselTab)}
                 >
-                  Use Template
+                  {isCarouselTab ? "Start carousel" : "Use Template"}
                 </button>
               </div>
             </article>
@@ -1293,6 +1310,7 @@ function EventQuickToolbar({
   content,
   updateContent,
   templateId,
+  isCarousel,
   selectedField,
   onSelectField,
   activePanel,
@@ -1301,6 +1319,9 @@ function EventQuickToolbar({
   const isSocial = isSocialTemplateId(templateId);
   const template = getTemplateById(templateId);
   const isSmallGroupLeader = template.variant === "small-group-leader";
+  const accentColor = supportsSocialAccentTextColor(templateId)
+    ? getSocialAccentTextColor(content, templateId)
+    : null;
   const supportsHeroLogo = supportsHeroLogoTemplate(templateId);
   const alignment = content.textAlignment || "left";
   const fontOptions = getEventFontOptions(templateId);
@@ -1379,6 +1400,50 @@ function EventQuickToolbar({
             {selectedTextOption?.label || "Template controls"}
           </strong>
         </div>
+
+        {accentColor && (
+          <div className="studio-toolbar-group studio-accent-control">
+            <span id="studio-accent-label">Accent text color</span>
+            <div className="studio-accent-actions">
+              <label className="studio-accent-picker">
+                <input
+                  type="color"
+                  aria-labelledby="studio-accent-label"
+                  value={accentColor}
+                  list="studio-accent-palette"
+                  onChange={(event) => updateContent({accentTextColor: event.target.value})}
+                />
+                <span aria-hidden="true">{accentColor.toUpperCase()}</span>
+              </label>
+              <datalist id="studio-accent-palette">
+                <option value={EDITORIAL_YELLOW} label="Yellow" />
+                {BRAND_COLOR_OPTIONS.map(({hex, label}) => <option key={hex} value={hex} label={label} />)}
+              </datalist>
+              <button
+                type="button"
+                aria-label="Reset accent text color"
+                title="Restore the template’s accent color"
+                disabled={!content.accentTextColor}
+                onClick={() => updateContent({accentTextColor: ""})}
+              >
+                Reset
+              </button>
+            </div>
+          </div>
+        )}
+        {isCarousel ? (
+          <label>
+            <span>Swipe cue</span>
+            <select
+              value={getSocialSwipeCue(content, templateId)}
+              onChange={(event) => updateContent({swipeCue: event.target.value})}
+            >
+              {SOCIAL_SWIPE_CUE_OPTIONS.map(({value, label}) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+        ) : null}
 
         {supportsHeroLogo && !isSmallGroupLeader ? (
           <button
@@ -1542,7 +1607,7 @@ function EventQuickToolbar({
           </label>
         )}
 
-        {!isSmallGroupLeader ? (
+        {!isSmallGroupLeader && compositionOptions.length > 1 ? (
           <label>
             <span>Composition</span>
             <select
@@ -1578,7 +1643,7 @@ function EventQuickToolbar({
           </label>
         ) : null}
 
-        {selectedComposition === "flat" ? (
+        {selectedComposition === "flat" && (!template.artwork || content.backgroundImage) ? (
           <label className="is-color">
             <span>Background color</span>
             <i
@@ -4291,19 +4356,6 @@ function EventToolSideSheet({eyebrow, title, label, onClose, children}) {
 
 function SocialProjectBriefSheet({project, updateProject, onClose}) {
   const isCarousel = project.postMode === "carousel";
-  const setPostMode = (postMode) => {
-    if (
-      postMode === "single" &&
-      (project.carouselSlides || []).length &&
-      !window.confirm("Switch to a single post and remove the additional slides?")
-    ) {
-      return;
-    }
-    updateProject({
-      postMode,
-      carouselSlides: postMode === "carousel" ? project.carouselSlides || [] : [],
-    });
-  };
   return (
     <aside className="studio-event-side-sheet" aria-label="Project brief">
       <div className="studio-event-sheet-header">
@@ -4317,9 +4369,9 @@ function SocialProjectBriefSheet({project, updateProject, onClose}) {
       </div>
       <div className="studio-event-sheet-content">
         <p className="studio-event-sheet-intro">
-          Social Posts keep the message simple: a short scripture, quote, or
-          statement; a controlled composition; and the fixed CrossPointe brand
-          mark. Click the text directly on the canvas to edit it.
+          {isCarousel
+            ? "Choose a layout for each slide, edit its text on the canvas, then export the slides together."
+            : "Click the text on the canvas to edit your post."}
         </p>
         <InputField
           label="Project name"
@@ -4329,33 +4381,10 @@ function SocialProjectBriefSheet({project, updateProject, onClose}) {
           onChange={(name) => updateProject({name})}
           hint="This identifies the project in Studio and does not appear on the post."
         />
-        <div className="studio-hero-mode" role="group" aria-label="Social post type">
-          <button
-            className={!isCarousel ? "is-active" : ""}
-            type="button"
-            aria-pressed={!isCarousel}
-            onClick={() => setPostMode("single")}
-          >
-            <strong>Single Post</strong>
-            <span>Create and export one social graphic.</span>
-          </button>
-          <button
-            className={isCarousel ? "is-active" : ""}
-            type="button"
-            aria-pressed={isCarousel}
-            onClick={() => setPostMode("carousel")}
-          >
-            <strong>Carousel</strong>
-            <span>
-              Keep up to {MAX_SOCIAL_CAROUSEL_SLIDES} slides in this Studio
-              project.
-            </span>
-          </button>
-        </div>
         <div className="studio-event-brief-summary">
           <div>
-            <span>Template</span>
-            <strong>{getTemplateById(project.templateId).name}</strong>
+            <span>{isCarousel ? "Slides" : "Template"}</span>
+            <strong>{isCarousel ? getSocialProjectSlides(project).length : getTemplateById(project.templateId).name}</strong>
           </div>
           <div>
             <span>Source</span>
@@ -4732,6 +4761,7 @@ function EventReviewSheet({
   exportLabel = "Export High-Res PNG",
 }) {
   const isExporting = exportState.status === "working";
+  const isCarousel = project.postMode === "carousel";
   return (
     <aside className="studio-event-side-sheet" aria-label="Review checks">
       <div className="studio-event-sheet-header">
@@ -4746,8 +4776,8 @@ function EventReviewSheet({
       <div className="studio-event-sheet-content">
         <div className="studio-review-summary">
           <div>
-            <span>Template</span>
-            <strong>{getTemplateById(project.templateId).name}</strong>
+            <span>{isCarousel ? "Slides" : "Template"}</span>
+            <strong>{isCarousel ? getSocialProjectSlides(project).length : getTemplateById(project.templateId).name}</strong>
           </div>
           <div>
             <span>Format</span>
@@ -4817,40 +4847,59 @@ function SocialCarouselRail({
   slides,
   activeSlideId,
   onSelect,
+  onLayout,
   onAdd,
   onDuplicate,
   onMove,
   onDelete,
 }) {
   const activeIndex = slides.findIndex((slide) => slide.id === activeSlideId);
+  const slideList = useRef(null);
+  useEffect(() => {
+    const list = slideList.current;
+    const selected = list?.children[activeIndex];
+    if (!selected) return;
+    const item = selected.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    if (item.left < viewport.left) list.scrollLeft += item.left - viewport.left;
+    else if (item.right > viewport.right) list.scrollLeft += item.right - viewport.right;
+  }, [activeIndex, activeSlideId]);
   return (
     <nav className="studio-social-slide-rail" aria-label="Carousel slides">
       <div className="studio-social-slide-heading">
         <span>CAROUSEL</span>
         <strong>{slides.length}/{MAX_SOCIAL_CAROUSEL_SLIDES} slides</strong>
       </div>
-      <div className="studio-social-slide-list">
+      <div className="studio-social-slide-list" ref={slideList}>
         {slides.map((slide, index) => (
           <button
             key={slide.id}
             className={slide.id === activeSlideId ? "is-active" : ""}
             type="button"
-            aria-label={`Edit slide ${index + 1}`}
+            aria-label={`Edit slide ${index + 1}, ${getTemplateById(slide.templateId).name}`}
             aria-current={slide.id === activeSlideId ? "true" : undefined}
             onClick={() => onSelect(slide.id)}
           >
-            <span>{index + 1}</span>
-            <strong>{slide.content?.title || slide.content?.heroLogoName || "Untitled"}</strong>
+            <div className="studio-slide-thumbnail" aria-hidden="true" inert>
+              <EventPreview templateId={slide.templateId} content={slide.content} isCarousel />
+            </div>
+            <div className="studio-slide-caption">
+              <b>{index + 1}</b>
+              <strong>{slide.content?.title || slide.content?.heroLogoName || "Untitled"}</strong>
+            </div>
           </button>
         ))}
       </div>
       <div className="studio-social-slide-actions">
-        <button type="button" disabled={activeIndex <= 0} onClick={() => onMove(-1)}>
+        <button type="button" className="studio-slide-layout-action" onClick={onLayout}>Layout</button>
+        <button type="button" aria-label="Move slide earlier" title="Move slide earlier" disabled={activeIndex <= 0} onClick={() => onMove(-1)}>
           ← <span>Move</span>
         </button>
         <button
           type="button"
           disabled={activeIndex < 0 || activeIndex >= slides.length - 1}
+          aria-label="Move slide later"
+          title="Move slide later"
           onClick={() => onMove(1)}
         >
           → <span>Move</span>
@@ -4859,6 +4908,8 @@ function SocialCarouselRail({
           type="button"
           disabled={slides.length >= MAX_SOCIAL_CAROUSEL_SLIDES}
           onClick={onDuplicate}
+          aria-label="Duplicate slide"
+          title="Duplicate slide"
         >
           ⧉ <span>Duplicate</span>
         </button>
@@ -4866,10 +4917,12 @@ function SocialCarouselRail({
           type="button"
           disabled={slides.length >= MAX_SOCIAL_CAROUSEL_SLIDES}
           onClick={onAdd}
+          className="studio-slide-add-action"
+          aria-label="Add slide"
         >
           + <span>Add</span>
         </button>
-        <button type="button" disabled={slides.length <= 1} onClick={onDelete}>
+        <button type="button" aria-label="Delete slide" title="Delete slide" disabled={slides.length <= 1} onClick={onDelete}>
           × <span>Delete</span>
         </button>
       </div>
@@ -4893,18 +4946,16 @@ function EventStudioEditor({
   const [activePanel, setActivePanel] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const eventMenuRef = useRef(null);
-  const [sideSheet, setSideSheet] = useState(
-    project.name.startsWith("Untitled ") ? "brief" : "",
-  );
-  const [renderedWorkspacePanel, setRenderedWorkspacePanel] = useState(
-    project.name.startsWith("Untitled ") ? "brief" : "",
-  );
+  const initialPanel = project.postMode !== "carousel" && project.name.startsWith("Untitled ") ? "brief" : "";
+  const [sideSheet, setSideSheet] = useState(initialPanel);
+  const [renderedWorkspacePanel, setRenderedWorkspacePanel] = useState(initialPanel);
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
   const [showFilenameDialog, setShowFilenameDialog] = useState(false);
   const [creativeFilenameEnabled, setCreativeFilenameEnabled] =
     useCreativeFilenamePreference();
   const [exportState, setExportState] = useState({status: "", message: ""});
   const [activeSlideId, setActiveSlideId] = useState("primary");
+  const [primarySlideVersion, setPrimarySlideVersion] = useState(0);
   const [layoutWarnings, setLayoutWarnings] = useState({});
   const [exportProject, setExportProject] = useState(null);
   const snapshotSlides = exportProject
@@ -4922,26 +4973,26 @@ function EventStudioEditor({
   const isSocial = template.kind === "social";
   const isCarousel = isSocial && project.postMode === "carousel";
   const slides = getSocialProjectSlides(project);
-  const exportSlides = isCarousel
-    ? slides
-    : [{id: "primary", content: project.content}];
   const warnings = [
     ...getProjectWarnings(project),
-    ...(template.variant === "simple-statement"
-      ? exportSlides.flatMap((slide, index) => {
-          const measured = layoutWarnings[`${project.id}:${slide.id}`];
-          const warning = measured?.content === slide.content ? measured.message : "";
-          return warning ? [`${isCarousel ? `Slide ${index + 1}: ` : ""}${warning}`] : [];
-        })
-      : []),
+    ...slides.flatMap((slide, index) => {
+      const measured = layoutWarnings[`${project.id}:${slide.id}`];
+      const warning = measured?.content === slide.content && measured.templateId === slide.templateId
+        ? measured.message : "";
+      return warning ? [`${isCarousel ? `Slide ${index + 1}: ` : ""}${warning}`] : [];
+    }),
   ];
   const activeSlide = isCarousel
     ? slides.find((slide) => slide.id === activeSlideId) || slides[0]
     : slides[0];
   const activeContent = activeSlide?.content || project.content;
-  const textFieldOptions = getGraphicTextFields(template);
+  const activeTemplateId = activeSlide?.templateId || project.templateId;
+  const mediaControlKey = activeSlide?.id === "primary"
+    ? `${project.id}:primary:${primarySlideVersion}`
+    : `${project.id}:${activeSlide?.id || "canvas"}`;
+  const textFieldOptions = getGraphicTextFields(getTemplateById(activeTemplateId));
   const hiddenTextFields = ["eyebrow", "subtitle"].filter(
-    (field) => activeContent[`${field}Visible`] === false,
+    (field) => textFieldOptions[field] && activeContent[`${field}Visible`] === false,
   );
   const activeSlideIndex = slides.findIndex(
     (slide) => slide.id === activeSlide?.id,
@@ -4960,15 +5011,19 @@ function EventStudioEditor({
   };
   const applySlides = (nextSlides) => {
     if (!nextSlides.length) return [];
+    // The first saved slot is always called "primary". Remount its upload controls
+    // if a move or deletion puts a different slide there.
+    if (nextSlides[0].id !== "primary") setPrimarySlideVersion((version) => version + 1);
     const normalizedSlides = nextSlides.map((slide, index) =>
       index === 0
         ? {...slide, id: "primary"}
         : slide.id === "primary"
-          ? createSocialCarouselSlide(slide.content)
+          ? createSocialCarouselSlide(slide.content, "", slide.templateId)
           : slide,
     );
     updateProject({
       postMode: "carousel",
+      primaryTemplateId: normalizedSlides[0].templateId,
       content: normalizedSlides[0].content,
       carouselSlides: normalizedSlides.slice(1),
     });
@@ -4989,51 +5044,43 @@ function EventStudioEditor({
       return;
     }
     if (!latestSlides.some((slide) => slide.id === slideId)) return;
-    const nextSlides = latestSlides.map((slide) => ({
-      ...slide,
-      content: {
-        ...slide.content,
-        ...(slide.id === slideId ? changes : {}),
-        ...(Object.hasOwn(changes, "format") ? {format: changes.format} : {}),
-      },
-    }));
-    const normalizedSlides = nextSlides.map((slide, index) =>
-      index === 0
-        ? {...slide, id: "primary"}
-        : slide.id === "primary"
-          ? createSocialCarouselSlide(slide.content)
-          : slide,
-    );
+    const nextSlides = latestSlides.map((slide) => {
+      if (slide.id === slideId) return {...slide, content: {...slide.content, ...changes}};
+      if (Object.hasOwn(changes, "format")) {
+        return {...slide, content: {...slide.content, format: changes.format}};
+      }
+      return slide;
+    });
     onChange({
       ...latestProject,
-      postMode: "carousel",
-      content: normalizedSlides[0].content,
-      carouselSlides: normalizedSlides.slice(1),
+      content: nextSlides[0].content,
+      carouselSlides: nextSlides.slice(1),
       updatedAt: new Date().toISOString(),
     });
   };
   const updateContent = (changes) =>
     updateContentForSlide(activeSlide?.id || "primary", changes);
-  const addSlide = () => {
-    if (!activeSlide || slides.length >= MAX_SOCIAL_CAROUSEL_SLIDES) return;
-    const slide = createSocialCarouselSlide({
-      ...activeSlide.content,
-      title: "New slide",
-      heroMode: "text",
-      heroLogo: "",
-      heroLogoSource: "",
-      heroLogoLibraryId: "",
-      heroLogoStoragePath: "",
-      heroLogoName: "",
-    });
-    const nextSlides = [...slides];
-    nextSlides.splice(activeSlideIndex + 1, 0, slide);
-    applySlides(nextSlides);
-    setActiveSlideId(slide.id);
+  const chooseLayout = (templateId) => {
+    if (!activeSlide) return;
+    if (sideSheet === "add-slide") {
+      if (slides.length >= MAX_SOCIAL_CAROUSEL_SLIDES) return;
+      const content = createStudioProject(templateId).content;
+      const slide = createSocialCarouselSlide({...content, format: activeContent.format}, "", templateId);
+      const nextSlides = [...slides];
+      nextSlides.splice(activeSlideIndex + 1, 0, slide);
+      applySlides(nextSlides);
+      setActiveSlideId(slide.id);
+    } else if (sideSheet === "slide-layout" && templateId !== activeSlide.templateId) {
+      applySlides(slides.map((slide) => slide.id === activeSlide.id
+        ? applySocialSlideTemplate(slide, templateId)
+        : slide));
+    }
+    setSelectedField("");
+    setSideSheet("");
   };
   const duplicateSlide = () => {
     if (!activeSlide || slides.length >= MAX_SOCIAL_CAROUSEL_SLIDES) return;
-    const slide = createSocialCarouselSlide(activeSlide.content);
+    const slide = createSocialCarouselSlide(activeSlide.content, "", activeTemplateId);
     const nextSlides = [...slides];
     nextSlides.splice(activeSlideIndex + 1, 0, slide);
     applySlides(nextSlides);
@@ -5072,7 +5119,7 @@ function EventStudioEditor({
     setSelectedField("");
     setActivePanel("");
     setMenuOpen(false);
-    setSideSheet(project.name.startsWith("Untitled ") ? "brief" : "");
+    setSideSheet(initialPanel);
     setActiveSlideId("primary");
   }, [project.id]);
 
@@ -5214,7 +5261,7 @@ function EventStudioEditor({
             {menuOpen ? (
               <div className="studio-event-project-menu" role="menu">
                 <div>
-                  <span>{template.name}</span>
+                  <span>{isCarousel ? "Carousel maker" : template.name}</span>
                   <strong>{project.name}</strong>
                 </div>
                 <a href="/" role="menuitem" onClick={() => setMenuOpen(false)}>
@@ -5305,7 +5352,7 @@ function EventStudioEditor({
         </div>
 
         <div className="studio-event-project-title">
-          <span>{template.name}</span>
+          <span>{isCarousel ? "Carousel maker" : template.name}</span>
           <input
             value={project.name}
             maxLength="80"
@@ -5366,8 +5413,31 @@ function EventStudioEditor({
             .filter(Boolean)
             .join(" ")}
         >
+          {isCarousel && ["slide-layout", "add-slide"].includes(renderedWorkspacePanel) ? (
+            <EventToolSideSheet
+              eyebrow={renderedWorkspacePanel === "add-slide" ? "NEW SLIDE" : `SLIDE ${activeSlideIndex + 1}`}
+              title={renderedWorkspacePanel === "add-slide" ? "Add a slide" : "Change slide layout"}
+              label="slide layouts"
+              onClose={() => setSideSheet("")}
+            >
+              <div className="studio-slide-layout-grid">
+                {SOCIAL_TEMPLATES.map((layout) => (
+                  <button
+                    key={layout.id}
+                    type="button"
+                    aria-label={layout.name}
+                    aria-pressed={renderedWorkspacePanel === "slide-layout" ? layout.id === activeTemplateId : undefined}
+                    onClick={() => chooseLayout(layout.id)}
+                  >
+                    <TemplateArtwork templateId={layout.id} />
+                    <strong>{layout.name}</strong>
+                  </button>
+                ))}
+              </div>
+            </EventToolSideSheet>
+          ) : null}
           {renderedWorkspacePanel === "hero" &&
-          supportsHeroLogoTemplate(project.templateId) &&
+          supportsHeroLogoTemplate(activeTemplateId) &&
           !isGraphicDocument ? (
             <EventToolSideSheet
               eyebrow="HERO"
@@ -5376,7 +5446,7 @@ function EventStudioEditor({
               onClose={() => setActivePanel("")}
             >
               <EventHeroControls
-                key={`${project.id}:${activeSlide?.id}`}
+                key={mediaControlKey}
                 content={activeContent}
                 updateContent={(changes) =>
                   updateContentForSlide(activeSlide?.id || "primary", changes)
@@ -5395,7 +5465,7 @@ function EventStudioEditor({
               onClose={() => setActivePanel("")}
             >
               <EventBackgroundControls
-                key={`${project.id}:${activeSlide?.id}`}
+                key={mediaControlKey}
                 content={activeContent}
                 updateContent={updateContent}
                 cloud={cloud}
@@ -5477,8 +5547,11 @@ function EventStudioEditor({
               onSelect={(slideId) => {
                 setActiveSlideId(slideId);
                 setSelectedField("");
+                setSideSheet("");
+                setActivePanel("");
               }}
-              onAdd={addSlide}
+              onLayout={() => openSideSheet("slide-layout")}
+              onAdd={() => openSideSheet("add-slide")}
               onDuplicate={duplicateSlide}
               onMove={moveSlide}
               onDelete={deleteSlide}
@@ -5491,10 +5564,15 @@ function EventStudioEditor({
             <EventPreview
               onLayoutWarning={(warning) => {
                 const key = `${project.id}:${activeSlide?.id || "primary"}`;
-                setLayoutWarnings((current) => current[key]?.message === warning && current[key]?.content === activeContent ? current : {...current, [key]: {message: warning, content: activeContent}});
+                setLayoutWarnings((current) => {
+                  const previous = current[key];
+                  if (previous?.message === warning && previous.content === activeContent && previous.templateId === activeTemplateId) return current;
+                  return {...current, [key]: {message: warning, content: activeContent, templateId: activeTemplateId}};
+                });
               }}
               content={activeContent}
-              templateId={project.templateId}
+              templateId={activeTemplateId}
+              isCarousel={isCarousel}
               editorMode={exportState.status !== "working"}
               selectedField={selectedField}
               onSelectField={(field) => {
@@ -5522,7 +5600,8 @@ function EventStudioEditor({
       <EventQuickToolbar
         content={activeContent}
         updateContent={updateContent}
-        templateId={project.templateId}
+        templateId={activeTemplateId}
+        isCarousel={isCarousel}
         selectedField={selectedField}
         onSelectField={setSelectedField}
         activePanel={activePanel}
@@ -5546,7 +5625,8 @@ function EventStudioEditor({
               if (element) eventExportRefs.current.set(slide.id, element);
               else eventExportRefs.current.delete(slide.id);
             }}
-            templateId={exportProject.templateId}
+            templateId={slide.templateId || exportProject.templateId}
+            isCarousel={exportProject.postMode === "carousel"}
           />
         ))}
       </div> : null}
@@ -5572,6 +5652,7 @@ function StudioEditor(props) {
 
 function StudioApp() {
   const authState = useStudioAuth();
+  const [templateFilter, setTemplateFilter] = useState("all");
   const [projects, setProjects] = useState([]);
   const [currentProjectId, setCurrentProjectId] = useState("");
   const [saveState, setSaveState] = useState("");
@@ -5900,9 +5981,13 @@ function StudioApp() {
       : statuses.some((status) => ["pending", "saving", "retrying"].includes(status)) ? "Saving to Central…" : saveState || "Saved to Central")
     : saveState;
 
-  const createProject = (templateId) => {
+  const createProject = (templateId, carousel = false) => {
     if (!canCreate) return;
     const project = createStudioProject(templateId);
+    if (carousel && isSocialTemplateId(templateId)) {
+      project.postMode = "carousel";
+      project.name = "Untitled carousel";
+    }
     saveProjects([project, ...projectsRef.current], project);
     setCurrentProjectId(project.id);
   };
@@ -6070,6 +6155,8 @@ function StudioApp() {
       ) : (
         <StudioHome
           projects={visibleProjects}
+          templateFilter={templateFilter}
+          setTemplateFilter={setTemplateFilter}
           canCreate={canCreate}
           onCreate={createProject}
           onOpen={setCurrentProjectId}

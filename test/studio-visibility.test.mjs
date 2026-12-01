@@ -5,7 +5,7 @@ import {createRequire} from "node:module";
 import {buildSync} from "esbuild";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import {createDocumentPage} from "../src/studio/templates.js";
+import {TEMPLATE_CATALOG, createDocumentPage, createStudioProject} from "../src/studio/templates.js";
 
 const require = createRequire(import.meta.url);
 
@@ -109,6 +109,37 @@ test("export previews contain visible optional copy but never editor controls", 
   assert.match(exportMarkup, /Come as you are\. Leave knowing someone new\./u);
   assert.doesNotMatch(exportMarkup, /event-field-visibility-toggle/u);
   assert.doesNotMatch(exportMarkup, /aria-label="(?:Hide|Show) (?:Utility label|Supporting line)"/u);
+});
+
+test("every social layout renders the slide's swipe text in the carousel canvas and export", () => {
+  for (const template of TEMPLATE_CATALOG.filter((item) => item.kind === "social")) {
+    const {content} = createStudioProject(template.id);
+    const render = (swipeCue, isCarousel, editorMode) => renderToStaticMarkup(
+      React.createElement(EventPreview, {
+        templateId: template.id,
+        content: {...content, swipeCue},
+        isCarousel,
+        editorMode,
+      }),
+    );
+    for (const editorMode of [false, true]) {
+      assert.match(render("swipe-more", true, editorMode), />Swipe for more</iu, template.id);
+      assert.doesNotMatch(render("off", true, editorMode), /data-swipe-cue=/u, template.id);
+      assert.doesNotMatch(render("swipe-more", false, editorMode), />Swipe for more</iu, template.id);
+    }
+  }
+});
+
+test("editorial previews and exports use the saved headline accent", () => {
+  for (const templateId of ["social-bold-opener", "social-split-editorial", "social-cloud-statement"]) {
+    const {content} = createStudioProject(templateId);
+    for (const editorMode of [true, false]) {
+      const markup = renderToStaticMarkup(React.createElement(EventPreview, {
+        templateId, editorMode, content: {...content, accentTextColor: "#69e2ab"},
+      }));
+      assert.match(markup, /--editorial-accent:#69e2ab/u, templateId);
+    }
+  }
 });
 
 test("document overflow checks meaningful content regions without treating directory card clamps as errors", () => {

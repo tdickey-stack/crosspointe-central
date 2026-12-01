@@ -131,6 +131,9 @@ function socialProjectPayload(
     "social-statement": {composition: "center-frame", fontKey: "league-spartan"},
     "social-simple-statement": {composition: "flat", fontKey: "montserrat"},
     "social-pointe-glass": {composition: "pointe-glass", fontKey: "google-sans"},
+    "social-bold-opener": {composition: "flat", fontKey: "league-gothic"},
+    "social-split-editorial": {composition: "flat", fontKey: "league-spartan"},
+    "social-cloud-statement": {composition: "flat", fontKey: "montserrat"},
   }[templateId];
   payload.schemaVersion = 3;
   delete payload.sourceId;
@@ -1361,6 +1364,9 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
   await createSocialProject(db, "social-simple-logo", simpleLogoPayload);
 
   const carouselPayload = socialProjectPayload("social-simple-statement");
+  const coloredOpener = socialProjectPayload("social-bold-opener");
+  coloredOpener.content.accentTextColor = "#2a78c3";
+  await createSocialProject(db, "standalone-editorial-color", coloredOpener);
   carouselPayload.content.flatColor = "cream";
   carouselPayload.postMode = "carousel";
   carouselPayload.slideOrder = [
@@ -1371,6 +1377,7 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
     "slide-5",
     "slide-6",
     "slide-7",
+    "slide-8",
   ];
   const {reference: carouselReference} = await createSocialProject(
     db,
@@ -1382,16 +1389,43 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
     revision: 2,
     updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
   });
-  for (let index = 2; index <= 7; index += 1) {
+  for (let index = 2; index <= 8; index += 1) {
+    const templateId = [
+      "social-bold-opener", "social-split-editorial", "social-cloud-statement",
+      "social-scripture", "social-quote", "social-pointe-glass", "social-statement",
+    ][index - 2];
     addCarouselSlides.set(
       carouselReference.collection("slides").doc(`slide-${index}`),
-      socialSlidePayload({
-        ...carouselPayload.content,
-        title: `Slide ${index}`,
-      }),
+      {
+        ...socialSlidePayload(socialProjectPayload(templateId).content),
+        templateId,
+      },
     );
   }
   await assertSucceeds(addCarouselSlides.commit());
+  const changeSlideTheme = (templateId, content) => {
+    const batch = db.batch();
+    batch.update(carouselReference, {
+      revision: 3,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    batch.update(carouselReference.collection("slides").doc("primary"), {
+      templateId, content, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    return batch.commit();
+  };
+  await assertFails(changeSlideTheme("event-rally-poster", carouselPayload.content));
+  await assertFails(changeSlideTheme("social-bold-opener", socialProjectPayload("social-pointe-glass").content));
+  await assertFails(changeSlideTheme("social-split-editorial", {
+    ...carouselPayload.content, swipeCue: "unknown",
+  }));
+  await assertFails(changeSlideTheme("social-split-editorial", {
+    ...carouselPayload.content, accentTextColor: "red",
+  }));
+  await assertSucceeds(changeSlideTheme("social-split-editorial", {
+    ...carouselPayload.content, subtitle: "A longer reflection. ".repeat(15),
+    swipeCue: "swipe-arrow", accentTextColor: "#ffa823",
+  }));
   await assertFails(
     carouselReference.collection("slides").doc("not-listed").set(
       socialSlidePayload({...carouselPayload.content, title: "Not listed"}),
@@ -1439,7 +1473,7 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
   );
   const oversizedCarousel = {
     ...carouselPayload,
-    slideOrder: [...carouselPayload.slideOrder, "slide-8"],
+    slideOrder: [...carouselPayload.slideOrder, "slide-9"],
   };
   delete oversizedCarousel.content;
   await assertFails(

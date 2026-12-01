@@ -6,7 +6,43 @@ export const STUDIO_STORAGE_KEY = "crosspointeStudioProjectsV1";
 export const DOCUMENT_PROJECT_TEMPLATE_ID = "document-project";
 export const LEGACY_POLICY_TEMPLATE_ID = "policy-document";
 export const SOCIAL_SIMPLE_STATEMENT_TEMPLATE_ID = "social-simple-statement";
-export const MAX_SOCIAL_CAROUSEL_SLIDES = 7;
+export const MAX_SOCIAL_CAROUSEL_SLIDES = 8;
+export const SOCIAL_SWIPE_CUE_OPTIONS = [
+  {value: "off", label: "None"},
+  {value: "arrow", label: "Arrow"},
+  {value: "chevron", label: "Chevron"},
+  {value: "swipe", label: "Swipe"},
+  {value: "swipe-more", label: "Swipe for more"},
+  {value: "swipe-arrow", label: "Swipe + arrow"},
+];
+
+export function getSocialSwipeCue(content, templateId) {
+  const cue = content?.swipeCue;
+  if (SOCIAL_SWIPE_CUE_OPTIONS.some(({value}) => value === cue)) return cue;
+  return templateId === "social-bold-opener" && !content?.cta ? "arrow" : "off";
+}
+
+export const EDITORIAL_YELLOW = "#ffe228";
+const SOCIAL_ACCENT_TEXT_DEFAULTS = {
+  "social-bold-opener": EDITORIAL_YELLOW,
+  "social-split-editorial": EDITORIAL_YELLOW,
+  "social-cloud-statement": "#ffffff",
+};
+
+export function supportsSocialAccentTextColor(templateId) {
+  return Object.hasOwn(SOCIAL_ACCENT_TEXT_DEFAULTS, templateId);
+}
+
+export function normalizeAccentTextColor(value) {
+  return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value)
+    ? value.toLowerCase()
+    : "";
+}
+
+export function getSocialAccentTextColor(content, templateId) {
+  if (!supportsSocialAccentTextColor(templateId)) return undefined;
+  return normalizeAccentTextColor(content?.accentTextColor) || SOCIAL_ACCENT_TEXT_DEFAULTS[templateId];
+}
 
 export const BRAND_COLOR_OPTIONS = [
   {value: "red", label: "CrossPointe Red", hex: "#EF3E2D", ink: "light"},
@@ -217,6 +253,7 @@ const socialTemplate = ({
   previewCopy,
   defaults = {},
   accent = "red",
+  artwork,
 }) => ({
   id,
   name,
@@ -226,6 +263,7 @@ const socialTemplate = ({
   status: "Ready",
   accent,
   kind: "social",
+  ...(artwork ? {artwork} : {}),
   variant,
   fonts: fonts.map((font) => EVENT_FONT_LIBRARY[font]),
   compositions: compositions.map(
@@ -361,6 +399,64 @@ export const TEMPLATE_CATALOG = [
       textAlignment: "right",
       brandMark: "central",
       brandColor: "white",
+    },
+  }),
+  socialTemplate({
+    id: "social-bold-opener",
+    artwork: "/studio-assets/editorial-opener.jpg",
+    name: "Bold Opener",
+    shortName: "Opener",
+    description: "A photo cover with a short lead-in and an oversized closing phrase.",
+    variant: "social-bold-opener",
+    fonts: ["bebas-neue", "league-gothic", "league-spartan"],
+    compositions: ["flat"],
+    defaultFont: "bebas-neue",
+    previewCopy: {
+      eyebrow: "MAKE ROOM FOR",
+      title: "ONE MORE",
+    },
+    defaults: {
+      format: "portrait", composition: "flat", flatColor: "charcoal",
+      brandMark: "full", brandColor: "white", textAlignment: "center",
+    },
+  }),
+  socialTemplate({
+    id: "social-split-editorial",
+    artwork: "/studio-assets/editorial-split.jpg",
+    name: "Split Editorial",
+    shortName: "Editorial",
+    description: "A bold headline above a fine rule, with room for a passage and its reference below.",
+    variant: "social-split-editorial",
+    fonts: ["league-spartan", "montserrat", "google-sans"],
+    compositions: ["flat"],
+    defaultFont: "league-spartan",
+    previewCopy: {
+      title: "A place\nat the\ntable.",
+      subtitle: "Hospitality begins with the person in front of us. Pull up a chair, learn a name, and listen to their story.",
+      footer: "Romans 12:13",
+    },
+    defaults: {
+      format: "portrait", composition: "flat", flatColor: "charcoal",
+      brandMark: "full", brandColor: "white", textAlignment: "left",
+    },
+  }),
+  socialTemplate({
+    id: "social-cloud-statement",
+    artwork: "/studio-assets/editorial-cloud.jpg",
+    name: "Cloud Statement",
+    shortName: "Cloud",
+    description: "A quiet statement beneath a cloud in a midnight sky.",
+    variant: "social-cloud-statement",
+    fonts: ["montserrat", "google-sans", "league-spartan"],
+    compositions: ["flat"],
+    defaultFont: "montserrat",
+    previewCopy: {
+      title: "There is room for you here.",
+      subtitle: "Come as you are.",
+    },
+    defaults: {
+      format: "portrait", composition: "flat", flatColor: "charcoal",
+      brandMark: "full", brandColor: "white", textAlignment: "center",
     },
   }),
   socialTemplate({
@@ -752,11 +848,37 @@ export function supportsHeroLogoTemplate(templateId) {
   );
 }
 
-export function createSocialCarouselSlide(content, slideId = "") {
+export function createSocialCarouselSlide(content, slideId = "", templateId = "") {
   return {
     id: slideId || createId("studio-slide"),
+    ...(isSocialTemplateId(templateId) ? {templateId} : {}),
     content: structuredCloneSafe_(content || eventContent),
   };
+}
+
+export function applySocialSlideTemplate(slide, templateId) {
+  if (!isSocialTemplateId(templateId) || slide.templateId === templateId) return slide;
+  const template = getTemplateById(templateId);
+  const defaults = {...eventContent, ...template.defaults};
+  const content = {
+    ...slide.content,
+    swipeCue: getSocialSwipeCue(slide.content, slide.templateId),
+    composition: defaults.composition,
+    palette: defaults.palette,
+    flatColor: defaults.flatColor,
+    fontKey: template.defaultFont,
+    fontWeight: defaults.fontWeight,
+    textAlignment: defaults.textAlignment,
+    brandColor: defaults.brandColor,
+    brandMark: defaults.brandMark,
+  };
+  if (!supportsHeroLogoTemplate(templateId)) {
+    Object.assign(content, {
+      heroMode: "text", heroLogo: "", heroLogoSource: "",
+      heroLogoLibraryId: "", heroLogoStoragePath: "", heroLogoName: "",
+    });
+  }
+  return {...slide, templateId, content};
 }
 
 export function getSocialProjectSlides(project) {
@@ -766,9 +888,12 @@ export function getSocialProjectSlides(project) {
       ? project.carouselSlides.slice(0, MAX_SOCIAL_CAROUSEL_SLIDES - 1)
       : [];
   return [
-    {id: "primary", content: project.content},
+    {id: "primary", templateId: project.primaryTemplateId, content: project.content},
     ...additionalSlides,
-  ];
+  ].map((slide) => ({
+    ...slide,
+    templateId: isSocialTemplateId(slide?.templateId) ? slide.templateId : project.templateId,
+  }));
 }
 
 export function isGraphicTemplateId(templateId) {
@@ -1115,12 +1240,15 @@ export function migrateLegacyStudioProject(project) {
   if (!isGraphicTemplateId(project.templateId) || !project.content) {
     return project;
   }
+  const isSocial = isSocialTemplateId(project.templateId);
+  const layoutId = isSocial && isSocialTemplateId(project.primaryTemplateId)
+    ? project.primaryTemplateId
+    : project.templateId;
   const normalizedComposition = normalizeEventComposition(
-    project.templateId,
+    layoutId,
     project.content.composition,
   );
-  const isSocial = isSocialTemplateId(project.templateId);
-  const supportsHero = supportsHeroLogoTemplate(project.templateId);
+  const supportsHero = supportsHeroLogoTemplate(layoutId);
   const optionalTextVisibility = String(
     project.content.optionalTextVisibility || "",
   );
@@ -1226,21 +1354,25 @@ export function migrateLegacyStudioProject(project) {
       ? project.carouselSlides
           .slice(0, MAX_SOCIAL_CAROUSEL_SLIDES - 1)
           .map((slide) => {
+            const templateId = isSocialTemplateId(slide?.templateId)
+              ? slide.templateId
+              : project.templateId;
             const normalized = migrateLegacyStudioProject({
-              ...project,
+              templateId,
               postMode: "single",
-              carouselSlides: [],
               content: slide?.content || {},
             });
             return createSocialCarouselSlide(
               normalized.content,
               String(slide?.id || "").slice(0, 128),
+              templateId,
             );
           })
       : [];
   return {
     ...migrated,
     schemaVersion: 3,
+    primaryTemplateId: layoutId,
     postMode: project.postMode === "carousel" ? "carousel" : "single",
     carouselSlides,
   };

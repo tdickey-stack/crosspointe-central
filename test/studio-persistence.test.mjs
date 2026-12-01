@@ -22,7 +22,9 @@ import {
   GRAPHIC_BRAND_MARK_OPTIONS,
   GRAPHIC_FONT_WEIGHT_OPTIONS,
   MAX_SOCIAL_CAROUSEL_SLIDES,
+  SOCIAL_SWIPE_CUE_OPTIONS,
   TEMPLATE_CATALOG,
+  applySocialSlideTemplate,
   createSocialCarouselSlide,
   createStudioProject,
   getEventCompositionOptions,
@@ -31,10 +33,13 @@ import {
   getTemplateById,
   getProjectWarnings,
   getSocialProjectSlides,
+  getSocialAccentTextColor,
+  getSocialSwipeCue,
   isGraphicTemplateId,
   isSocialTemplateId,
   migrateLegacyStudioProject,
   supportsHeroLogoTemplate,
+  supportsSocialAccentTextColor,
 } from "../src/studio/templates.js";
 import {
   EVENT_TEXT_FIELDS,
@@ -203,6 +208,9 @@ test("Social Posts expose focused templates and mobile-first formats", () => {
   assert.deepEqual(
     socialTemplates.map((template) => template.id),
     [
+      "social-bold-opener",
+      "social-split-editorial",
+      "social-cloud-statement",
       "social-scripture",
       "social-quote",
       "social-statement",
@@ -365,7 +373,7 @@ test("supported Social Posts keep valid hero logos while other templates strip t
   assert.equal(boldSlide.content.heroLogoSource, "");
 });
 
-test("Social carousel projects preserve seven ordered slides in one cloud project", () => {
+test("Social carousel projects preserve eight ordered slides in one cloud project", () => {
   const project = createStudioProject("social-simple-statement");
   project.id = "carousel-project";
   project.postMode = "carousel";
@@ -377,8 +385,8 @@ test("Social carousel projects preserve seven ordered slides in one cloud projec
   );
 
   const migrated = migrateLegacyStudioProject(project);
-  assert.equal(MAX_SOCIAL_CAROUSEL_SLIDES, 7);
-  assert.equal(getSocialProjectSlides(migrated).length, 7);
+  assert.equal(MAX_SOCIAL_CAROUSEL_SLIDES, 8);
+  assert.equal(getSocialProjectSlides(migrated).length, 8);
   const payload = projectForCloud(migrated, "studio-admin");
   assert.equal(payload.postMode, "carousel");
   assert.deepEqual(
@@ -391,12 +399,57 @@ test("Social carousel projects preserve seven ordered slides in one cloud projec
       "slide-5",
       "slide-6",
       "slide-7",
+      "slide-8",
     ],
   );
   assert.deepEqual(
     getSocialProjectSlides(migrated).slice(1).map((slide) => slide.content.title),
-    ["Slide 2", "Slide 3", "Slide 4", "Slide 5", "Slide 6", "Slide 7"],
+    ["Slide 2", "Slide 3", "Slide 4", "Slide 5", "Slide 6", "Slide 7", "Slide 8"],
   );
+});
+
+test("swipe cues stay with a slide and retain the original opener default", () => {
+  const project = createStudioProject("social-bold-opener");
+  const slide = getSocialProjectSlides(project)[0];
+  assert.equal(getSocialSwipeCue(slide.content, slide.templateId), "arrow");
+  assert.equal(getSocialSwipeCue({...slide.content, cta: "Read on"}, slide.templateId), "off");
+  assert.equal(getSocialSwipeCue(slide.content, "social-cloud-statement"), "off");
+  assert.equal(applySocialSlideTemplate(slide, "social-cloud-statement").content.swipeCue, "arrow");
+  for (const {value} of SOCIAL_SWIPE_CUE_OPTIONS) {
+    const edited = {...slide, content: {...slide.content, swipeCue: value, cta: "Read on"}};
+    assert.equal(getSocialSwipeCue(edited.content, slide.templateId), value);
+    assert.equal(socialSlideForCloud(edited, project.templateId, project.id, "carousel").content.swipeCue, value);
+    assert.equal(socialSlideForCloud(edited, project.templateId, project.id, "single").content.swipeCue, undefined);
+    assert.equal(applySocialSlideTemplate(edited, "social-cloud-statement").content.swipeCue, value);
+  }
+});
+
+test("editorial text colors reset to each layout's default and retain explicit carousel choices", () => {
+  const defaults = {
+    "social-cloud-statement": "#ffffff",
+    "social-bold-opener": "#ffe228",
+    "social-split-editorial": "#ffe228",
+  };
+  for (const [id, defaultColor] of Object.entries(defaults)) {
+    const project = createStudioProject(id);
+    const [slide] = getSocialProjectSlides(project);
+    assert.equal(supportsSocialAccentTextColor(id), true);
+    assert.equal(getSocialAccentTextColor(slide.content, id), defaultColor);
+    slide.content.accentTextColor = "#C573FE";
+    const switched = applySocialSlideTemplate(slide, "social-quote");
+    assert.equal(supportsSocialAccentTextColor(switched.templateId), false);
+    assert.equal(getSocialAccentTextColor(switched.content, switched.templateId), undefined);
+    assert.equal(socialSlideForCloud(switched, id, project.id, "carousel").content.accentTextColor, "#c573fe");
+    assert.equal(socialSlideForCloud(switched, id, project.id, "single").content.accentTextColor, undefined);
+    const back = applySocialSlideTemplate(switched, id);
+    assert.equal(getSocialAccentTextColor(back.content, id), "#c573fe");
+    assert.equal(socialSlideForCloud(back, id, project.id, "single").content.accentTextColor, "#c573fe");
+    for (const value of ["", "red", "#abc", "#ffe228ff"]) {
+      back.content.accentTextColor = value;
+      assert.equal(getSocialAccentTextColor(back.content, id), defaultColor);
+      assert.equal(socialSlideForCloud(back, id, project.id, "carousel").content.accentTextColor, undefined);
+    }
+  }
 });
 
 test("Social Posts use simple copy defaults and sanitize event-only data", () => {

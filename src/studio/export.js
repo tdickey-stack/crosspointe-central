@@ -66,6 +66,46 @@ export async function waitForFonts() {
   }
 }
 
+export async function waitForUsedWebFonts(element) {
+  const doc = element.ownerDocument;
+  const fonts = doc?.fonts;
+  if (!fonts?.load) return;
+  const unquote = (name) => name.trim().replace(/^["']|["']$/g, "");
+  const webFamilies = new Set(Array.from(fonts, (face) => unquote(face.family)));
+  const requests = new Map();
+  const walker = doc.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent;
+    if (!text.trim() || !node.parentElement.getClientRects().length) continue;
+    const style = doc.defaultView.getComputedStyle(node.parentElement);
+    const family = unquote(style.fontFamily.split(",")[0]);
+    if (!webFamilies.has(family)) continue;
+    const descriptor = `${style.fontStyle} ${style.fontWeight} 16px "${family}"`;
+    const request = requests.get(descriptor) || {family, text: ""};
+    request.text += text;
+    requests.set(descriptor, request);
+  }
+  async function loadFaces() {
+    await Promise.all(Array.from(requests, async ([descriptor, {family, text}]) => {
+      try {
+        // FontFaceSet.ready also settles after failed binary loads. Check the faces
+        // and Unicode subsets actually needed for this artwork before rasterizing.
+        await waitForPromiseWithTimeout(fonts.load(descriptor, text), RESOURCE_TIMEOUT_MS);
+      } catch {
+        throw new Error(`Studio could not load ${family} for this export. Check your connection and try again.`);
+      }
+    }));
+  }
+  try {
+    await loadFaces();
+  } catch (error) {
+    if (!window.CENTRAL_STUDIO_RELOAD_FONT_CSS) throw error;
+    window.CENTRAL_STUDIO_RELOAD_FONT_CSS();
+    await waitForFonts();
+    await loadFaces();
+  }
+}
+
 function nextLayoutFrame() {
   return new Promise((resolve) => {
     window.requestAnimationFrame(() => resolve());
@@ -297,6 +337,7 @@ async function prepareElementForExport(
     throw new Error("The Studio preview is not available for export.");
   }
   if (waitForFontResources) await waitForFonts();
+  await waitForUsedWebFonts(element);
   await waitForPromiseWithTimeout(
     waitForPreparedBrandMarks(element),
     RESOURCE_TIMEOUT_MS,
@@ -461,7 +502,6 @@ export async function exportEventPng(
   const validatedFilenameBase = filenameBase
     ? validateCreativeFilenameForExport(filenameBase, {extension: "png"})
     : "";
-  assertStudioLayoutReady(element);
   const restoreBackground = await useHighResolutionBackground(
     element,
     project?.content,
@@ -528,7 +568,6 @@ export async function exportCarouselZip(
   }
   const base =
     validatedFilenameBase || safeFilename(project?.name, "social-carousel");
-  assertStudioLayoutReady(slideElements);
   await waitForFonts();
   for (let index = 0; index < slides.length; index += 1) {
     const content = slides[index];

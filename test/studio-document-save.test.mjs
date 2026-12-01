@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import {createStudioCloud} from "../src/studio/persistence.js";
-import {createStudioProject} from "../src/studio/templates.js";
+import {
+  createStudioCloud,
+  projectForCloud,
+  socialSlideForCloud,
+} from "../src/studio/persistence.js";
+import {
+  applySocialSlideTemplate,
+  createSocialCarouselSlide,
+  createStudioProject,
+  getSocialProjectSlides,
+} from "../src/studio/templates.js";
 
 function firestoreHarness() {
   const commits = [];
@@ -100,6 +109,14 @@ function projectOperationHarness() {
     doc(id) {
       return new Reference(`${this.path}/${id}`);
     }
+
+    async get() {
+      const prefix = `${this.path}/`;
+      const paths = Array.from(records.keys()).filter((path) =>
+        path.startsWith(prefix) && !path.slice(prefix.length).includes("/"),
+      );
+      return {docs: await Promise.all(paths.map((path) => new Reference(path).get()))};
+    }
   }
 
   return {
@@ -146,6 +163,74 @@ function withFirebaseTimestamp(run) {
       else globalThis.window = previousWindow;
     });
 }
+
+test("a legacy carousel opens, changes two themes independently and round-trips", async () => {
+  await withFirebaseTimestamp(async () => {
+    const project = createStudioProject("social-scripture");
+    project.postMode = "carousel";
+    project.carouselSlides = [
+      createSocialCarouselSlide({...project.content, title: "Read together"}, "next"),
+      createSocialCarouselSlide({...project.content, title: "One last thought"}, "last"),
+    ];
+    const harness = projectOperationHarness();
+    const root = `centralStudioProjects/${project.id}`;
+    harness.records.set(root, projectForCloud(project, "owner"));
+    for (const slide of getSocialProjectSlides(project)) {
+      const data = socialSlideForCloud(slide, project.templateId, project.id);
+      delete data.templateId;
+      harness.records.set(`${root}/slides/${slide.id}`, data);
+    }
+    const cloud = createStudioCloud({
+      auth: {}, firestore: harness.firestore, storage: {}, user: {uid: "owner"},
+    });
+    const loaded = await cloud.loadProject(project.id);
+    const slides = getSocialProjectSlides(loaded);
+    assert.deepEqual(slides.map((slide) => slide.templateId), Array(3).fill("social-scripture"));
+    const first = applySocialSlideTemplate(slides[0], "social-bold-opener");
+    const second = applySocialSlideTemplate(slides[1], "social-split-editorial");
+    first.content.swipeCue = "off";
+    second.content.swipeCue = "swipe-more";
+    second.content.accentTextColor = "#CA88DE";
+    await cloud.saveProject({
+      ...loaded,
+      primaryTemplateId: first.templateId,
+      content: first.content,
+      carouselSlides: [second, slides[2]],
+    });
+    const restored = await cloud.loadProject(project.id);
+    assert.deepEqual(
+      getSocialProjectSlides(restored).map((slide) => slide.content.accentTextColor),
+      [undefined, "#ca88de", undefined],
+    );
+    assert.deepEqual(
+      getSocialProjectSlides(restored).map((slide) => slide.content.swipeCue),
+      ["off", "swipe-more", undefined],
+    );
+    assert.equal(restored.templateId, "social-scripture");
+    assert.deepEqual(
+      getSocialProjectSlides(restored).map(({templateId, content}) => [
+        templateId, content.composition, content.title, content.format,
+      ]),
+      [
+        ["social-bold-opener", "flat", project.content.title, "square"],
+        ["social-split-editorial", "flat", "Read together", "square"],
+        ["social-scripture", "serif-lines", "One last thought", "square"],
+      ],
+    );
+    const promoted = getSocialProjectSlides(restored)[2];
+    second.content.accentTextColor = "";
+    await cloud.saveProject({
+      ...restored,
+      primaryTemplateId: promoted.templateId,
+      content: promoted.content,
+      carouselSlides: [second],
+    });
+    const reordered = await cloud.loadProject(project.id);
+    assert.equal(reordered.content.swipeCue, undefined);
+    assert.equal(reordered.carouselSlides[0].content.swipeCue, "swipe-more");
+    assert.equal(reordered.carouselSlides[0].content.accentTextColor, undefined);
+  });
+});
 
 test("new document root and pages commit as one atomic batch", async () => {
   await withFirebaseTimestamp(async () => {

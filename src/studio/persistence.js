@@ -1,12 +1,16 @@
 import {
   DOCUMENT_PROJECT_TEMPLATE_ID,
   MAX_SOCIAL_CAROUSEL_SLIDES,
+  getSocialProjectSlides,
+  getSocialSwipeCue,
   isEventTemplateId,
   isDocumentProject,
   isSocialTemplateId,
   linesToText,
   migrateLegacyStudioProject,
   normalizeEventComposition,
+  normalizeAccentTextColor,
+  supportsSocialAccentTextColor,
   supportsHeroLogoTemplate,
   textToLines,
 } from "./templates.js";
@@ -428,14 +432,23 @@ function eventContentForCloud(content, templateId, projectId) {
   };
 }
 
-export function socialSlideForCloud(slide, templateId, projectId) {
+export function socialSlideForCloud(slide, projectTemplateId, projectId, postMode = "single") {
+  const templateId = isSocialTemplateId(slide?.templateId)
+    ? slide.templateId
+    : projectTemplateId;
+  const accentTextColor = normalizeAccentTextColor(slide?.content?.accentTextColor);
   return {
     schemaVersion: 1,
-    content: eventContentForCloud(
-      slide?.content || {},
-      templateId,
-      projectId,
-    ),
+    templateId,
+    content: {
+      ...eventContentForCloud(slide?.content || {}, templateId, projectId),
+      ...(accentTextColor && (postMode === "carousel" || supportsSocialAccentTextColor(templateId))
+        ? {accentTextColor}
+        : {}),
+      ...(postMode === "carousel" && slide?.content?.swipeCue != null
+        ? {swipeCue: getSocialSwipeCue(slide.content, templateId)}
+        : {}),
+    },
   };
 }
 
@@ -497,16 +510,9 @@ export function projectForCloud(project, ownerUid) {
     ...(isSocial
       ? {
           postMode: project.postMode === "carousel" ? "carousel" : "single",
-          slideOrder: [
-            "primary",
-            ...(project.postMode === "carousel" &&
-            Array.isArray(project.carouselSlides)
-              ? project.carouselSlides
-                  .slice(0, MAX_SOCIAL_CAROUSEL_SLIDES - 1)
-                  .map((slide) => stringValue(slide?.id).slice(0, 128))
-                  .filter(Boolean)
-              : []),
-          ],
+          slideOrder: getSocialProjectSlides(project)
+            .map((slide) => stringValue(slide.id).slice(0, 128))
+            .filter(Boolean),
         }
       : {}),
     ...(!isSocial
@@ -653,6 +659,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
 
   const cloudContent = data.content || {};
   let content;
+  let primaryTemplateId = data.templateId;
   const carouselSlides = [];
   if (
     isSocialTemplateId(data.templateId) &&
@@ -674,10 +681,15 @@ async function hydrateProject(snapshot, storage, shared = false) {
       if (!slideData?.content) continue;
       const hydratedSlide = {
         id: slideId,
+        templateId: slideData.templateId || data.templateId,
         content: await hydrateGraphicContent(slideData.content, storage),
       };
-      if (slideId === "primary") content = hydratedSlide.content;
-      else carouselSlides.push(hydratedSlide);
+      if (slideId === "primary") {
+        content = hydratedSlide.content;
+        primaryTemplateId = hydratedSlide.templateId;
+      } else {
+        carouselSlides.push(hydratedSlide);
+      }
     }
   }
   if (!content) {
@@ -715,6 +727,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
     ...(isSocialTemplateId(data.templateId)
       ? {
           postMode: data.postMode === "carousel" ? "carousel" : "single",
+          primaryTemplateId,
           carouselSlides,
         }
       : {}),
@@ -1165,13 +1178,7 @@ export function createStudioCloud({
       const previousSlideIds = new Set(
         previousSlideSnapshot?.docs.map((slide) => slide.id) || [],
       );
-      const nextSlides = [
-        {id: "primary", content: project.content},
-        ...(project.postMode === "carousel" &&
-        Array.isArray(project.carouselSlides)
-          ? project.carouselSlides.slice(0, MAX_SOCIAL_CAROUSEL_SLIDES - 1)
-          : []),
-      ];
+      const nextSlides = getSocialProjectSlides(project);
       const nextSlideIds = new Set(payload.slideOrder);
       const applyWrites = (writer, currentData, nextRevision) => {
         if (!projectExists) {
@@ -1208,9 +1215,11 @@ export function createStudioCloud({
             slide,
             project.templateId,
             project.id,
+            project.postMode,
           );
           if (previousSlideIds.has(slideId)) {
             writer.update(slideReference, {
+              templateId: slidePayload.templateId,
               content: slidePayload.content,
               updatedAt: serverTimestamp,
             });

@@ -13,6 +13,9 @@ import {
   getBrandColor,
   getEventPalette,
   getEventFont,
+  getSocialAccentTextColor,
+  getSocialProjectSlides,
+  getSocialSwipeCue,
   getTemplateById,
   isDocumentProject,
   normalizeEventComposition,
@@ -20,7 +23,7 @@ import {
 } from "./templates.js";
 import {
   EVENT_TEXT_FIELDS,
-  SOCIAL_TEXT_FIELDS,
+  getGraphicTextFields,
   SMALL_GROUP_TEXT_FIELDS,
   insertPlainTextAtSelection,
   normalizeGraphicText,
@@ -1532,6 +1535,7 @@ function EditableEventText({
         : new ResizeObserver(scheduleFit);
     if (element.parentElement) observer?.observe(element.parentElement);
     element.addEventListener("input", scheduleFit);
+    document.fonts?.addEventListener("loadingdone", scheduleFit);
     fit();
     if (document.fonts?.ready) {
       document.fonts.ready.then(scheduleFit).catch(() => {});
@@ -1541,6 +1545,7 @@ function EditableEventText({
       if (frame) window.cancelAnimationFrame(frame);
       observer?.disconnect();
       element.removeEventListener("input", scheduleFit);
+      document.fonts?.removeEventListener("loadingdone", scheduleFit);
     };
   }, [
     autoFitKey,
@@ -1710,23 +1715,82 @@ function EditableEventText({
   );
 }
 
+function fitSocialText(elements, fits) {
+  for (const element of elements) {
+    element.style.removeProperty("font-size");
+    element.dataset.autoFitScale = "1";
+  }
+  if (fits()) return true;
+  const baseSizes = elements.map((element) => parseFloat(getComputedStyle(element).fontSize));
+  function applyScale(scale) {
+    elements.forEach((element, index) => {
+      element.style.fontSize = `${baseSizes[index] * scale}px`;
+      element.dataset.autoFitScale = String(scale);
+    });
+  }
+  // Keep text readable and surface a layout warning below the supported minimum.
+  let lower = .7;
+  let upper = 1;
+  applyScale(lower);
+  if (!fits()) return false;
+  for (let step = 0; step < 10; step += 1) {
+    const scale = (lower + upper) / 2;
+    applyScale(scale);
+    if (fits()) lower = scale;
+    else upper = scale;
+  }
+  applyScale(Math.floor(lower * 1000) / 1000);
+  return fits();
+}
+
+function SlideSwipeCue({variant, inFooter}) {
+  const hasText = ["swipe", "swipe-more", "swipe-arrow"].includes(variant);
+  const hasArrow = variant === "arrow" || variant === "swipe-arrow";
+  const label = variant === "swipe-more" ? "Swipe for more" : "Swipe";
+  return (
+    <div
+      className={`slide-swipe-cue${inFooter ? " in-opener-footer" : ""}`}
+      data-swipe-cue={variant}
+      role="img"
+      aria-label={hasText ? label : "Next slide"}
+    >
+      {hasText ? <span>{label}</span> : null}
+      {hasArrow || variant === "chevron" ? (
+        <i className={hasArrow ? "swipe-arrow" : "swipe-chevron"} aria-hidden="true" />
+      ) : null}
+    </div>
+  );
+}
+
 function SocialPostContent({
+  template,
   content,
+  isCarousel,
   editorMode,
   selectedField,
   onSelectField,
   onEditField,
   usesDarkCopy,
   usesLogoHero,
-  simpleStatement = false,
   onLayoutWarning,
 }) {
+  const simpleStatement = template.variant === "simple-statement";
+  const editorial = Boolean(template.artwork);
+  const openerFooter = template.variant === "social-bold-opener" && !content.cta;
+  const cue = isCarousel ? getSocialSwipeCue(content, template.id) : (openerFooter ? "arrow" : "off");
+  const swipeCue = cue !== "off" ? <SlideSwipeCue variant={cue} inFooter={openerFooter} /> : null;
+  const cueSpacing = swipeCue && !openerFooter ? " has-slide-swipe" : "";
+  const fitAboveCue = !simpleStatement && !editorial && cue !== "off";
+  const fitText = simpleStatement || editorial || fitAboveCue;
   const layoutRef = useRef(null);
   const warningCallback = useRef(onLayoutWarning);
   warningCallback.current = onLayoutWarning;
   useLayoutEffect(() => {
-    if (!simpleStatement || !layoutRef.current) return undefined;
+    if (!fitText || !layoutRef.current) return undefined;
     const root = layoutRef.current;
+    const flowingText = fitAboveCue
+      ? [...root.querySelectorAll(".social-post-title, .social-post-attribution")]
+      : [];
     let frame = 0;
     let disposed = false;
     const fit = () => {
@@ -1736,39 +1800,28 @@ function SocialPostContent({
       root.querySelectorAll("[data-statement-fit]").forEach((slot) => {
         const element = slot.firstElementChild;
         if (!element) return;
-        element.style.removeProperty("font-size");
-        element.dataset.autoFitScale = "1";
-        if (!element.textContent.trim()) return;
-        const baseSize = Number.parseFloat(window.getComputedStyle(element).fontSize);
         const bounds = slot.getBoundingClientRect();
-        if (!baseSize || !bounds.width || !bounds.height) return;
+        if (!bounds.width || !bounds.height) return;
         const fits = () => {
+          if (!element.textContent.trim()) return true;
           const textBounds = element.getBoundingClientRect();
           return (
             textBounds.height <= bounds.height + 0.5 &&
             element.scrollWidth <= bounds.width + 1
           );
         };
-        if (fits()) return;
-        // Preserve the approved size until it no longer fits. Stop at 70%
-        // rather than making dense slides unreadably small.
-        const floor = 0.7;
-        element.style.fontSize = `${baseSize * floor}px`;
-        let lower = floor;
-        let upper = 1;
-        if (fits()) {
-          for (let step = 0; step < 10; step += 1) {
-            const scale = (lower + upper) / 2;
-            element.style.fontSize = `${baseSize * scale}px`;
-            if (fits()) lower = scale;
-            else upper = scale;
-          }
-        }
-        const scale = Math.floor(lower * 1000) / 1000;
-        element.style.fontSize = `${baseSize * scale}px`;
-        element.dataset.autoFitScale = String(scale);
-        if (!fits()) overflowing.push(slot.dataset.statementFit);
+        if (!fitSocialText([element], fits)) overflowing.push(slot.dataset.statementFit);
       });
+      if (fitAboveCue) {
+        const cueTop = root.querySelector(".slide-swipe-cue").getBoundingClientRect().top;
+        const maxBottom = cueTop - root.clientWidth * .02;
+        const footer = root.querySelector(".social-post-footer");
+        const fits = () => [footer, ...flowingText].every((element) =>
+          element.getBoundingClientRect().bottom <= maxBottom + .5);
+        if (root.clientWidth && !fitSocialText(flowingText, fits)) {
+          overflowing.push("the slide copy");
+        }
+      }
       const warning = overflowing.length
         ? `Shorten ${overflowing.join(" and ")} or remove extra line breaks to fit this slide.`
         : "";
@@ -1789,6 +1842,7 @@ function SocialPostContent({
       observer?.observe(slot);
     });
     root.addEventListener("input", schedule);
+    document.fonts?.addEventListener("loadingdone", schedule);
     fit();
     document.fonts?.ready.then(schedule).catch(() => {});
     return () => {
@@ -1796,11 +1850,17 @@ function SocialPostContent({
       window.cancelAnimationFrame(frame);
       observer?.disconnect();
       root.removeEventListener("input", schedule);
+      document.fonts?.removeEventListener("loadingdone", schedule);
+      flowingText.forEach((element) => {
+        element.style.removeProperty("font-size");
+        delete element.dataset.autoFitScale;
+      });
+      delete root.dataset.studioLayoutError;
     };
-  }, [simpleStatement, content, editorMode]);
+  }, [fitText, fitAboveCue, template.variant, content, editorMode]);
   const editableProps = {
     editorMode,
-    fieldOptions: SOCIAL_TEXT_FIELDS,
+    fieldOptions: getGraphicTextFields(template),
     onEditField,
     onSelectField,
     selectedField,
@@ -1808,7 +1868,7 @@ function SocialPostContent({
   const eyebrow = (
     <EditableEventText
       as="span"
-      className="event-eyebrow social-post-eyebrow"
+      className={editorial ? "editorial-kicker" : "event-eyebrow social-post-eyebrow"}
       field="eyebrow"
       visible={content.eyebrowVisible !== false}
       {...editableProps}
@@ -1827,7 +1887,7 @@ function SocialPostContent({
   ) : (
     <EditableEventText
       as="h2"
-      className="social-post-title"
+      className={editorial ? "editorial-headline" : "social-post-title"}
       field="title"
       {...editableProps}
     >
@@ -1837,7 +1897,7 @@ function SocialPostContent({
   const attribution = (
     <EditableEventText
       as="p"
-      className="social-post-attribution"
+      className={editorial ? "editorial-support" : "social-post-attribution"}
       field="subtitle"
       visible={content.subtitleVisible !== false}
       {...editableProps}
@@ -1847,13 +1907,44 @@ function SocialPostContent({
   );
   const hasAttribution =
     content.subtitleVisible !== false && hasText(content.subtitle);
-  const footerText = content.cta ? (
+  const footerText = content.cta || (editorMode && template.variant === "social-split-editorial") ? (
     <EditableEventText as="span" field="cta" {...editableProps}>
       {content.cta}
     </EditableEventText>
   ) : null;
+  const mark = (
+    <BrandMark
+      type={content.brandMark}
+      color={content.brandColor}
+      usesDarkCopy={usesDarkCopy}
+    />
+  );
+  if (editorial) {
+    return (
+      <div
+        ref={layoutRef}
+        className={`editorial-layout${hasAttribution ? " has-supporting-text" : ""}${cueSpacing}`}
+        style={{"--editorial-accent": getSocialAccentTextColor(content, template.id)}}
+      >
+        <div className="editorial-brand">{mark}</div>
+        <div className="editorial-kicker-slot" data-statement-fit="the context label">
+          {eyebrow}
+        </div>
+        <div className="editorial-headline-slot" data-statement-fit={usesLogoHero ? undefined : "the main text"}>
+          {message}
+        </div>
+        <div className="editorial-support-slot" data-statement-fit="the supporting text">
+          {attribution}
+        </div>
+        <div className="editorial-footer-slot" data-statement-fit="the footer text">
+          {footerText}
+        </div>
+        {swipeCue}
+      </div>
+    );
+  }
   return (
-    <div ref={layoutRef} className="event-graphic-layout social-post-layout">
+    <div ref={layoutRef} className={`event-graphic-layout social-post-layout${cueSpacing}`}>
       <div
         className={`event-graphic-copy social-post-copy${
           simpleStatement && hasAttribution ? " has-statement-attribution" : ""
@@ -1885,17 +1976,14 @@ function SocialPostContent({
         )}
       </div>
       <footer className="event-graphic-footer social-post-footer">
-        <BrandMark
-          type={content.brandMark}
-          color={content.brandColor}
-          usesDarkCopy={usesDarkCopy}
-        />
+        {mark}
         {simpleStatement && footerText ? (
           <div className="simple-statement-footer-slot" data-statement-fit="the footer text">
             {footerText}
           </div>
         ) : footerText}
       </footer>
+      {swipeCue}
     </div>
   );
 }
@@ -1994,6 +2082,7 @@ export function EventPreview({
   content,
   previewRef,
   templateId,
+  isCarousel = false,
   editorMode = false,
   selectedField = "",
   onSelectField = () => {},
@@ -2002,6 +2091,7 @@ export function EventPreview({
 }) {
   const template = getTemplateById(templateId);
   const isSocial = template.kind === "social";
+  const editorialBackground = template.artwork;
   const isSmallGroupLeader = template.variant === "small-group-leader";
   const displayFont = getEventFont(templateId, content.fontKey);
   const composition = normalizeEventComposition(
@@ -2018,7 +2108,7 @@ export function EventPreview({
     (isFlat && brandColor.ink === "dark") ||
     (!isFlat && !isColorOverlay && eventPalette.ink === "dark");
   const usesDarkCopy =
-    underlyingUsesDarkCopy &&
+    !editorialBackground && underlyingUsesDarkCopy &&
     (!content.backgroundImage || imageOpacity <= 0.45);
   const usesLogoHero = content.heroMode === "logo";
   const selectedFontWeight = GRAPHIC_FONT_WEIGHT_OPTIONS.find(
@@ -2100,6 +2190,9 @@ export function EventPreview({
         ),
       }}
     >
+      {editorialBackground && !content.backgroundImage ? (
+        <img className="editorial-background" src={editorialBackground} alt="" />
+      ) : null}
       {content.backgroundImage ? (
         <div
           className={[
@@ -2124,7 +2217,7 @@ export function EventPreview({
           aria-hidden="true"
         />
       ) : null}
-      {!isSmallGroupLeader ? (
+      {!isSmallGroupLeader && !editorialBackground ? (
         <EventGraphicDecoration composition={composition} />
       ) : null}
       {isPointeGlass ? (
@@ -2145,6 +2238,8 @@ export function EventPreview({
         />
       ) : isSocial ? (
         <SocialPostContent
+          template={template}
+          isCarousel={isCarousel}
           content={content}
           editorMode={editorMode}
           selectedField={selectedField}
@@ -2152,7 +2247,6 @@ export function EventPreview({
           onEditField={onEditField}
           usesDarkCopy={usesDarkCopy}
           usesLogoHero={usesLogoHero}
-          simpleStatement={template.variant === "simple-statement"}
           onLayoutWarning={onLayoutWarning}
         />
       ) : (
@@ -2292,11 +2386,13 @@ export function StudioPreview({project, previewRef}) {
     ) : null;
   }
 
+  const cover = project.postMode === "carousel" ? getSocialProjectSlides(project)[0] : null;
   return (
     <EventPreview
-      content={project.content}
+      content={cover?.content || project.content}
+      isCarousel={Boolean(cover)}
       previewRef={previewRef}
-      templateId={project.templateId}
+      templateId={cover?.templateId || project.templateId}
     />
   );
 }

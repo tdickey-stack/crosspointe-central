@@ -7,6 +7,7 @@ import {
   openDocumentSystemPrint,
   waitForDocumentImages,
   waitForFonts,
+  waitForUsedWebFonts,
   waitForImageElement,
   waitForLayoutFrame,
   waitForPromiseWithTimeout,
@@ -109,6 +110,61 @@ test("font readiness retries a failed startup stylesheet request", async () => {
   } finally {
     globalThis.window = originalWindow;
     globalThis.document = originalDocument;
+  }
+});
+
+test("export checks printed webfont runs and reports a failed selected face", async () => {
+  const originalWindow = globalThis.window;
+  const originalDocument = globalThis.document;
+  const originalNodeFilter = globalThis.NodeFilter;
+  globalThis.window = {};
+  globalThis.NodeFilter = {SHOW_TEXT: 4};
+  const requests = [];
+  let fail = false;
+  const fonts = new Set([{family: '"Bebas Neue"'}, {family: "Unused"}]);
+  fonts.load = async (descriptor, text) => {
+    requests.push([descriptor, text]);
+    if (fail) throw new Error("Font download failed");
+    return [];
+  };
+  const element = {ownerDocument: {
+    fonts,
+    createTreeWalker() {
+      const runs = [
+        ["Title", '"Bebas Neue", sans-serif', 1],
+        [" here", '"Bebas Neue", sans-serif', 1],
+        ["Secondary", "Arial, sans-serif", 1],
+        ["Hidden", "Unused", 0],
+      ].map(([textContent, fontFamily, length]) => ({
+        textContent,
+        parentElement: {fontFamily, getClientRects: () => ({length})},
+      }));
+      return {nextNode: () => runs.shift()};
+    },
+    defaultView: {getComputedStyle: (node) => ({
+      fontFamily: node.fontFamily, fontWeight: "800", fontStyle: "normal",
+    })},
+  }};
+  try {
+    await waitForUsedWebFonts(element);
+    assert.deepEqual(requests, [['normal 800 16px "Bebas Neue"', "Title here"]]);
+    fail = true;
+    await assert.rejects(waitForUsedWebFonts(element), /could not load Bebas Neue/u);
+
+    let reloads = 0;
+    globalThis.document = element.ownerDocument;
+    globalThis.window.CENTRAL_STUDIO_RELOAD_FONT_CSS = () => {
+      reloads += 1;
+      fail = false;
+      globalThis.window.CENTRAL_STUDIO_FONT_CSS_READY = Promise.resolve();
+    };
+    await waitForUsedWebFonts(element);
+    assert.equal(reloads, 1);
+  } finally {
+    globalThis.window = originalWindow;
+    globalThis.document = originalDocument;
+    if (originalNodeFilter) globalThis.NodeFilter = originalNodeFilter;
+    else delete globalThis.NodeFilter;
   }
 });
 

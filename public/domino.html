@@ -3,12 +3,22 @@
 *{box-sizing:border-box}body{margin:0;color:#27272a;font-family:Inter,-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;background:#faf9f6}main{max-width:960px;margin:auto;padding:42px 36px}header{display:flex;justify-content:space-between;border-bottom:2px solid #27272a;padding-bottom:10px;font-weight:700;font-size:13px;letter-spacing:.03em}header span{font-weight:500}h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.055em;margin:26px 0 22px;line-height:1}.focus{border-left:6px solid #ef3b2d;background:#27272a;color:white;padding:17px 22px;margin-bottom:22px}.label,.date,.heads{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase}.focus strong{display:block;font-size:25px;margin-top:5px}.heads,article{display:grid;grid-template-columns:38% 62%}.heads{padding-bottom:9px}.heads span:last-child,dl{padding-left:20px}article{padding:16px 0;border-top:1px solid #ccc9c6;break-inside:avoid}.goal{padding-right:15px}.date{color:#ab2a22;font-size:14px}h2{font-size:24px;letter-spacing:-.035em;line-height:1.05;margin:4px 0 0}p{font-size:13px;line-height:1.35;margin:5px 0 0;color:#515158}dl{border-left:1px solid #d4d1cf;margin:0}dl div{display:grid;grid-template-columns:115px 1fr;gap:7px;line-height:1.45;font-size:14px}dt{font-weight:650}dd{margin:0}footer{border-top:1px solid #27272a;padding-top:9px;font-size:12px;color:#53535a}details{margin:25px 0 0;border-top:1px solid #ccc9c6;padding-top:14px}summary{cursor:pointer;font-weight:650}table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}td,th{text-align:left;padding:6px;border-bottom:1px solid #ddd}th{font-weight:700}
 @media(max-width:625px){main{padding:24px 16px}.heads{display:none}article{grid-template-columns:1fr;gap:12px}.goal{padding:0}dl{padding:0 0 0 12px}dl div{grid-template-columns:108px 1fr;font-size:13px}h2{font-size:23px}.focus strong{font-size:22px}}
 @page{size:letter;margin:.45in .5in}@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}body{background:white}main{padding:0;max-width:none}h1{font-size:36px;margin:17px 0}.focus{margin-bottom:16px;padding:11px 16px}.focus strong{font-size:20px}article{padding:12px 0}h2{font-size:21px}dl div{font-size:12px;grid-template-columns:98px 1fr;line-height:1.45}.date{font-size:12px}p,footer{font-size:10px}details{display:none}}
-dl .admin{background:#fff2d9;border-left:3px solid #ab7216;padding:6px 8px;margin:4px 0}dl .admin strong{display:block;color:#69450d;text-transform:uppercase;letter-spacing:.07em;font-size:10px}.mission dt{color:#69450d;font-weight:800}.countdown{font-size:clamp(20px,3vw,28px);font-weight:750;line-height:1.2;margin-top:14px;color:white}.focus small:not([hidden]){display:block;margin-top:6px}</style>
+dl .admin{background:#fff2d9;border-left:3px solid #ab7216;padding:6px 8px;margin:4px 0}dl .admin strong{display:block;color:#69450d;text-transform:uppercase;letter-spacing:.07em;font-size:10px}.mission dt{color:#69450d;font-weight:800}.focus small:not([hidden]){display:block;margin-top:6px}
+.title-row{display:flex;align-items:center;justify-content:space-between;gap:24px;margin:28px 0 24px}.title-row h1{font-size:clamp(32px,4.6vw,46px);margin:0}.countdown{flex-shrink:0;gap:12px;align-items:center;margin-left:auto}.countdown:not([hidden]){display:flex}.countdown-calendar{position:relative;display:grid;place-items:center;width:64px;height:66px;padding-top:16px;border:2px solid #27272a;border-radius:9px;background:linear-gradient(#ef3b2d 0 17px,#fff 17px);color:#27272a;font-size:32px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1;letter-spacing:-.04em}.countdown-calendar:before{content:"";position:absolute;top:-7px;left:13px;width:5px;height:12px;border-radius:3px;background:#27272a;box-shadow:28px 0 #27272a}.countdown-copy{font-size:12px;line-height:1.5;color:#515158}.countdown-copy strong{display:block;color:#27272a;font-size:15px;font-weight:750}
+@media(max-width:760px){.title-row{flex-wrap:wrap;gap:22px;margin:26px 0 22px}.title-row h1{width:100%}}
+@media print{.title-row{margin:17px 0;gap:16px}.title-row h1{font-size:32px;width:auto}.countdown-calendar{width:52px;height:54px;font-size:26px}.countdown-calendar:before{left:9px;box-shadow:24px 0 #27272a}.countdown-copy{font-size:10px}.countdown-copy strong{font-size:12px}}
+</style>
 
 <main>
 <header>CrossPointe <span>Staff planning &nbsp;/&nbsp; 2027</span></header>
+<div class="title-row">
 <h1>2027 Domino Calendar</h1>
-<section class="focus" aria-live="polite"><div class="label" id="status">First domino</div><strong id="target">February 10 · Foundations Cycle 1 Kickoff</strong><p class="countdown" id="countdown" hidden></p><small id="ongoing" hidden>Missions Month continues through November 30.</small></section><div class="heads"><span>Domino date</span><span>Key dates and staff notes</span></div>
+<div class="countdown" id="countdown" role="status" aria-live="polite" aria-atomic="true" hidden>
+  <span class="countdown-calendar" id="countdown-days" aria-hidden="true"></span>
+  <span class="countdown-copy" aria-hidden="true"><span id="countdown-label">days until next</span><strong>Domino date</strong></span>
+</div>
+</div>
+<section class="focus" aria-live="polite"><div class="label" id="status">First domino</div><strong id="target">February 10 · Foundations Cycle 1 Kickoff</strong><small id="ongoing" hidden>Missions Month continues through November 30.</small></section><div class="heads"><span>Domino date</span><span>Key dates and staff notes</span></div>
 <article data-date="2027-02-10"><div class="goal"><div class="date">FEB 10</div><h2>Foundations Cycle 1 Kickoff</h2><p>Six-week study runs through March 23.</p></div><dl><div class="admin"><dt>Jan 13</dt><dd><strong>Admin key date</strong>Find leaders for the Feb 10 Foundations kickoff</dd></div><div><dt>Jan 27 – Feb 9</dt><dd>Foundations leader training</dd></div><div><dt>Jan 29</dt><dd>D-NOW</dd></div></dl></article>
 
 <article data-date="2027-03-07"><div class="goal"><div class="date">MAR 7</div><h2>Bids For Kids</h2></div><dl><div><dt>Feb 19</dt><dd>Better Together</dd></div></dl></article>
@@ -248,9 +258,11 @@ function refresh(now = new Date()) {
     // Compare calendar days in UTC after selecting today's date in Central Time.
     // This keeps daylight-saving changes from shortening or lengthening the count.
     const days = Math.round((Date.parse(next.dataset.date + 'T00:00:00Z') - Date.parse(today + 'T00:00:00Z')) / 86400000);
-    countdown.textContent = days === 0 ? 'Today is a Domino date' : `${days} ${days === 1 ? 'day' : 'days'} until the next Domino date`;
+    document.getElementById('countdown-days').textContent = days;
+    document.getElementById('countdown-label').textContent = days === 0 ? 'Today is a' : `${days === 1 ? 'day' : 'days'} until next`;
+    countdown.setAttribute('aria-label', days === 0 ? 'Today is a Domino date' : `${days} ${days === 1 ? 'day' : 'days'} until the next Domino date`);
   } else {
-    countdown.textContent = '';
+    countdown.removeAttribute('aria-label');
   }
   label.textContent = next ? (next.dataset.date === today ? 'Today’s domino' : 'Next domino') : '2027 domino dates complete';
   target.textContent = next ? new Intl.DateTimeFormat('en-US',{month:'long',day:'numeric',timeZone:'UTC'}).format(new Date(next.dataset.date+'T12:00:00Z'))+' · '+next.querySelector('h2').textContent : 'Christmas was the final domino on November 28.';

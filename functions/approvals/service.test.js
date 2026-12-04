@@ -10,8 +10,19 @@ const owner = {uid: "owner", email: "owner@example.com", name: "Owner", canCreat
 const alice = {uid: "alice", email: "alice@example.com", name: "Alice", canCreate: false, guest: true};
 const bob = {uid: "bob", email: "bob@example.com", name: "Bob", canCreate: false, guest: true};
 const reviewer = (actor) => ({email: actor.email, name: actor.name});
-function fixture() {
+function fixture({sortItemDocuments = false} = {}) {
   const db = memoryStore();
+  if (sortItemDocuments) {
+    const runTransaction = db.runTransaction;
+    db.runTransaction = (callback) => runTransaction((tx) => callback({
+      ...tx,
+      async get(target) {
+        const snapshot = await tx.get(target);
+        if (!target.path.endsWith("/items")) return snapshot;
+        return {...snapshot, docs: snapshot.docs.toSorted((a, b) => a.id.localeCompare(b.id))};
+      },
+    }));
+  }
   let time = 1800000000000;
   const assets = new Map();
   let resolveCount = 0;
@@ -70,6 +81,50 @@ test("concurrent saves allocate immutable versions; same-action retries create e
   assert.equal((await f.service.get(owner, pkg.id)).package.items[0].currentVersion, 4);
   assert.ok(f.db.retries > 0);
   await assert.rejects(f.service.execute(owner, {...command, title: "Changed"}), {code: "action_conflict"});
+});
+
+test("new items reload in creation order at equal timestamps and reviewers keep that relative order", async () => {
+  const f = fixture({sortItemDocuments: true});
+  let pkg = await f.create();
+  const actionId = (n) => `10000000-0000-4000-8000-00000000000${n}`;
+  pkg = await f.save(pkg, {actionId: actionId(1), title: "Slide 1"});
+  const firstId = pkg.items[0].id;
+  pkg = await f.save(pkg, {actionId: actionId(2), title: "Slide 2", reviewers: [reviewer(bob)]});
+  pkg = await f.save(pkg, {actionId: actionId(3), title: "Caption"});
+  const titles = (value) => value.items.map((item) => item.title);
+  assert.ok(pkg.items.at(-1).id.localeCompare(firstId) < 0, "document IDs sort in a different order");
+  assert.deepEqual(titles((await f.service.get(owner, pkg.id)).package), ["Slide 1", "Slide 2", "Caption"]);
+
+  f.setTime(f.now() + 1);
+  pkg = await f.save(pkg, {itemId: firstId, title: "Updated slide"});
+  pkg = await f.send(pkg);
+  assert.deepEqual(titles(pkg), ["Updated slide", "Slide 2", "Caption"]);
+  const review = (await f.service.get(alice, pkg.id)).package;
+  assert.deepEqual(titles(review), ["Updated slide", "Caption"]);
+  assert.ok(review.items.every((item) => !Object.hasOwn(item, "creationSequence")));
+});
+
+test("historical items precede new items using their first version timestamp and document ID", async () => {
+  const f = fixture({sortItemDocuments: true});
+  let pkg = await f.create();
+  const actionId = (n) => `10000000-0000-4000-8000-00000000000${n}`;
+  pkg = await f.save(pkg, {actionId: actionId(4), title: "Earliest"});
+  const firstId = pkg.items[0].id;
+  f.setTime(f.now() + 1000);
+  pkg = await f.save(pkg, {actionId: actionId(5), title: "Second by ID"});
+  pkg = await f.save(pkg, {actionId: actionId(6), title: "First by ID"});
+  for (const {id} of pkg.items) {
+    const path = `centralApprovalPackages/${pkg.id}/items/${id}`;
+    delete f.db.data.get(path).creationSequence;
+  }
+
+  // A smaller clock value or document ID cannot put a new item before these records.
+  f.setTime(f.now() - 2000);
+  pkg = await f.save(pkg, {actionId: actionId(1), title: "New item"});
+  f.setTime(f.now() + 3000);
+  await f.save(pkg, {itemId: firstId, title: "Earliest, revised"});
+  const reloaded = (await f.service.get(owner, pkg.id)).package;
+  assert.deepEqual(reloaded.items.map((item) => item.title), ["Earliest, revised", "First by ID", "Second by ID", "New item"]);
 });
 
 test("draft content, assignments, and unrelated items remain private; removals immediately revoke access", async () => {

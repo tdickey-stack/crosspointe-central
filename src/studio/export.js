@@ -3,6 +3,12 @@ import {jsPDF} from "jspdf";
 
 import {buildCarouselZip} from "./carousel-archive.js";
 import {validateCreativeFilenameForExport} from "./creative-filename.js";
+import {
+  getSocialProjectSlides,
+  isDocumentProject,
+  isGraphicTemplateId,
+  isSocialTemplateId,
+} from "./templates.js";
 
 const RESOURCE_TIMEOUT_MS = 8000;
 const IMAGE_TIMEOUT_MS = 5000;
@@ -492,34 +498,119 @@ async function prepareDirectoryImages(element, resolvePlanningCenterImage) {
   return () => restorers.reverse().forEach((restore) => restore());
 }
 
+function graphicExportSize(content) {
+  const format = content?.format || "square";
+  return Object.hasOwn(EVENT_EXPORT_SIZES, format)
+    ? EVENT_EXPORT_SIZES[format]
+    : EVENT_EXPORT_SIZES.square;
+}
+
+async function renderGraphicPng(element, content, file, {waitForFontResources = true} = {}) {
+  const {width, height} = file;
+  const restoreBackground = await useHighResolutionBackground(element, content, width);
+  try {
+    await prepareElementForExport(element, {waitForFontResources});
+    const canvas = await renderExactCanvas(element, width, height, {
+      requireNativeSize: true,
+      prepared: true,
+    });
+    return {...file, blob: await canvasToPngBlob(canvas)};
+  } finally {
+    restoreBackground();
+  }
+}
+
+function renderSingleGraphicPng(project, element, filenameBase) {
+  const {width, height, label} = graphicExportSize(project?.content);
+  const validatedFilenameBase = filenameBase
+    ? validateCreativeFilenameForExport(filenameBase, {extension: "png"})
+    : "";
+  const filename = validatedFilenameBase
+    ? `${validatedFilenameBase}.png`
+    : `${safeFilename(project?.name, "event-promotion")}-${label}.png`;
+  return renderGraphicPng(element, project?.content, {filename, width, height});
+}
+
 export async function exportEventPng(
   project,
   element,
   {filenameBase = ""} = {},
 ) {
-  const format = project?.content?.format || "square";
-  const size = EVENT_EXPORT_SIZES[format] || EVENT_EXPORT_SIZES.square;
+  const {blob, ...file} = await renderSingleGraphicPng(project, element, filenameBase);
+  downloadBlob(blob, file.filename);
+  return file;
+}
+
+function planCarouselPngs(project, slides, filenameBase) {
+  const sizes = slides.map(graphicExportSize);
   const validatedFilenameBase = filenameBase
-    ? validateCreativeFilenameForExport(filenameBase, {extension: "png"})
+    ? validateCreativeFilenameForExport(filenameBase, {
+        extension: "png",
+        carousel: true,
+        formatLabel: sizes[0].label,
+      })
     : "";
-  const restoreBackground = await useHighResolutionBackground(
-    element,
-    project?.content,
-    size.width,
-  );
-  try {
-    const canvas = await renderExactCanvas(element, size.width, size.height, {
-      requireNativeSize: true,
+  if (validatedFilenameBase) {
+    sizes.slice(1).forEach(({label}) => {
+      validateCreativeFilenameForExport(validatedFilenameBase, {
+        extension: "png",
+        carousel: true,
+        formatLabel: label,
+      });
     });
-    const png = await canvasToPngBlob(canvas);
-    const filename = validatedFilenameBase
-      ? `${validatedFilenameBase}.png`
-      : `${safeFilename(project?.name, "event-promotion")}-${size.label}.png`;
-    downloadBlob(png, filename);
-    return {filename, width: size.width, height: size.height};
-  } finally {
-    restoreBackground();
   }
+  const base =
+    validatedFilenameBase || safeFilename(project?.name, "social-carousel");
+  return {
+    filename: validatedFilenameBase ? `${base}.zip` : `${base}-carousel.zip`,
+    files: sizes.map(({width, height, label}, index) => ({
+      filename: `${base}-s${String(index + 1).padStart(2, "0")}-${label}.png`,
+      width,
+      height,
+    })),
+  };
+}
+
+async function* renderCarouselPngFiles(slides, elements, files) {
+  await waitForFonts();
+  for (let index = 0; index < slides.length; index += 1) {
+    yield await renderGraphicPng(elements[index], slides[index], files[index], {
+      waitForFontResources: false,
+    });
+  }
+}
+
+export async function renderStudioGraphicPngs(
+  project,
+  orderedElements,
+  {filenameBase = ""} = {},
+) {
+  if (!isGraphicTemplateId(project?.templateId) || isDocumentProject(project)) {
+    throw new Error("Studio can prepare approval images for graphic projects only.");
+  }
+  const isCarousel = isSocialTemplateId(project.templateId) && project.postMode === "carousel";
+  const slides = isCarousel
+    ? getSocialProjectSlides(project).map(({content}) => content)
+    : [project.content];
+  if (!slides.length || slides.some((content) => !content || typeof content !== "object" || Array.isArray(content))) {
+    throw new Error("The Studio graphic content is not available for rendering.");
+  }
+  const elements = Array.isArray(orderedElements) ? [...orderedElements] : [];
+  if (
+    elements.length !== slides.length ||
+    new Set(elements).size !== elements.length ||
+    elements.some((element) => element?.nodeType !== 1 || !element.isConnected)
+  ) {
+    throw new Error("Every Studio graphic preview must finish mounting before rendering.");
+  }
+  if (!isCarousel) return [await renderSingleGraphicPng(project, elements[0], filenameBase)];
+
+  const {files} = planCarouselPngs(project, slides, filenameBase);
+  const results = [];
+  for await (const file of renderCarouselPngFiles(slides, elements, files)) {
+    results.push(file);
+  }
+  return results;
 }
 
 export async function exportCarouselZip(
@@ -544,68 +635,14 @@ export async function exportCarouselZip(
     );
   }
 
-  const results = [];
+  const {filename, files} = planCarouselPngs(project, slides, filenameBase);
   const archiveFiles = [];
-  const validatedFilenameBase = filenameBase
-    ? validateCreativeFilenameForExport(filenameBase, {
-        extension: "png",
-        carousel: true,
-        formatLabel:
-          (EVENT_EXPORT_SIZES[slides[0]?.format] || EVENT_EXPORT_SIZES.square)
-            .label,
-      })
-    : "";
-  if (validatedFilenameBase) {
-    slides.forEach((content) => {
-      const size =
-        EVENT_EXPORT_SIZES[content.format] || EVENT_EXPORT_SIZES.square;
-      validateCreativeFilenameForExport(validatedFilenameBase, {
-        extension: "png",
-        carousel: true,
-        formatLabel: size.label,
-      });
-    });
+  for await (const {blob, filename} of renderCarouselPngFiles(slides, slideElements, files)) {
+    archiveFiles.push({filename, bytes: new Uint8Array(await blob.arrayBuffer())});
   }
-  const base =
-    validatedFilenameBase || safeFilename(project?.name, "social-carousel");
-  await waitForFonts();
-  for (let index = 0; index < slides.length; index += 1) {
-    const content = slides[index];
-    const format = content.format || "square";
-    const size = EVENT_EXPORT_SIZES[format] || EVENT_EXPORT_SIZES.square;
-    const restoreBackground = await useHighResolutionBackground(
-      slideElements[index],
-      content,
-      size.width,
-    );
-    try {
-      await prepareElementForExport(slideElements[index], {
-        waitForFontResources: false,
-      });
-      const canvas = await renderExactCanvas(
-        slideElements[index],
-        size.width,
-        size.height,
-        {requireNativeSize: true, prepared: true},
-      );
-      const png = await canvasToPngBlob(canvas);
-      const slideNumber = String(index + 1).padStart(2, "0");
-      const filename = `${base}-s${slideNumber}-${size.label}.png`;
-      archiveFiles.push({
-        filename,
-        bytes: new Uint8Array(await png.arrayBuffer()),
-      });
-      results.push({filename, width: size.width, height: size.height});
-    } finally {
-      restoreBackground();
-    }
-  }
-  const filename = validatedFilenameBase
-    ? `${base}.zip`
-    : `${base}-carousel.zip`;
   const archive = buildCarouselZip(archiveFiles);
   downloadBlob(new Blob([archive], {type: "application/zip"}), filename);
-  return {filename, files: results, slides: results.length};
+  return {filename, files, slides: files.length};
 }
 
 export async function exportDocumentPdf(

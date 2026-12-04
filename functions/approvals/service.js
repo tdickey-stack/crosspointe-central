@@ -67,6 +67,10 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
       item.comments = rows(await tx.get(itemRef.collection("comments"))).sort((a, b) => a.createdAtMs - b.createdAtMs || a.id.localeCompare(b.id));
       item.decisions = rows(await tx.get(itemRef.collection("decisions"))).sort((a, b) => a.sequence - b.sequence);
     }
+    // Existing items precede newly sequenced items. Use their first version's
+    // timestamp and ID so revisions and equal timestamps do not reorder them.
+    items.sort((a, b) => (a.creationSequence ?? 0) - (b.creationSequence ?? 0) ||
+      (a.versions[0]?.createdAtMs ?? 0) - (b.versions[0]?.createdAtMs ?? 0) || a.id.localeCompare(b.id));
     return {...snapshot.data(), id: ref.id, items};
   }
   async function assetViews(actor, pkg, version, tx, signUrls = true) {
@@ -93,6 +97,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
         decisions: item.decisions.filter((d) => allowed.has(d.version)).map(({id, sequence, ...d}) => d),
         comments: item.comments.filter((c) => allowed.has(c.version)),
       };
+      delete output.creationSequence;
       if (!managing) {
         Object.assign(output, {title: latest.title, type: latest.type, reviewers: latest.reviewers.filter((r) => item.reviewers.some((current) => current.email === r.email)), currentVersion: latest.version, sentVersion: latest.version, sendRequested: false});
         output.status = itemStatus({...item, reviewers: latest.reviewers, currentVersion: latest.version, sentVersion: latest.version});
@@ -263,7 +268,10 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           const content = validateContent(command.type, command.content);
           const reviewers = normalizeReviewers(command.reviewers);
           const title = text(command.title, "Item title", 240, true);
-          const next = item || {id: `item_${hash(command.actionId).slice(0, 24)}`, versions: [], comments: [], decisions: [], currentVersion: 0, sentVersion: null};
+          const next = item || {
+            id: `item_${hash(command.actionId).slice(0, 24)}`, creationSequence: pkg.revision + 1,
+            versions: [], comments: [], decisions: [], currentVersion: 0, sentVersion: null,
+          };
           const version = {...content, version: next.currentVersion + 1, type: command.type, title, reviewers, createdAtMs: time, sentAtMs: null};
           await assetViews(actor, pkg, version, tx, false);
           Object.assign(next, {title, type: command.type, reviewers, currentVersion: version.version, sendRequested: false, processingError: ""});

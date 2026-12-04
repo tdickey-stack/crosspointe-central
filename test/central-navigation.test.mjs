@@ -53,7 +53,7 @@ test("Planner sidebar links to Central, Admin, and Studio", () => {
 });
 
 test("Studio hamburger links to Central, Admin, and Planner", () => {
-  assert.match(studioSource, /function StudioNavigationMenu\(\)/);
+  assert.match(studioSource, /function StudioNavigationMenu\(/);
   assert.match(studioSource, /aria-label="Open Studio navigation"/);
   assert.match(studioSource, /href="\/" onClick=\{\(\) => setOpen\(false\)\}>Central/);
   assert.match(studioSource, /href="\/admin" onClick=\{\(\) => setOpen\(false\)\}>Admin/);

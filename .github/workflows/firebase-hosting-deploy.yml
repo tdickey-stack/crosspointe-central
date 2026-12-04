@@ -61,6 +61,9 @@ jobs:
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
+      - name: Build Central Approvals
+        run: pnpm run build:approvals
+
       - name: Test Annual Planner
         run: pnpm run test:annual-planner
 

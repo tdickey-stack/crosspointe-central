@@ -77,6 +77,15 @@ jobs:
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
+      - name: Build Central Approvals
+        run: pnpm run build:approvals
+
+      - name: Test Central Approvals
+        run: pnpm run test:approvals && pnpm run test:approvals-setup
+
+      - name: Test approval access and workflow
+        run: pnpm run test:approvals-rules
+
       - name: Test Annual Planner
         run: pnpm run test:annual-planner
 
@@ -139,15 +148,18 @@ jobs:
           FIREBASE_FUNCTIONS_ENV: ${{ secrets.FIREBASE_FUNCTIONS_ENV }}
         run: printf '%s' "$FIREBASE_FUNCTIONS_ENV" > functions/.env
 
+      - name: Configure shared Approvals delivery
+        run: node scripts/prepare-approvals-release.mjs --write
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
 
-      # Explicitly accept retries for this idempotent trigger only. Keep --force
-      # away from broad deploys, where it could also approve function deletions.
-      - name: Deploy Planner request trigger with retries
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated --force --non-interactive
+      # Explicitly accept retries for these idempotent outbox triggers only.
+      # Keep --force away from broad deploys and function deletions.
+      - name: Deploy notification triggers with retries
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated --force --non-interactive
 
       - name: Deploy live Firebase project
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only hosting,functions,firestore,storage --non-interactive
@@ -210,6 +222,15 @@ jobs:
 
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
+
+      - name: Build Central Approvals
+        run: pnpm run build:approvals
+
+      - name: Test Central Approvals
+        run: pnpm run test:approvals && pnpm run test:approvals-setup
+
+      - name: Test approval access and workflow
+        run: pnpm run test:approvals-rules
 
       - name: Test Annual Planner
         run: pnpm run test:annual-planner
@@ -279,21 +300,26 @@ jobs:
           fi
           printf '%s' "$CONTENT" > functions/.env
 
+      # Dev and main update the same Approvals backend. Keep its canonical
+      # delivery mode and return links stable across either deployment.
+      - name: Configure shared Approvals delivery
+        run: node scripts/prepare-approvals-release.mjs --write
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
 
-      - name: Deploy shared Firestore schema
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only firestore:rules,firestore:indexes --non-interactive
+      - name: Deploy shared Firestore and Storage rules
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only firestore:rules,firestore:indexes,storage --non-interactive
 
-      # Explicitly accept retries for this idempotent trigger only. Keep --force
-      # away from broad deploys, where it could also approve function deletions.
-      - name: Deploy Planner request trigger with retries
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated --force --non-interactive
+      # Explicitly accept retries for these idempotent outbox triggers only.
+      # Keep --force away from broad deploys and function deletions.
+      - name: Deploy notification triggers with retries
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated --force --non-interactive
 
       - name: Deploy unpinned Dev endpoints
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:centralData,functions:homePromotionsAdmin,functions:centralLivestreamPresence,functions:centralLivestreamPresenceCleanup,functions:centralEmbedsAdmin,functions:centralEmbedPublic,functions:centralGroupsPublic,functions:bulletinMode,functions:studioPlanningCenterEvents,functions:wayfinderAlphaAccess,functions:wayfinderAlphaSettings,functions:centralPushSubscription,functions:centralPushSend,functions:centralPushSchedule,functions:centralPushDispatchScheduled,functions:sendPlannerBrief,functions:planningCenterPlannerWebhook,functions:plannerRequestCreated,functions:plannerRequestReminderScheduled,functions:plannerRequestNotificationDispatchScheduled,functions:shareServeNeedInterest,functions:submitChangeRequest,functions:changeRequestPumbleStatus,functions:changeRequestPumbleOAuthStart,functions:changeRequestPumbleOAuthCallback,functions:changeRequestPumbleOAuthComplete,functions:changeRequestPumbleDisconnect,functions:changeRequestNotificationPreferences,functions:changeRequestNotificationEventCreated,functions:changeRequestNotificationDispatchScheduled,functions:changeRequestReminderScheduled,functions:changeRequestNotificationCleanupScheduled --non-interactive
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:centralApprovalsApi,functions:approvalNotificationDispatchScheduled,functions:approvalMediaProcessScheduled,functions:approvalCleanupScheduled,functions:centralData,functions:homePromotionsAdmin,functions:centralLivestreamPresence,functions:centralLivestreamPresenceCleanup,functions:centralEmbedsAdmin,functions:centralEmbedPublic,functions:centralGroupsPublic,functions:bulletinMode,functions:studioPlanningCenterEvents,functions:wayfinderAlphaAccess,functions:wayfinderAlphaSettings,functions:centralPushSubscription,functions:centralPushSend,functions:centralPushSchedule,functions:centralPushDispatchScheduled,functions:sendPlannerBrief,functions:planningCenterPlannerWebhook,functions:plannerRequestCreated,functions:plannerRequestReminderScheduled,functions:plannerRequestNotificationDispatchScheduled,functions:shareServeNeedInterest,functions:submitChangeRequest,functions:changeRequestPumbleStatus,functions:changeRequestPumbleOAuthStart,functions:changeRequestPumbleOAuthCallback,functions:changeRequestPumbleOAuthComplete,functions:changeRequestPumbleDisconnect,functions:changeRequestNotificationPreferences,functions:changeRequestNotificationEventCreated,functions:changeRequestNotificationDispatchScheduled,functions:changeRequestReminderScheduled,functions:changeRequestNotificationCleanupScheduled --non-interactive
 
       - name: Deploy Firebase preview channel
         run: ./node_modules/.bin/firebase hosting:channel:deploy dev --project crosspointe-central --expires 30d --non-interactive

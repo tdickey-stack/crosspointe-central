@@ -17,6 +17,7 @@ function buildFirstAdminPageAccess_() {
     bulletin: "admin",
     studio: "admin",
     planner: "admin",
+    approvals: "admin",
     settings: "admin",
     integrations: "admin",
     wayfinder: "admin",

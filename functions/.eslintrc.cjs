@@ -25,6 +25,7 @@ module.exports = {
         "scripts/wayfinder-bundles.js",
         "studio/**/*.js",
         "groups/**/*.js",
+        "approvals/**/*.js",
         "scripts/generate-studio-image.mjs",
         "scripts/refine-studio-image.mjs",
       ],

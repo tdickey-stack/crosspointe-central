@@ -1,6 +1,7 @@
 # Central Approvals implementation contract
 
-Status: branch implementation, not deployed. Target: `codex/central-approvals`.
+Status: restricted cloud pilot deployed on `codex/central-approvals`; main and
+live Hosting remain unchanged.
 
 ## Product decisions
 
@@ -18,21 +19,22 @@ Status: branch implementation, not deployed. Target: `codex/central-approvals`.
   notification. Follow-up replies notify the counterpart with batching.
 - Central sends all invitations and updates. Default email, optional linked
   Pumble preference. External guests use email. No designer assignment system.
-- Guests verify their email with an expiring code and only access assigned sent
-  items plus the shared brief; access ends 30 days after closure/cancellation.
+- Guests open a private one-click email link and only access that package's
+  assigned sent items plus the shared brief. Access ends 30 days after closure.
 - Videos are processed in the background into H.264/AAC MP4 review copies.
   Already-efficient, compatible MP4s are copied without re-encoding.
   Delete temporary sources after validated processing; delete review videos
   30 days after closure, retaining comments, decisions and nonvideo assets.
   Reopening cancels pending cleanup. Media cleanup must recheck package state.
-- No deployment, live messages, migration, main merge, or cloud provisioning as
-  part of this branch implementation. Local/emulator notifications are captured.
+- The authorized pilot uses only the Approvals preview and the approved test
+  inbox. Main merge and live Hosting publication remain outside this pilot.
+  Local/emulator notifications are captured.
 
 ## Shared API
 
 Same-origin `/api/approvals` accepts bearer Firebase ID tokens. Client handles
 Google staff sign-in and `signInWithCustomToken` for isolated guest identities.
-The server constructs actor `{uid,email,name,canCreate,isAdmin,guest}` from
+The server constructs actor `{uid,email,name,canCreate,isAdmin,guest,guestPackageId?}` from
 verified auth plus current Central permissions; never accept actor from body.
 
 GET without packageId returns `{actor,packages,sources,preferences}`. `packages`
@@ -96,14 +98,29 @@ PDF renderer pins anchor to a rendered PDF page. No arbitrary website embedding.
 
 ## Guest access
 
-POST `/api/approvals/access` `{action:'requestCode',packageId,email}` returns a
-generic success for unknown/unassigned addresses; rate limit by email/package
-and IP, hash short-lived codes, cap attempts, never log codes. Verify with
-`{action:'verifyCode',packageId,email,code}` returns `{customToken}`. Mint a
-separate `approval-<email hash>` Firebase identity with server claims
-`approvalsGuest:true,approvalsEmail:email,approvalsVerifiedAtMs`; proof lasts
-seven days. Do not promote a guest into an admin.
-Use session persistence for guest auth, enforce membership on every API call.
+Reviewer notifications contain `/approvals?packageId=ID#review=TOKEN`. The
+256-bit random bearer token is stored only as a SHA-256 hash, expires in seven
+days, and is reusable so email scanners cannot consume it. The browser removes
+the fragment before loading SDKs, exchanges it automatically, and never persists
+or logs the raw token. Only the invited package is accessible through that link.
+
+POST `/api/approvals/access` `{action:'requestLink',packageId,email}` emails a
+replacement link and returns generic success for unknown/unassigned addresses;
+rate limit by email/package and IP. `{action:'exchangeLink',packageId,token}`
+returns `{customToken}` after checking expiry, revocation, current membership,
+cancellation and retention. Exchange is IP rate limited. Old code actions are
+unsupported. Create a separate `approval-<package and email hash>` identity with
+claims `approvalsGuest:true,approvalsEmail,approvalsPackageId,approvalsVerifiedAtMs`.
+The verification timestamp must be a positive integer; proof lasts seven days
+from exchange. Old unscoped guest sessions are rejected. Staff identity is
+separate, and a guest can never inherit Central Admin privileges.
+
+Use session persistence for guest auth, enforce package scope and membership on
+every API/media request and Firestore signal read. Expiry or revocation prevents
+new exchanges; it does not revoke an already-issued session. Existing sessions
+can read canceled history within retention, but canceled packages issue no new
+links. These are bearer links: anyone receiving a forwarded link can act as that
+reviewer in that package. Owner notifications retain ordinary staff links.
 
 ## Data and responsibility boundaries
 

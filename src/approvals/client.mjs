@@ -45,15 +45,20 @@ export function createCommandRunner(execute, newActionId = () => crypto.randomUU
   };
 }
 
-export function createClient(session) {
+export function createClient(session, onUnauthorized) {
   async function request(path = "", body) {
-    const token = await session.user.getIdToken();
-    return fetchJson(`/api/approvals${path}`, {
-      method: body ? "POST" : "GET",
-      headers: { Authorization: `Bearer ${token}`, ...(body && { "Content-Type": "application/json" }) },
-      cache: "no-store",
-      body: body && JSON.stringify(body),
-    }, { retryNetwork: true });
+    try {
+      const token = await session.user.getIdToken();
+      return await fetchJson(`/api/approvals${path}`, {
+        method: body ? "POST" : "GET",
+        headers: { Authorization: `Bearer ${token}`, ...(body && { "Content-Type": "application/json" }) },
+        cache: "no-store",
+        body: body && JSON.stringify(body),
+      }, { retryNetwork: true });
+    } catch (error) {
+      if (error.status === 401 || error.code === "auth/user-token-expired") onUnauthorized?.(session.user);
+      throw error;
+    }
   }
 
   function execute(action, fields, actionId = crypto.randomUUID()) {
@@ -91,17 +96,26 @@ export function createClient(session) {
   };
 }
 
-export function requestAccess(action, fields) {
+function requestAccess(action, fields, signal) {
   return fetchJson("/api/approvals/access", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...fields, action }),
     cache: "no-store",
+    signal,
   });
 }
 
+export function requestReviewLink(packageId, email) {
+  return requestAccess("requestLink", { packageId, email });
+}
+
+export function exchangeReviewLink(fields, signal) {
+  return requestAccess("exchangeLink", fields, signal);
+}
+
 export async function initializeSessions() {
-  await window.CENTRAL_APPROVALS_FIREBASE_READY;
+  await window.CENTRAL_APPROVALS_LOAD_FIREBASE();
   const firebase = window.firebase;
   const staffApp = firebase.app();
   const guestApp = firebase.apps.find(app => app.name === "central-approvals-guest") ||

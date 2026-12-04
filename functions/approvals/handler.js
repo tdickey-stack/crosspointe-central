@@ -23,9 +23,9 @@ export function createApprovalsHandler({service, access, media, notifications, f
       if (request.rawBody?.length > 512 * 1024) throw new ApprovalAccessError("This request is too large.", 413);
       const path = String(request.path || request.url || "").split("?")[0];
       if (path.endsWith("/access")) {
-        if (request.method !== "POST") throw new ApprovalAccessError("Use the verification form.", 405);
+        if (request.method !== "POST") throw new ApprovalAccessError("Open the review link.", 405);
         const action = request.body.action;
-        if (!["requestCode", "verifyCode"].includes(action)) throw new ApprovalAccessError("Unknown access action.");
+        if (!["requestLink", "exchangeLink"].includes(action)) throw new ApprovalAccessError("Unknown access action.");
         response.status(200).json(await access[action](request.body, request.ip || "unknown"));
         return;
       }

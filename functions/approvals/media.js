@@ -1,7 +1,7 @@
 /* eslint-disable max-len */
 
 import {randomUUID} from "node:crypto";
-import {assertActor, canManage, check, hash, identifier, text, visibleVersions} from "./domain.js";
+import {assertActor, assertPackageScope, canManage, check, hash, identifier, text, visibleVersions} from "./domain.js";
 import {inspectMedia, isVideo, MediaValidationError} from "./media-inspect.js";
 import {
   createTranscoderClient, reviewFitsDimensions, reviewPath, targetVideoBitrate,
@@ -181,6 +181,7 @@ export function createApprovalsMediaService({
   async function resolveAssets(actorInput, packageIdInput, assetIds, context = {}) {
     const actor = assertActor(actorInput);
     const packageId = identifier(packageIdInput, "Package ID");
+    assertPackageScope(actor, packageId);
     check(Array.isArray(assetIds) && assetIds.length <= 50, 400, "invalid_assets", "Too many assets were requested.");
     const ids = assetIds.map((id) => identifier(id, "Asset ID"));
     if (!ids.length) return [];

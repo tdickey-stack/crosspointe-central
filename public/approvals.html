@@ -2,6 +2,16 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <script>
+    (() => {
+      const fragment = location.hash;
+      if (!fragment.startsWith("#review=") && fragment !== "#review") return;
+      const url = new URL(location.href);
+      window.CENTRAL_APPROVALS_REVIEW_LINK = { fragment, packageId: url.searchParams.get("packageId") };
+      url.hash = "";
+      history.replaceState(history.state, "", url);
+    })();
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <meta name="theme-color" content="#f7f7f4" media="(prefers-color-scheme: light)">
@@ -16,21 +26,29 @@
     (() => {
       const local = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostname);
       const preview = local && new URLSearchParams(location.search).get("preview") === "1";
-      const load = src => new Promise((resolve, reject) => {
-        const script = document.createElement("script");
-        script.src = src;
-        script.onload = resolve;
-        script.onerror = () => reject(new Error("Could not connect to Central. Reload to try again."));
-        document.head.appendChild(script);
-      });
+      const scripts = new Map();
+      const load = src => {
+        if (!scripts.has(src)) scripts.set(src, new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.src = src;
+          script.onload = resolve;
+          script.onerror = () => {
+            script.remove();
+            scripts.delete(src);
+            reject(new Error("Could not connect to Central."));
+          };
+          document.head.appendChild(script);
+        }));
+        return scripts.get(src);
+      };
       const base = "/__/firebase/11.10.0/";
-      window.CENTRAL_APPROVALS_FIREBASE_READY = preview ? Promise.resolve() :
+      window.CENTRAL_APPROVALS_LOAD_FIREBASE = () => preview ? Promise.resolve() :
         load(base + "firebase-app-compat.js")
           .then(() => Promise.all(["auth", "firestore", "storage"].map(service =>
             load(base + "firebase-" + service + "-compat.js")
           )))
           .then(() => load("/__/firebase/init.js"));
-      window.CENTRAL_APPROVALS_FIREBASE_READY.catch(() => {});
+      window.CENTRAL_APPROVALS_LOAD_FIREBASE().catch(() => {});
     })();
   </script>
   <script type="module" src="/approvals.js"></script>

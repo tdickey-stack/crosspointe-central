@@ -12,7 +12,7 @@ const permission = (user) => user?.active === true && ["edit", "approve", "admin
 const deliveryKey = (event) => JSON.stringify([event.recipientEmail, event.packageId, event.kind,
   event.channels?.email || "", event.channels?.pumble || ""]);
 
-export function buildApprovalNotification(events, baseUrl = "https://central.crosspointe.tv") {
+export function buildApprovalNotification(events, baseUrl = "https://central.crosspointe.tv", reviewUrl) {
   const first = events[0];
   const title = String(first.title || "Approval request").replace(/[\r\n]/g, " ");
   const actors = [...new Set(events.map((event) => String(event.actorName || "A reviewer")))];
@@ -28,8 +28,8 @@ export function buildApprovalNotification(events, baseUrl = "https://central.cro
     completed: `All required reviewers have approved the current items for ${title} in CrossPointe Central.`,
   }[first.kind] || `There is an update to ${title} in CrossPointe Central.`;
   const subject = `${({invitation: "Approval requested", revision: "Revision ready", review_submitted: changesRequested ? "Changes requested" : approved ? "Items approved" : "Review received", reply: "New feedback", completed: "Approval complete"})[first.kind] || "Approval update"}: ${title}`;
-  const url = new URL("/approvals", baseUrl);
-  url.searchParams.set("packageId", first.packageId);
+  const url = reviewUrl ? new URL(reviewUrl) : new URL("/approvals", baseUrl);
+  if (!reviewUrl) url.searchParams.set("packageId", first.packageId);
   const footer = `\n\nReview your items: ${url.href}`;
   const lines = [];
   let length = lead.length + footer.length + 2;
@@ -45,13 +45,15 @@ export function buildApprovalNotification(events, baseUrl = "https://central.cro
 }
 
 export function createApprovalsNotifications({firestore, sendEmail, sendPumble, now = Date.now,
-  baseUrl = "https://central.crosspointe.tv"}) {
+  baseUrl = "https://central.crosspointe.tv", createReviewLink = async () => {
+    throw new ApprovalAccessError("Review links are temporarily unavailable.", 503, "approvals-link-unavailable");
+  }}) {
   const events = firestore.collection("centralApprovalEvents");
   const users = firestore.collection("centralAdmin/root/users");
-  async function recipient(email) {
+  async function recipient(email, packageId) {
     const matches = await users.where("email", "==", email).limit(5).get();
     const active = matches.docs.find((doc) => doc.data().active === true);
-    const uid = active?.id || approvalGuestUid(email);
+    const uid = active?.id || approvalGuestUid(email, packageId);
     const preferences = (await firestore.collection("centralApprovalPreferences").doc(hash(uid)).get()).data() || {email: true, pumble: false};
     return {user: active?.data(), preferences};
   }
@@ -80,6 +82,7 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
       }
       if (currentReview && !manages) return null;
       if (!manages && !guestCanAccessHeader(pkg, event.recipientEmail, now())) return null;
+      const usesReviewerLink = actionRequired || (event.kind === "reply" && event.recipientEmail !== pkg.ownerEmail);
       const visible = [];
       for (const ref of event.itemRefs || []) {
         if (!ref || typeof ref.itemId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(ref.itemId) || !Number.isSafeInteger(ref.version) || ref.version < 1) continue;
@@ -108,10 +111,10 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
         visible.push({ref, title: version.title || item.title || "Review item", decision});
       }
       if (!visible.length || (event.kind === "completed" && visible.length !== event.itemRefs.length)) return null;
-      if (visible.length === event.itemRefs.length && event.kind !== "review_submitted") return event;
+      if (visible.length === event.itemRefs.length && event.kind !== "review_submitted") return {...event, usesReviewerLink};
       // Rebuild from the visible immutable versions; never retain a removed item's
       // title or a decision summary that may refer to the omitted portion.
-      const projected = {...event, itemRefs: visible.map((item) => item.ref), itemTitles: [...new Set(visible.map((item) => item.title))]};
+      const projected = {...event, usesReviewerLink, itemRefs: visible.map((item) => item.ref), itemTitles: [...new Set(visible.map((item) => item.title))]};
       if (event.kind === "review_submitted") projected.reviewOutcome = visible.some((item) => item.decision === "changes_requested") ? "changes_requested" : "approved";
       else delete projected.reviewOutcome;
       return projected;
@@ -157,8 +160,9 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
     const first = permitted[0];
     const channels = {...first.channels};
     try {
-      const message = buildApprovalNotification(permitted, typeof baseUrl === "function" ? await baseUrl() : baseUrl);
-      const {user, preferences} = await recipient(first.recipientEmail);
+      const reviewUrl = first.usesReviewerLink ? await createReviewLink({packageId: first.packageId, email: first.recipientEmail}) : undefined;
+      const message = buildApprovalNotification(permitted, typeof baseUrl === "function" ? await baseUrl() : baseUrl, reviewUrl);
+      const {user, preferences} = await recipient(first.recipientEmail, first.packageId);
       let pumbleFailed = false;
       if (preferences.pumble && linked(user) && channels.pumble !== "sent") {
         try {

@@ -3,7 +3,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // Approvals: packages (including immutable item versions/comments/decisions),
-    // sources, assets, access challenges, preferences, and delivery outbox are
+    // sources, assets, hashed review links, preferences, and delivery outbox are
     // server-only. The browser listens only to {revision, updatedAtMs} signals.
     // Signal access reads current header membership and active admin permission;
     // no email addresses, brief text, or draft content appear in signal documents.
@@ -21,7 +21,8 @@ service cloud.firestore {
       let guest = request.auth.token.get('approvalsGuest', false) == true;
       let email = guest ? request.auth.token.get('approvalsEmail', '') : request.auth.token.get('email', '').lower();
       let verifiedAt = request.auth.token.get('approvalsVerifiedAtMs', 0);
-      return (guest ? verifiedAt > 0 && verifiedAt <= request.time.toMillis() + 60000 &&
+      return (guest ? request.auth.token.get('approvalsPackageId', '') == packageId &&
+          verifiedAt is int && verifiedAt > 0 && verifiedAt <= request.time.toMillis() + 60000 &&
           request.time.toMillis() - verifiedAt < 7 * 24 * 60 * 60 * 1000 :
           request.auth.token.get('email_verified', false) == true) &&
         email in pkg.get('participantEmails', []) &&

@@ -8,7 +8,7 @@ function fixture(overrides = {}) {
   const calls = [];
   const actor = {uid: "guest", email: "guest@example.com", guest: true, canCreate: false};
   const firestore = memoryStore();
-  const handler = createApprovalsHandler({firestore, access: {verifyRequest: async () => actor, requestCode: async () => ({ok: true})}, service: {execute: async (verified, command) => {
+  const handler = createApprovalsHandler({firestore, access: {verifyRequest: async () => actor, requestLink: async () => ({ok: true})}, service: {execute: async (verified, command) => {
     calls.push({verified, command}); return {ok: true};
   }, list: async () => ({preferences: {email: true, pumble: false}})}, ...overrides});
   const run = async (request = {}) => {
@@ -61,4 +61,28 @@ test("API keeps errors bounded and attaches delivery failures only to manager de
   response = await f.run({method: "GET", query: {packageId: "pkg"}});
   assert.deepEqual(response.body.package.deliveryIssues, ["failed"]);
   assert.equal(issueReads, 1);
+});
+
+test("access HTTP accepts only POST link requests/exchanges and scanners cannot invoke GET exchanges", async () => {
+  const calls = [];
+  const f = fixture({access: {
+    requestLink: async (input, ip) => {
+      calls.push({action: "requestLink", packageId: input.packageId, ip}); return {ok: true};
+    },
+    exchangeLink: async (input, ip) => {
+      calls.push({action: "exchangeLink", packageId: input.packageId, ip}); return {customToken: "scoped-token"};
+    },
+  }});
+  for (const method of ["GET", "HEAD"]) {
+    assert.equal((await f.run({method, path: "/api/approvals/access", query: {action: "exchangeLink", packageId: "pkg", token: "a".repeat(64)}})).statusCode, 405);
+  }
+  assert.equal(calls.length, 0);
+  for (const action of ["requestCode", "verifyCode", "issueReviewLink"]) {
+    assert.equal((await f.run({path: "/api/approvals/access", body: {action, packageId: "pkg", code: "123456"}})).statusCode, 400);
+  }
+  const requested = await f.run({path: "/api/approvals/access", ip: "test-ip", body: {action: "requestLink", packageId: "pkg", email: "reviewer@example.com"}});
+  assert.deepEqual(requested.body, {ok: true});
+  const exchanged = await f.run({path: "/api/approvals/access", ip: "test-ip", body: {action: "exchangeLink", packageId: "pkg", token: "a".repeat(64)}});
+  assert.deepEqual(exchanged.body, {customToken: "scoped-token"});
+  assert.deepEqual(calls, [{action: "requestLink", packageId: "pkg", ip: "test-ip"}, {action: "exchangeLink", packageId: "pkg", ip: "test-ip"}]);
 });

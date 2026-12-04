@@ -1,6 +1,6 @@
 /* eslint-disable require-jsdoc, max-len */
 import {
-  ApprovalError, assertActor, canManage, canView, check, dueDate, hash,
+  ApprovalError, assertActor, assertPackageScope, canManage, canView, check, dueDate, hash,
   identifier, itemStatus, normalizeReviewers, refresh, text, validateAnchor,
   validateAssets, validateContent, visibleVersions,
 } from "./domain.js";
@@ -108,6 +108,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
   async function get(actorInput, packageId) {
     const actor = assertActor(actorInput);
     const ref = packages.doc(identifier(packageId, "Package ID"));
+    assertPackageScope(actor, packageId);
     // Keep membership and all item reads within one consistent transaction.
     return firestore.runTransaction(async (tx) => {
       const pkg = await load(tx, ref);
@@ -117,9 +118,15 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
   }
   async function list(actorInput) {
     const actor = assertActor(actorInput);
-    const queries = actor.canCreate && actor.isAdmin && !actor.guest ? [packages] : [packages.where("participantEmails", "array-contains", actor.email), ...(actor.canCreate && !actor.guest ? [packages.where("ownerUid", "==", actor.uid)] : [])];
-    const snapshots = await Promise.all(queries.map((q) => q.orderBy("updatedAtMs", "desc").limit(200).get()));
-    const candidates = [...new Map(snapshots.flatMap(rows).map((p) => [p.id, p])).values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs).slice(0, 200);
+    let candidates;
+    if (actor.guestPackageId) {
+      const snapshot = await packages.doc(identifier(actor.guestPackageId, "Package ID")).get();
+      candidates = snapshot.exists ? [{...snapshot.data(), id: snapshot.id}] : [];
+    } else {
+      const queries = actor.canCreate && actor.isAdmin && !actor.guest ? [packages] : [packages.where("participantEmails", "array-contains", actor.email), ...(actor.canCreate && !actor.guest ? [packages.where("ownerUid", "==", actor.uid)] : [])];
+      const snapshots = await Promise.all(queries.map((q) => q.orderBy("updatedAtMs", "desc").limit(200).get()));
+      candidates = [...new Map(snapshots.flatMap(rows).map((p) => [p.id, p])).values()].sort((a, b) => b.updatedAtMs - a.updatedAtMs).slice(0, 200);
+    }
     const summaries = [];
     for (const candidate of candidates) {
       try {
@@ -217,6 +224,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
     }
     const creating = command.action === "createPackage";
     const packageId = creating ? `pkg_${hash(`${actor.uid}:${command.actionId}`).slice(0, 32)}` : identifier(command.packageId, "Package ID");
+    assertPackageScope(actor, packageId);
     const ref = packages.doc(packageId);
     await firestore.runTransaction(async (tx) => {
       const time = now();

@@ -9,11 +9,12 @@ import {createPumbleChangeRequestTransport} from "../change-requests/pumble.js";
 import {createApprovalsService} from "./service.js";
 import {randomUUID} from "node:crypto";
 
-function fixture() {
+function fixture(options = {}) {
   const firestore = memoryStore();
   let stamp = 1800000000000;
   const email = [];
   const pumble = [];
+  const linkCalls = [];
   let failEmail = false;
   let failPumble = false;
   const reviewers = [{email: "alice@example.com"}, {email: "bob@example.com"}];
@@ -22,17 +23,20 @@ function fixture() {
   firestore.data.set("centralApprovalPackages/pkg/items/item/versions/1", {reviewers, sentAtMs: stamp});
   firestore.data.set("centralAdmin/root/users/owner", {active: true, email: "owner@example.com", pageAccess: {approvals: "edit"}});
   firestore.data.set("centralAdmin/root/users/alice", {active: true, email: "alice@example.com", notificationIntegrations: {pumble: {status: "linked", userId: "pumble-alice", botId: "bot", workspaceId: "workspace"}}});
-  const service = createApprovalsNotifications({firestore, now: () => stamp, sendEmail: async (message) => {
+  const service = createApprovalsNotifications({firestore, now: () => stamp, createReviewLink: async (input) => {
+    linkCalls.push(input);
+    return `https://central.crosspointe.tv/approvals?packageId=${input.packageId}#review=${"a".repeat(64)}`;
+  }, sendEmail: async (message) => {
     if (failEmail) throw new Error("provider unavailable"); email.push(message);
   }, sendPumble: async (message) => {
     if (failPumble) throw new Error("provider unavailable"); pumble.push(message);
-  }});
+  }, ...options});
   const seed = (id, extra = {}) => {
     const event = {id, packageId: "pkg", kind: "invitation", recipientEmail: "alice@example.com", recipientName: "Alice", actorName: "Owner", title: "Campaign", itemTitles: [id], itemRefs: [{itemId: "item", version: 1}], createdAtMs: stamp, notBeforeMs: stamp, status: "pending", attempts: 0, ...extra};
     firestore.data.set(`centralApprovalEvents/${id}`, event);
     return event;
   };
-  return {firestore, service, email, pumble, seed, advance: (time) => {
+  return {firestore, service, email, pumble, linkCalls, seed, advance: (time) => {
     stamp += time;
   }, failEmail: (value) => {
     failEmail = value;
@@ -192,7 +196,7 @@ test("delivery retries stop after six provider failures and a manager retry uses
   const f = fixture();
   let baseUrl = "https://initial-preview.web.app";
   let unavailable = true;
-  const service = createApprovalsNotifications({firestore: f.firestore, now: () => 1900000000000, baseUrl: async () => baseUrl, sendEmail: async (message) => {
+  const service = createApprovalsNotifications({firestore: f.firestore, now: () => 1900000000000, baseUrl: async () => baseUrl, createReviewLink: async ({packageId}) => `${baseUrl}/approvals?packageId=${packageId}#review=${"a".repeat(64)}`, sendEmail: async (message) => {
     if (unavailable) throw new Error("Provider unavailable"); f.email.push(message);
   }, sendPumble: async () => {}});
   f.seed("failed provider");
@@ -308,4 +312,65 @@ test("removed reviewer and missing or mismatched immutable decision provenance f
   await f.service.dispatch([original.id]);
   assert.equal(f.event(original.id).status, "skipped");
   assert.equal(f.email.length, 0);
+});
+
+test("reviewer invitations, revisions and replies receive private direct links without persisting bearer URLs", async () => {
+  const f = fixture();
+  for (const kind of ["invitation", "revision", "reply"]) {
+    f.seed(kind, {kind});
+    await f.service.dispatch([kind]);
+  }
+  assert.equal(f.email.length, 3);
+  assert.deepEqual(f.linkCalls, Array.from({length: 3}, () => ({packageId: "pkg", email: "alice@example.com"})));
+  for (const message of f.email) {
+    const url = new URL(message.text.match(/https:\/\/\S+/)[0]);
+    assert.deepEqual([...url.searchParams], [["packageId", "pkg"]]);
+    assert.match(url.hash, /^#review=[a-f0-9]{64}$/);
+    assert.match(message.html, /#review=/);
+  }
+  assert.equal(JSON.stringify([...f.firestore.data]).includes("a".repeat(64)), false);
+});
+
+test("owner review, completion and reply notices retain canonical staff URLs", async () => {
+  const f = await workflowFixture({otherReviewer: true});
+  await f.review(f.alice, [[f.pkg.items[0], "approved"]]);
+  const reviewEvent = f.events().find((event) => event.kind === "review_submitted");
+  await f.service.dispatch([reviewEvent.id]);
+  await f.review(f.bob, [[f.pkg.items[0], "approved"]]);
+  const completed = f.events().find((event) => event.kind === "completed");
+  await f.service.dispatch([completed.id]);
+  await f.firestore.doc("centralApprovalEvents/owner-reply").set({...reviewEvent, id: "owner-reply", kind: "reply", status: "pending", notBeforeMs: 0});
+  await f.service.dispatch(["owner-reply"]);
+  assert.equal(f.email.length, 3);
+  assert.equal(f.linkCalls.length, 0);
+  for (const message of f.email) {
+    assert.doesNotMatch(message.text + message.html, /#review=/);
+    assert.match(message.text, /https:\/\/central.crosspointe.tv\/approvals\?packageId=/);
+  }
+});
+
+test("explicit pilot invitation to an owner who is also assigned still receives a restricted reviewer link", async () => {
+  const f = fixture();
+  const reviewers = [{email: "owner@example.com"}];
+  await f.firestore.doc("centralApprovalPackages/pkg").update({participantEmails: ["owner@example.com"]});
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item").update({reviewers});
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item/versions/1").update({reviewers});
+  f.seed("pilot-invitation", {recipientEmail: "owner@example.com", actorName: "Central Approvals pilot test"});
+  await f.service.dispatch(["pilot-invitation"]);
+  assert.deepEqual(f.linkCalls, [{packageId: "pkg", email: "owner@example.com"}]);
+  assert.match(f.email[0].text, /#review=/);
+});
+
+test("reviewer delivery fails closed when link issuance is unavailable", async () => {
+  const f = fixture({createReviewLink: async () => {
+    throw new Error("Unavailable");
+  }});
+  f.seed("missing-link");
+  await f.service.dispatch(["missing-link"]);
+  assert.equal(f.email.length, 0);
+  assert.equal(f.pumble.length, 0);
+  assert.equal(f.event("missing-link").status, "pending");
+  const message = buildApprovalNotification([{kind: "invitation", packageId: "pkg", title: "Pilot"}], "https://central.crosspointe.tv", `https://central.crosspointe.tv/approvals?packageId=pkg#review=${"c".repeat(64)}`);
+  assert.match(message.text, /#review=c{64}/);
+  assert.match(message.html, /#review=c{64}/);
 });

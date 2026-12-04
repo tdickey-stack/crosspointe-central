@@ -1,0 +1,54 @@
+{
+  "score": 5,
+  "summary": "No actionable security findings in the reviewed one-click Approvals changes. Package-scoped guest identities, current assignment checks, server-only private records, hashed bearer links, and bounded access requests preserve the intended authorization boundary. This assessment is limited to the changed Approvals flow and its Firestore rules.",
+  "findings": [],
+  "reviewedDate": "2026-12-03",
+  "timezone": "America/Chicago",
+  "scope": [
+    "functions/approvals/access.js, handler.js, notifications.js, domain.js, service.js, media.js",
+    "functions/index.js Approvals access and notification wiring",
+    "firestore.rules Approvals matches and supporting authorization",
+    "src/approvals/magic-link.mjs, client.mjs, main.jsx and public/approvals.html",
+    "Focused unit, client, security-rules and emulator integration tests"
+  ],
+  "checklist": {
+    "updateBypass": "Private Approvals documents deny all client creates, updates and deletes, including for staff admins. Signal documents deny writes and listing. No create-to-update authorization bypass was identified.",
+    "authoritySource": "The server verifies Firebase tokens and derives the actor from signed claims and the current staff profile. Guest claims cannot inherit staff privileges. Package-and-email-derived guest UIDs must match their signed package and email claims; old unscoped guest tokens are rejected.",
+    "businessLogic": "Scoped guests can list, read, comment on and review only their assigned package and visible sent item versions. Media signing enforces the same package and assignment boundary. Verified Google identities intentionally retain access to all their assignments. Signal reads require current membership or authorized management.",
+    "resourceExhaustion": "Link credentials have a fixed 64-hex-character format; package IDs, email addresses and HTTP bodies are bounded. Persistent cooldown and hourly counters limit link requests by recipient/package and IP, and exchanges by IP. Private records cannot be written directly by browser clients.",
+    "typeSafety": "Backend and frontend require positive safe-integer verification timestamps; Firestore rules require an integer and enforce age and future-time limits. Link records validate issuance and expiry timestamps before exchanging credentials.",
+    "identityOwnership": "Package scope is checked before service reads, mutations and media signing. Signal authorization checks the exact signed package claim and current header membership. Field restrictions are not used as a substitute for identity authorization.",
+    "bearerHandling": "Only SHA-256 token hashes are persisted in production access records. Request responses do not return bearer links. Tokens travel in email URL fragments, are removed before SDK loading, remain in memory during exchange, and are sent only in JSON POST bodies. Guest Firebase sessions use an isolated app with session persistence.",
+    "revocationAndReplay": "Every exchange rechecks expiry, explicit link revocation, package membership, cancellation and retention. Reusable links avoid scanner consumption. Existing sessions remain subject to current assignment and package scope; superseded review notifications are filtered against immutable decision provenance."
+  },
+  "verification": [
+    {
+      "runner": "independent reviewer",
+      "result": "69 passed, 0 failed",
+      "command": "node --test functions/approvals/access.test.js functions/approvals/handler.test.js functions/approvals/service.test.js functions/approvals/media.test.js functions/approvals/notifications.test.js test/approvals-client.test.mjs test/approvals-client-magic-link.test.mjs"
+    },
+    {
+      "runner": "independent reviewer, after final frontend timestamp tightening",
+      "result": "8 passed, 0 failed",
+      "command": "node --test test/approvals-client-magic-link.test.mjs"
+    },
+    {
+      "runner": "parent agent; completion log inspected by independent reviewer",
+      "result": "79 unit/client tests passed, 0 failed",
+      "log": "/private/tmp/approvals-magic-unit.log"
+    },
+    {
+      "runner": "parent agent; completion and test names inspected by independent reviewer",
+      "result": "9 emulator integration/security-rules tests passed, 0 failed; process exited 0",
+      "coverage": "Standard-edition Firestore, Auth and Storage emulators: custom-token sign-in, scoped package access, private upload and playback, versioned review, notification capture, assignment and permission revocation, malformed or expired claims, private-document denial and upload restrictions.",
+      "log": "/private/tmp/approvals-magic-emulator.log"
+    }
+  ],
+  "limitations": [
+    "This audit performed no cloud mutations, deployment or real email/Pumble delivery. Browser rendering and live pilot verification are separate parent-owned checks.",
+    "A bearer link grants its recipient's package-scoped review access to anyone holding it, including a forwarded recipient, until expiry or revocation; it does not prove the person opening it owns the mailbox.",
+    "Link expiry or revocation blocks new exchanges, not already-issued sessions. Sessions expire seven days after exchange; current assignment removal blocks active access. Package closure retention remains capped at thirty days.",
+    "Canceled packages reject new link exchanges; existing authorized sessions intentionally retain historical read/comment access during retention. No link-revocation administration UI was added.",
+    "Tests demonstrate the covered local behavior and do not establish a complete repository or infrastructure security audit."
+  ]
+}

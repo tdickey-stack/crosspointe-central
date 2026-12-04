@@ -2133,7 +2133,8 @@ function getApprovalsRuntime_() {
   });
   service = createApprovalsService({firestore, resolveAssets: media.resolveAssets});
   const access = createApprovalsAccessService({firestore, auth: admin.auth(), sendEmail, baseUrl});
-  const notifications = createApprovalsNotifications({firestore, sendEmail, sendPumble, baseUrl});
+  const notifications = createApprovalsNotifications({firestore, sendEmail, sendPumble, baseUrl,
+    createReviewLink: access.issueReviewLink});
   const handler = createApprovalsHandler({service, access, media, notifications, firestore,
     allowedOrigins: [new URL(baseUrl).origin], emulator});
   approvalsRuntime = {service, access, media, notifications, handler};

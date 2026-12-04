@@ -32,12 +32,12 @@ const media = createApprovalsMediaService({firestore:db,bucket,projectId,local:t
   resumePending:packageId=>service.resumePending(packageId),
 });
 service = createApprovalsService({firestore:db,resolveAssets:media.resolveAssets});
-const access = createApprovalsAccessService({firestore:db,auth,sendEmail:async message=>mail.push(message),createCode:()=> '739218'});
-const notifications = createApprovalsNotifications({firestore:db,sendEmail:async message=>mail.push(message),sendPumble:async()=>{throw new Error('No live Pumble in tests');}});
+const access = createApprovalsAccessService({firestore:db,auth,sendEmail:async message=>mail.push(message)});
+const notifications = createApprovalsNotifications({firestore:db,sendEmail:async message=>mail.push(message),createReviewLink:access.issueReviewLink,sendPumble:async()=>{throw new Error('No live Pumble in tests');}});
 const command = (action, fields={})=>({action,actionId:randomUUID(),...fields});
 test.after(async()=>{await app.delete();});
 
-test('real emulator workflow: private upload, staged send, email code auth, versioned review, and automatic mail', async()=>{
+test('real emulator workflow: private upload, staged send, one-click link auth, versioned review, and automatic mail', async()=>{
   await db.doc('centralAdmin/root/users/owner').set({active:true,email:owner.email,displayName:owner.name,pageAccess:{approvals:'edit'}});
   const source = {title:'Creative Request sample',brief:'Ministry: Students\n\nDesign brief: Winter gathering',formId:'1138857',submissionId:'123',submittedAtMs:Date.now()};
   await service.importSource(source);
@@ -62,8 +62,12 @@ test('real emulator workflow: private upload, staged send, email code auth, vers
   assert.match(mail[0].subject,/Approval requested/);
   assert.equal(mail[0].to,aliceReviewer.email);
   assert.doesNotMatch(mail[0].text,/Invitation/);
-  await access.requestCode({packageId:pkg.id,email:aliceReviewer.email},'127.0.0.5');
-  const {customToken}=await access.verifyCode({packageId:pkg.id,email:aliceReviewer.email,code:'739218'},'127.0.0.5');
+  const url = new URL(mail[0].text.match(/https:\/\/\S+/)[0]);
+  const token = new URLSearchParams(url.hash.slice(1)).get('review');
+  assert.match(token, /^[a-f0-9]{64}$/);
+  const {customToken}=await access.exchangeLink({packageId:pkg.id,token},'127.0.0.5');
+  // A scanner or another browser opening the email must not consume the link.
+  assert.ok((await access.exchangeLink({packageId:pkg.id,token},'127.0.0.6')).customToken);
   const signIn=await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=fake-api-key`,{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:customToken,returnSecureToken:true}),
   });
@@ -74,11 +78,18 @@ test('real emulator workflow: private upload, staged send, email code auth, vers
   assert.equal(alice.email,aliceReviewer.email);
   assert.equal(alice.canCreate,false);
   assert.equal(alice.guest,true);
+  assert.equal(alice.guestPackageId,pkg.id);
   assert.equal((await db.doc(`centralAdmin/root/users/${alice.uid}`).get()).exists,false);
   let view=(await service.get(alice,pkg.id)).package;
   assert.equal(view.items.length,1);
   assert.ok(view.items[0].versions[0].assets[0].url.includes('test-private'));
   assert.equal(view.source.brief,source.brief);
+  let other=(await service.execute(owner,command('createPackage',{title:'Another assigned review',brief:'Separate package.',dueDate:''}))).package;
+  other=(await service.execute(owner,command('saveItem',{packageId:other.id,title:'Other copy',type:'copy',reviewers:[aliceReviewer],content:{text:'Different request.'}}))).package;
+  await service.execute(owner,command('sendItems',{packageId:other.id,itemIds:other.items.map(item=>item.id)}));
+  await assert.rejects(service.get(alice,other.id),{status:403});
+  await assert.rejects(access.exchangeLink({packageId:other.id,token},'127.0.0.5'),{status:403});
+  assert.deepEqual((await service.list(alice)).packages.map(entry=>entry.id),[pkg.id]);
   pkg=(await service.execute(owner,command('sendItems',{packageId:pkg.id,itemIds:[copy.id]}))).package;
   await notifications.drain();
   view=(await service.get(alice,pkg.id)).package;

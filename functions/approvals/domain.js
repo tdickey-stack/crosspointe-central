@@ -45,6 +45,9 @@ export function normalizeReviewers(value) {
 export function canManage(actor, pkg) {
   return !!actor && !actor.guest && !!actor.canCreate && (!!actor.isAdmin || actor.uid === pkg.ownerUid);
 }
+export function assertPackageScope(actor, packageId) {
+  check(!actor.guestPackageId || actor.guestPackageId === packageId, 403, "forbidden", "This link only opens its assigned approval.");
+}
 export function assertActor(actor) {
   check(actor && typeof actor.uid === "string" && actor.uid, 401, "unauthenticated", "Sign in to continue.");
   return {...actor, email: email(actor.email)};
@@ -54,6 +57,7 @@ export function visibleVersions(actor, item) {
   return item.versions.filter((v) => v.sentAtMs != null && v.reviewers.some((r) => r.email === actor.email));
 }
 export function canView(actor, pkg, now) {
+  if (actor.guestPackageId && actor.guestPackageId !== pkg.id) return false;
   if (canManage(actor, pkg)) return true;
   if (pkg.purgeAfterMs != null && now >= pkg.purgeAfterMs) return false;
   return pkg.items.some((item) => visibleVersions(actor, item).length > 0);

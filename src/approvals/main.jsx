@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createClient, createCommandRunner, initializeSessions, requestAccess } from "./client.mjs";
+import { createClient, createCommandRunner, exchangeReviewLink, initializeSessions, requestReviewLink } from "./client.mjs";
+import { chooseApprovalSession, consumeReviewFragment, createReviewLinkExchange, guestPackageId, takeInitialReviewLink } from "./magic-link.mjs";
 import { emailKey, formatDueDate, isLocalPreview, STATUS_LABELS } from "./model.mjs";
 import { PackageForm, PreferencesForm, SourceDate } from "./forms.jsx";
 import { PackageDetail } from "./detail.jsx";
@@ -22,18 +23,24 @@ function changeRoute(values) {
   if (url.href !== location.href) history.pushState(null, "", url);
 }
 
-function Gate({ packageId, sessions, error, onAuthenticated, signIn }) {
+function linkFlow(link) {
+  return { exchange: createReviewLinkExchange(link, exchangeReviewLink), status: "opening" };
+}
+
+const initialFlow = (() => {
+  const link = takeInitialReviewLink(window);
+  return link && !preview ? linkFlow(link) : null;
+})();
+
+function Gate({ packageId, sessions, hydrated, error, linkStatus, retryLink, retryConnection, signIn }) {
   const [email, setEmail] = useState("");
-  const [code, setCode] = useState("");
-  const [phase, setPhase] = useState("email");
   const [busy, setBusy] = useState(false);
   const [localError, setLocalError] = useState("");
   const [notice, setNotice] = useState("");
-  const receive = async () => {
-    await requestAccess("requestCode", { packageId, email: emailKey(email) });
-    setPhase("code");
-    setNotice("If this email was invited, a verification code is on its way.");
-  };
+  const opening = linkStatus === "opening";
+  const invalid = linkStatus === "invalid";
+  const retry = linkStatus === "retry";
+  const connecting = !hydrated && !error;
   async function attempt(action) {
     setLocalError("");
     setBusy(true);
@@ -43,73 +50,177 @@ function Gate({ packageId, sessions, error, onAuthenticated, signIn }) {
   }
   return <div className="gate-shell">
     <header className="header"><Brand /></header>
-    <main className="gate-card">
+    <main className="gate-card" aria-busy={opening || connecting}>
       <span className="empty-symbol"><Icon name="checkSquare" size={26}/></span>
-      <h1>{packageId ? "Open your review" : "Creative approvals"}</h1>
-      <p>{packageId ? "Verify the email address that received the review invitation." : "Sign in to prepare creative packages and review your assignments."}</p>
-      <ErrorLine>{localError || error}</ErrorLine>
-      {!sessions && !error && <p role="status">Connecting to Central…</p>}
-      {sessions && <>
+      <h1>{opening ? "Opening your review…" : packageId ? "Open your review" : "Creative approvals"}</h1>
+      {opening ? <p role="status">Signing you in with your review link.</p> :
+        <p>{packageId ? "Enter the email address that received the invitation to get a review link." : "Sign in to prepare creative packages and review your assignments."}</p>}
+      <ErrorLine>{localError || error || (invalid ? "This review link is invalid or has expired." : retry ? "Central couldn’t open this review link. Try again." : "")}</ErrorLine>
+      {error && !hydrated && <Button icon="refresh" onClick={retryConnection}>Retry connection</Button>}
+      {retry && <Button className="primary" icon="refresh" onClick={retryLink} disabled={busy}>Try link again</Button>}
+      {!opening && <>
+        {connecting && <p role="status">Connecting to Central…</p>}
         {packageId && <form className="gate-form" onSubmit={event => {
           event.preventDefault();
-          attempt(phase === "email" ? receive : async () => {
-            const result = await requestAccess("verifyCode", { packageId, email: emailKey(email), code: code.trim() });
-            const credential = await sessions.guest.auth.signInWithCustomToken(result.customToken);
-            onAuthenticated("guest", credential.user);
+          attempt(async () => {
+            await requestReviewLink(packageId, emailKey(email));
+            setNotice("If this email was invited, a review link is on its way.");
           });
         }}>
-          <Field label="Invited email address"><input type="email" autoComplete="email" required value={email} readOnly={phase === "code"} disabled={busy} onChange={event => setEmail(event.target.value)}/></Field>
-          {phase === "code" && <>
-            <p className="session-notice" role="status">{notice}</p>
-            <Field label="Verification code"><input autoFocus type="text" inputMode="numeric" autoComplete="one-time-code" required maxLength={12} value={code} disabled={busy} onChange={event => setCode(event.target.value)}/></Field>
-          </>}
-          <Button className="primary" icon={phase === "email" ? "mail" : "check"} type="submit" disabled={busy}>{busy ? "Please wait…" : phase === "email" ? "Send email code" : "Verify and open review"}</Button>
-          {phase === "code" && <div className="gate-links">
-            <Button className="text-button" disabled={busy} onClick={() => attempt(receive)}>Resend code</Button>
-            <Button className="text-button" disabled={busy} onClick={() => { setPhase("email"); setCode(""); setNotice(""); setLocalError(""); }}>Change email</Button>
-          </div>}
+          <Field label="Invited email address"><input type="email" autoComplete="email" required value={email} disabled={busy} onChange={event => { setEmail(event.target.value); setNotice(""); }}/></Field>
+          {notice && <p className="session-notice" role="status">{notice}</p>}
+          <Button className={retry ? "" : "primary"} icon="mail" type="submit" disabled={busy}>{busy ? "Please wait…" : invalid || retry ? "Email me a new link" : "Email me a review link"}</Button>
         </form>}
-        <Button className={packageId ? "staff-sign-in" : "primary staff-sign-in"} disabled={busy} onClick={() => attempt(signIn)}>Sign in with Google</Button>
+        {sessions && <Button className={packageId ? "staff-sign-in" : "primary staff-sign-in"} disabled={busy} onClick={() => attempt(signIn)}>Sign in with Google</Button>}
       </>}
-      {error && !sessions && <Button icon="refresh" onClick={() => location.reload()}>Reload</Button>}
     </main>
   </div>;
 }
 
+async function verifiedGuest(user) {
+  return { user, packageId: guestPackageId((await user.getIdTokenResult()).claims) };
+}
+
 function AuthenticatedApp() {
-  const [state, setState] = useState({ sessions: null, users: { staff: undefined, guest: undefined }, active: null, error: "" });
+  const [state, setState] = useState({ sessions: null, staff: undefined, guest: undefined, mode: null, error: "" });
+  const [route, setRoute] = useState(() => ({ packageId: routePackage(), flow: initialFlow }));
+  const [connectionAttempt, setConnectionAttempt] = useState(0);
+  const routeRef = useRef(route);
   const initialize = useRef(null);
+  const guestSignIns = useRef(Promise.resolve());
+  const setCurrentRoute = useCallback(next => {
+    routeRef.current = next;
+    setRoute(next);
+  }, []);
+
+  useEffect(() => {
+    const sync = () => {
+      const link = consumeReviewFragment(location, history);
+      const packageId = routePackage();
+      const current = routeRef.current;
+      if (!link && packageId === current.packageId) return;
+      current.flow?.exchange.clear();
+      setCurrentRoute({ packageId, flow: link ? linkFlow(link) : null });
+    };
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
+  }, [setCurrentRoute]);
+
   useEffect(() => {
     let active = true;
     const clean = [];
+    let guestGeneration = 0;
     initialize.current ??= initializeSessions();
     initialize.current.then(sessions => {
       if (!active) return;
       setState(current => ({ ...current, sessions }));
-      for (const kind of ["staff", "guest"]) {
-        clean.push(sessions[kind].auth.onAuthStateChanged(user => {
-          if (active) setState(current => ({ ...current, users: { ...current.users, [kind]: user } }));
-        }, error => { if (active) setState(current => ({ ...current, error: error.message })); }));
-      }
-    }).catch(error => { if (active) setState(current => ({ ...current, error: error.message })); });
+      const connectError = error => { if (active) setState(current => ({ ...current, error: error.message })); };
+      clean.push(sessions.staff.auth.onAuthStateChanged(user => {
+        if (active) setState(current => ({ ...current, staff: user }));
+      }, connectError));
+      clean.push(sessions.guest.auth.onAuthStateChanged(async user => {
+        const generation = ++guestGeneration;
+        if (!user) {
+          if (active) setState(current => ({ ...current, guest: null }));
+          return;
+        }
+        const guest = await verifiedGuest(user).catch(() => ({ user, packageId: "" }));
+        if (!active || generation !== guestGeneration) return;
+        if (!guest.packageId && !routeRef.current.flow) {
+          setState(current => ({
+            ...current, guest: null,
+            mode: current.mode || (routeRef.current.packageId ? "signedOut" : null),
+          }));
+          if (sessions.guest.auth.currentUser === user) sessions.guest.auth.signOut().catch(() => {});
+        } else {
+          setState(current => ({ ...current, guest }));
+        }
+      }, connectError));
+    }).catch(error => {
+      if (active) setState(current => ({ ...current, error: error.message }));
+    });
     return () => { active = false; clean.forEach(off => off()); };
+  }, [connectionAttempt]);
+
+  useEffect(() => {
+    const { flow } = route;
+    const session = state.sessions?.guest;
+    if (flow?.status !== "opening" || !session) return;
+    let active = true;
+    flow.exchange.open((token, signal) => {
+      const signIn = guestSignIns.current.then(async () => {
+        if (signal.aborted) return null;
+        const credential = await session.auth.signInWithCustomToken(token);
+        const guest = await verifiedGuest(credential.user);
+        if (guest.packageId !== flow.exchange.packageId) {
+          throw Object.assign(new Error("Review sign-in could not be verified."), { status: 403 });
+        }
+        return guest;
+      });
+      guestSignIns.current = signIn.catch(() => {});
+      return signIn;
+    }).then(result => {
+      if (!active || routeRef.current.flow !== flow || result.status === "canceled") return;
+      if (result.status === "ready") {
+        flow.exchange.clear();
+        setState(current => ({ ...current, guest: result.user, mode: "guest", error: "" }));
+        setCurrentRoute({ packageId: route.packageId, flow: null });
+      } else {
+        setCurrentRoute({ ...route, flow: { ...flow, status: result.status } });
+      }
+    });
+    return () => { active = false; };
+  }, [route, state.sessions, setCurrentRoute]);
+
+  const hydrated = state.staff !== undefined && state.guest !== undefined;
+  const selected = hydrated && chooseApprovalSession({
+    packageId: route.packageId,
+    mode: state.mode,
+    staff: state.staff,
+    guest: state.guest,
+    openingLink: Boolean(route.flow),
+  });
+  const { kind, user } = selected || {};
+  const expireGuest = useCallback(expiredUser => {
+    if (routeRef.current.flow) return;
+    setState(current => current.guest?.user === expiredUser ?
+      { ...current, guest: null, mode: "signedOut", error: "Your review session expired. Request a new link to continue." } : current);
   }, []);
-  const authenticate = (kind, user) => setState(current => ({ ...current, active: kind, error: "", users: { ...current.users, [kind]: user } }));
-  const hydrated = state.users.staff !== undefined && state.users.guest !== undefined;
-  const kind = state.active || (routePackage() && state.users.guest ? "guest" : "staff");
-  const user = hydrated ? state.users[kind] : null;
-  const client = useMemo(() => user ? createClient({ ...state.sessions[kind], user }) : null, [user, state.sessions, kind]);
+  const client = useMemo(() => user ?
+    createClient({ ...state.sessions[kind], user }, kind === "guest" ? expireGuest : undefined) : null,
+  [user, state.sessions, kind, expireGuest]);
+
+  function navigate(packageId) {
+    routeRef.current.flow?.exchange.clear();
+    changeRoute({ packageId });
+    setCurrentRoute({ packageId, flow: null });
+  }
 
   async function signOut() {
+    routeRef.current.flow?.exchange.clear();
     await state.sessions[kind].auth.signOut();
-    authenticate(kind, null);
+    setState(current => ({ ...current, [kind]: null, mode: "signedOut" }));
   }
-  if (client) return <Workspace key={`${kind}:${user.uid}`} client={client} signOut={signOut}/>;
-  return <Gate packageId={routePackage()} sessions={hydrated ? state.sessions : null} error={state.error}
-    onAuthenticated={authenticate}
+
+  if (client) return <Workspace key={`${kind}:${user.uid}`} client={client} packageId={route.packageId} onNavigate={navigate} signOut={signOut}/>;
+  return <Gate key={route.packageId} packageId={route.packageId} sessions={state.sessions} hydrated={hydrated}
+    error={state.error} linkStatus={route.flow?.status} retryLink={() => setCurrentRoute({ ...route, flow: { ...route.flow, status: "opening" } })}
+    retryConnection={() => {
+      if (!state.sessions) initialize.current = null;
+      setState(current => ({ ...current, error: "" }));
+      setConnectionAttempt(value => value + 1);
+    }}
     signIn={async () => {
+      const initial = routeRef.current.flow;
       const credential = await state.sessions.staff.auth.signInWithPopup(state.sessions.googleProvider());
-      authenticate("staff", credential.user);
+      if (routeRef.current.flow && routeRef.current.flow !== initial) return;
+      routeRef.current.flow?.exchange.clear();
+      setCurrentRoute({ ...routeRef.current, flow: null });
+      setState(current => ({ ...current, mode: "staff", staff: credential.user, error: "" }));
     }}/>;
 }
 
@@ -303,10 +414,9 @@ function Dashboard({ actor, packages, sources, page, setPage, onOpen, onCreate, 
   </div>;
 }
 
-function Workspace({ client, signOut, role, setRole, onSimulateRevision }) {
+function Workspace({ client, packageId, onNavigate, signOut, role, setRole, onSimulateRevision }) {
   const [home, setHome] = useState(null);
   const [error, setError] = useState("");
-  const [packageId, setPackageId] = useState(routePackage);
   const [page, setPage] = useState("packages");
   const [source, setSource] = useState(undefined);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -326,9 +436,7 @@ function Workspace({ client, signOut, role, setRole, onSimulateRevision }) {
   }, [client]);
   useEffect(() => {
     refresh();
-    const sync = () => setPackageId(routePackage());
-    window.addEventListener("popstate", sync);
-    return () => { listGeneration.current++; window.removeEventListener("popstate", sync); clearTimeout(toastTimer.current); };
+    return () => { listGeneration.current++; clearTimeout(toastTimer.current); };
   }, [refresh]);
   const toast = (message) => {
     setNotice(message);
@@ -336,8 +444,7 @@ function Workspace({ client, signOut, role, setRole, onSimulateRevision }) {
     toastTimer.current = setTimeout(() => setNotice(""), 4500);
   };
   const open = (id) => {
-    setPackageId(id);
-    changeRoute({ packageId: id });
+    onNavigate(id);
     window.scrollTo(0, 0);
     if (!id) refresh();
   };
@@ -379,13 +486,17 @@ function Workspace({ client, signOut, role, setRole, onSimulateRevision }) {
 
 function PreviewApp({ fixtures }) {
   const [role, setRole] = useState(routeMode);
+  const [packageId, setPackageId] = useState(routePackage);
   useEffect(() => {
-    const sync = () => setRole(routeMode());
+    const sync = () => { setRole(routeMode()); setPackageId(routePackage()); };
     window.addEventListener("popstate", sync);
     return () => window.removeEventListener("popstate", sync);
   }, []);
   const client = useMemo(() => fixtures.createPreviewClient(role), [fixtures, role]);
-  return <Workspace key={role} client={client} role={role} onSimulateRevision={fixtures.simulateRevision}
+  return <Workspace key={role} client={client} packageId={packageId} onNavigate={id => {
+    changeRoute({ packageId: id });
+    setPackageId(id);
+  }} role={role} onSimulateRevision={fixtures.simulateRevision}
     setRole={next => { changeRoute({ role: next }); setRole(next); }}/>;
 }
 

@@ -24,10 +24,12 @@ notifications through its existing email and linked Pumble transports. Email is
 the default and fallback. Failed deliveries are visible to the package manager
 and can be retried. Only the requester and relevant reviewers receive messages.
 
-Guests use an emailed six-digit code without gaining a Central Admin account.
-Codes expire after ten minutes and have attempt/rate limits. Guest proof lasts
-seven days, requires current package membership on every request, and stops
-granting access thirty days after closure. Staff can use their existing Google
+Guests open their review directly from a private link in the invitation, without
+typing an email address or access code. Links work for seven days and can be
+reopened; expired links offer a replacement by email. Each link signs into an
+isolated guest identity limited to that package, without a Central Admin account.
+Guest proof lasts seven days from exchange, requires current membership on every
+request, and stops granting access thirty days after closure. Staff can use their existing Google
 sign-in. `pageAccess.approvals` controls creation and management: `edit` and
 `approve` manage owned packages; `admin` manages all packages. No permission is
 granted to existing users automatically.
@@ -77,7 +79,7 @@ pnpm run check:syntax
 ```
 
 The rules command uses the isolated `demo-central-approvals` Auth, Firestore and
-Storage emulators. It exercises a real upload, email-code authentication, staged
+Storage emulators. It exercises a real upload, one-click link authentication, staged
 send, versioned review, notifications, and efficient video copying. Messages are
 captured in memory; cloud transcoding credentials are forbidden in the test.
 
@@ -99,9 +101,14 @@ the existing JavaScript syntax and regression checks pass.
 ## Delivery configuration
 
 Approvals uses the existing `central@crosspointe.tv` Gmail sender and linked
-Pumble accounts. Both notification and verification-code emails use
-`CENTRAL_APPROVALS_BASE_URL` for their return links. Links contain the package ID,
-never the verification code or recipient address.
+Pumble accounts. Reviewer notifications and replacement-link emails use
+`CENTRAL_APPROVALS_BASE_URL`. Reviewer links contain a package ID and a random
+bearer token in the fragment; they contain no recipient address. Only a hash of
+the token is stored. The browser removes the fragment before loading Firebase,
+then signs in automatically. Links are reusable to tolerate email scanners.
+Owner notifications retain ordinary staff links. A forwarded link grants that
+reviewer's access, so keep it private. Link expiry/revocation prevents new sign-ins;
+current assignment and session expiry still govern an already-open session.
 
 `CENTRAL_APPROVALS_DELIVERY_MODE` defaults to `disabled`. `pilot` requires an
 explicit Central or Approvals preview origin and a nonempty
@@ -120,7 +127,7 @@ across retries, and a Pumble failure falls back to email.
 
 The user approved the temporary preview and required backend setup. The pilot is
 available at [Central Approvals preview](https://crosspointe-central--approvals-xw483i0w.web.app/approvals).
-The channel expires January 2, 2027 at 9:13 p.m. America/Chicago. Its five
+The channel expires January 2, 2027 at 10:14 p.m. America/Chicago. Its five
 functions are active on the dedicated service account, all five indexes are
 ready, the reviewed Firestore/Storage rules are deployed, and the preview
 origin is authorized for Firebase sign-in and Storage CORS. Transcoder and IAM
@@ -174,7 +181,7 @@ The repeatable deployment procedure is:
    seven minutes. Check keyless signing, Firebase Auth authorized domains, PDF
    fetches, and video seeking against the real preview origin.
 5. Grant the initial creator's Approvals permission through Central Admin if
-   needed. Send the first invitation and verification-code test to the approved
+   needed. Send the first invitation and one-click link test to the approved
    inbox. Exercise feedback, changes requested, revised items, approval, linked
    Pumble, and email fallback. Adding an external tester requires deliberately
    extending the pilot allowlist; being assigned alone cannot bypass it.
@@ -193,8 +200,21 @@ Verification so far:
 - A clearly labeled five-item test package was created using the workflow
   service. The synthetic invitation outbox entry reached the approved inbox
   once, with populated text/HTML bodies and the correct preview package link.
-  The verification-code email also reached the inbox. Guest sign-in remains
-  pending the user-supplied code, which the mail connector intentionally hides.
+  The original verification-code email also reached the inbox; the user confirmed
+  that flow worked, then requested its replacement with one-click email links.
+- The one-click update passed 79 unit/client tests and nine Auth, Firestore and
+  Storage emulator tests. Independent access review found no actionable issues;
+  see `central-approvals-magic-link-security-audit.json`. The five pilot functions
+  and Firestore rules were updated, and preview version `2632757f37b92197` was
+  published. The main Hosting version was rechecked and remains unchanged.
+- A fresh one-click invitation and a replacement-link email reached the approved
+  inbox through the deployed Central transports. Both contained the correct
+  package-scoped fragment link; invitation text and HTML were populated. A
+  separate temporary test link opened the deployed review automatically, reopened
+  successfully, and retained its guest session after reload. Desktop and 390px
+  phone rendering were inspected, including the invalid/expired link fallback
+  and its working replacement-email request. The browser test link is revoked
+  after verification; the links emailed to the user remain valid.
 - The two untagged H.264/AAC test videos exposed a real Transcoder failure caused
   by forced SDR conversion. The worker now leaves color conversion unset to use
   passthrough, while retaining H.264/AAC MP4 output. Both unchanged originals

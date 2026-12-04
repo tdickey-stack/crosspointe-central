@@ -283,6 +283,10 @@ test("guest playback is scoped to this package, a currently assigned item, and t
   assert.equal(view.height, 4);
   assert.ok(view.url);
   assert.equal(signed.at(-1).expires, now() + MINUTE);
+  const signedBefore = signed.length;
+  await assert.rejects(media.resolveAssets({...GUEST, guestPackageId: "another-package"}, PACKAGE, [delivered.assetId]), {code: "forbidden"});
+  assert.equal(signed.length, signedBefore);
+  assert.ok((await media.resolveAssets({...GUEST, guestPackageId: PACKAGE}, PACKAGE, [delivered.assetId]))[0].url);
   await assert.rejects(media.resolveAssets(GUEST, PACKAGE, [draft.assetId]), {code: "forbidden"});
   await item.update({reviewers: [{email: "someone@example.org"}]});
   await assert.rejects(media.resolveAssets(GUEST, PACKAGE, [delivered.assetId]), {code: "forbidden"});

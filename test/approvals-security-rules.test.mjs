@@ -9,8 +9,8 @@ import {approvalGuestUid} from '../functions/approvals/access.js';
 const projectId = 'demo-central-approvals';
 let env;
 const stamp = () => Date.now();
-const guestClaims = (email = 'guest@example.com', verifiedAt = stamp()) => ({approvalsGuest: true, approvalsEmail: email, approvalsVerifiedAtMs: verifiedAt});
-const guest = (email = 'guest@example.com', verifiedAt = stamp()) => env.authenticatedContext(approvalGuestUid(email), guestClaims(email, verifiedAt));
+const guestClaims = (email = 'guest@example.com', verifiedAt = stamp(), packageId = 'package-a') => ({approvalsGuest: true, approvalsEmail: email, approvalsPackageId: packageId, approvalsVerifiedAtMs: verifiedAt});
+const guest = (email = 'guest@example.com', verifiedAt = stamp(), packageId = 'package-a') => env.authenticatedContext(approvalGuestUid(email, packageId), guestClaims(email, verifiedAt, packageId));
 const staff = (uid = 'owner', verified = true) => env.authenticatedContext(uid, {email: `${uid}@example.com`, email_verified: verified});
 const signal = db => db.doc('centralApprovalSignals/package-a');
 const sourcePath = 'approval-assets/package-a/asset-a/source.png';
@@ -64,6 +64,17 @@ test('membership and permission revocation, expired proof, closure, and orphaned
   await assertFails(signal(staff().firestore()).get());
   await env.withSecurityRulesDisabled(ctx => ctx.firestore().doc('centralApprovalPackages/package-a').delete());
   await assertFails(signal(staff('admin').firestore()).get());
+});
+
+test('magic-link sessions only read signals for their own package, including with matching email on another package', async () => {
+  await seed('centralApprovalPackages/package-b', {ownerUid: 'owner', ownerEmail: 'owner@example.com',
+    status: 'in_review', participantEmails: ['guest@example.com'], closedAtMs: null, purgeAfterMs: null});
+  await seed('centralApprovalSignals/package-b', {revision: 1, updatedAtMs: stamp()});
+  await assertFails(guest().firestore().doc('centralApprovalSignals/package-b').get());
+  await assertSucceeds(guest('guest@example.com', stamp(), 'package-b').firestore().doc('centralApprovalSignals/package-b').get());
+  const missingScope = guestClaims(); delete missingScope.approvalsPackageId;
+  await assertFails(signal(env.authenticatedContext('legacy-guest', missingScope).firestore()).get());
+  await assertFails(signal(env.authenticatedContext('malformed-guest', {...guestClaims(), approvalsVerifiedAtMs: String(stamp())}).firestore()).get());
 });
 
 test('clients cannot read or mutate private records even with admin permission', async () => {

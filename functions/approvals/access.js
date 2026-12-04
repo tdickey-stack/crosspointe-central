@@ -1,10 +1,10 @@
 /* eslint-disable max-len */
 
-import {createHash, randomBytes, randomInt, timingSafeEqual} from "node:crypto";
+import {createHash, randomBytes} from "node:crypto";
 
 export const APPROVAL_GUEST_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
 export const APPROVAL_GUEST_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
-const CODE_LIFETIME_MS = 10 * 60 * 1000;
+export const APPROVAL_REVIEW_LINK_MS = 7 * 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 
 export class ApprovalAccessError extends Error {
@@ -31,26 +31,33 @@ export function approvalId(value) {
 }
 
 const hash = (value) => createHash("sha256").update(value).digest("hex");
-export const approvalGuestUid = (email) => `approval-${hash(approvalEmail(email)).slice(0, 48)}`;
-const challengeId = (packageId, email) => `code-${hash(`${packageId}:${email}`)}`;
+export const approvalGuestUid = (email, packageId) => `approval-${hash(JSON.stringify([approvalId(packageId), approvalEmail(email)])).slice(0, 48)}`;
 
 export function guestCanAccessHeader(header, email, now = Date.now()) {
-  if (!header || !Array.isArray(header.participantEmails) ||
+  if (!header || header.status === "canceled" || !Array.isArray(header.participantEmails) ||
       !header.participantEmails.includes(email)) return false;
   const closedAtMs = Number(header.closedAtMs || 0);
-  return !closedAtMs || now < closedAtMs + APPROVAL_GUEST_RETENTION_MS;
+  return (!closedAtMs || now < closedAtMs + APPROVAL_GUEST_RETENTION_MS) &&
+    (header.purgeAfterMs == null || now < header.purgeAfterMs);
 }
 
 export function approvalActorFromClaims(decoded, userData, now = Date.now()) {
   if (!decoded?.uid) throw new ApprovalAccessError("Sign in to review approvals.", 401);
   if (decoded.approvalsGuest === true) {
-    const email = approvalEmail(decoded.approvalsEmail);
-    const verifiedAt = Number(decoded.approvalsVerifiedAtMs);
-    if (decoded.uid !== approvalGuestUid(email) || !Number.isFinite(verifiedAt) ||
-        verifiedAt > now + 60000 || now - verifiedAt >= APPROVAL_GUEST_SESSION_MS) {
-      throw new ApprovalAccessError("Verify your email again to continue.", 401, "approvals-session-expired");
+    let email;
+    let packageId;
+    try {
+      email = approvalEmail(decoded.approvalsEmail);
+      packageId = approvalId(decoded.approvalsPackageId);
+    } catch {
+      throw new ApprovalAccessError("Open a fresh review link to continue.", 401, "approvals-session-expired");
     }
-    return {uid: decoded.uid, email, name: email.split("@")[0], canCreate: false, isAdmin: false, guest: true};
+    const verifiedAt = decoded.approvalsVerifiedAtMs;
+    if (decoded.uid !== approvalGuestUid(email, packageId) || !Number.isSafeInteger(verifiedAt) || verifiedAt <= 0 ||
+        verifiedAt > now + 60000 || now - verifiedAt >= APPROVAL_GUEST_SESSION_MS) {
+      throw new ApprovalAccessError("Open a fresh review link to continue.", 401, "approvals-session-expired");
+    }
+    return {uid: decoded.uid, email, name: email.split("@")[0], canCreate: false, isAdmin: false, guest: true, guestPackageId: packageId};
   }
   if (decoded.email_verified !== true) {
     throw new ApprovalAccessError("Verify your email before opening approvals.", 403);
@@ -69,8 +76,7 @@ export function approvalActorFromClaims(decoded, userData, now = Date.now()) {
 
 export function createApprovalsAccessService({firestore, auth, sendEmail, now = Date.now,
   baseUrl = "https://central.crosspointe.tv",
-  createCode = () => String(randomInt(100000, 1000000)),
-  createSalt = () => randomBytes(32).toString("hex")}) {
+  createToken = () => randomBytes(32).toString("hex")}) {
   const access = firestore.collection("centralApprovalAccess");
   const packages = firestore.collection("centralApprovalPackages");
 
@@ -88,17 +94,39 @@ export function createApprovalsAccessService({firestore, auth, sendEmail, now = 
     return approvalActorFromClaims(decoded, profile, now());
   }
 
-  async function requestCode({packageId, email}, ip = "unknown") {
+  async function issueReviewLink({packageId, email}) {
+    packageId = approvalId(packageId);
+    email = approvalEmail(email);
+    const token = createToken();
+    if (typeof token !== "string" || !/^[a-f0-9]{64}$/.test(token)) {
+      throw new ApprovalAccessError("Review links are temporarily unavailable.", 503, "approvals-link-unavailable");
+    }
+    const url = new URL("/approvals", typeof baseUrl === "function" ? await baseUrl() : baseUrl);
+    url.searchParams.set("packageId", packageId);
+    url.hash = `review=${token}`;
+    const stamp = now();
+    const ref = access.doc(`link-${hash(token)}`);
+    await firestore.runTransaction(async (tx) => {
+      const [pkg, previous] = await Promise.all([tx.get(packages.doc(packageId)), tx.get(ref)]);
+      if (!guestCanAccessHeader(pkg.data(), email, stamp)) {
+        throw new ApprovalAccessError("This review link is not available.", 403, "approvals-link-invalid");
+      }
+      if (previous.exists) throw new ApprovalAccessError("Review links are temporarily unavailable.", 503, "approvals-link-unavailable");
+      // The bearer token exists only in this email URL, never in persisted data.
+      tx.set(ref, {packageId, email, createdAtMs: stamp, expiresAtMs: stamp + APPROVAL_REVIEW_LINK_MS});
+    });
+    return url.href;
+  }
+
+  async function requestLink({packageId, email}, ip = "unknown") {
     packageId = approvalId(packageId);
     email = approvalEmail(email);
     const stamp = now();
-    const ref = access.doc(challengeId(packageId, email));
+    const ref = access.doc(`request-${hash(`${packageId}:${email}`)}`);
     const ipRef = access.doc(`rate-${hash(String(ip).slice(0, 200))}`);
-    const code = createCode();
-    const salt = createSalt();
-    const issued = await firestore.runTransaction(async (transaction) => {
+    const eligible = await firestore.runTransaction(async (tx) => {
       const [priorSnap, ipSnap, packageSnap] = await Promise.all([
-        transaction.get(ref), transaction.get(ipRef), transaction.get(packages.doc(packageId)),
+        tx.get(ref), tx.get(ipRef), tx.get(packages.doc(packageId)),
       ]);
       const prior = priorSnap.data() || {};
       const ipRate = ipSnap.data() || {};
@@ -107,63 +135,58 @@ export function createApprovalsAccessService({firestore, auth, sendEmail, now = 
       const ipStart = ipRate.windowStartMs && stamp - ipRate.windowStartMs < HOUR_MS ? ipRate.windowStartMs : stamp;
       const ipCount = ipStart === ipRate.windowStartMs ? Number(ipRate.requestCount || 0) : 0;
       if ((prior.requestedAtMs && stamp - prior.requestedAtMs < 60000) || count >= 5 || ipCount >= 40) {
-        throw new ApprovalAccessError("Please wait before requesting another code.", 429, "approvals-rate-limited");
+        throw new ApprovalAccessError("Please wait before requesting another review link.", 429, "approvals-rate-limited");
       }
-      const eligible = guestCanAccessHeader(packageSnap.data(), email, stamp);
-      transaction.set(ipRef, {windowStartMs: ipStart, requestCount: ipCount + 1, expiresAtMs: stamp + HOUR_MS});
-      transaction.set(ref, {packageId, email, salt, codeHash: eligible ? hash(`${salt}:${code}`) : "",
-        requestedAtMs: stamp, expiresAtMs: stamp + CODE_LIFETIME_MS,
-        windowStartMs, requestCount: count + 1, attempts: 0, consumed: !eligible,
-        deliveryState: eligible ? "pending" : "skipped"});
-      return eligible;
+      const allowed = guestCanAccessHeader(packageSnap.data(), email, stamp);
+      tx.set(ipRef, {windowStartMs: ipStart, requestCount: ipCount + 1, expiresAtMs: stamp + HOUR_MS});
+      tx.set(ref, {packageId, email, requestedAtMs: stamp, expiresAtMs: stamp + HOUR_MS,
+        windowStartMs, requestCount: count + 1, deliveryState: allowed ? "pending" : "skipped"});
+      return allowed;
     });
-    if (issued) {
+    if (eligible) {
       let deliveryState = "sent";
       try {
-        const url = new URL("/approvals", typeof baseUrl === "function" ? await baseUrl() : baseUrl);
-        url.searchParams.set("packageId", packageId);
-        await sendEmail({to: email, subject: "Your CrossPointe Central review code",
-          text: `Your CrossPointe Central verification code is ${code}.\n\nIt expires in 10 minutes. Enter it on the approval page you opened.\n\nReturn to your approval: ${url.href}\n\nIf you did not request this code, you can ignore this email.`});
+        const url = await issueReviewLink({packageId, email});
+        await sendEmail({to: email, subject: "Your CrossPointe Central review link",
+          text: `Open your approval in CrossPointe Central:\n\n${url}\n\nThis private link signs you in to this approval. It works for 7 days while you remain assigned. Do not forward it. If you did not request this link, you can ignore this email.`});
       } catch {
         deliveryState = "failed";
       }
-      await firestore.runTransaction(async (transaction) => {
-        const current = await transaction.get(ref);
-        if (current.data()?.salt === salt) transaction.update(ref, {deliveryState});
+      await firestore.runTransaction(async (tx) => {
+        const current = await tx.get(ref);
+        if (current.data()?.requestedAtMs === stamp) tx.update(ref, {deliveryState});
       });
     }
-    // Identical response for unassigned emails and unavailable delivery providers.
-    return {ok: true, message: "If this email is assigned to the approval, a verification code will arrive shortly."};
+    return {ok: true, message: "If this email is assigned to the approval, a private review link will arrive shortly."};
   }
 
-  async function verifyCode({packageId, email, code}, ip = "unknown") {
+  async function exchangeLink({packageId, token}, ip = "unknown") {
     packageId = approvalId(packageId);
-    email = approvalEmail(email);
     const stamp = now();
-    const ref = access.doc(challengeId(packageId, email));
-    const rateRef = access.doc(`verify-${hash(String(ip).slice(0, 200))}`);
-    const accepted = await firestore.runTransaction(async (transaction) => {
+    const validToken = typeof token === "string" && /^[a-f0-9]{64}$/.test(token);
+    const ref = validToken ? access.doc(`link-${hash(token)}`) : null;
+    const rateRef = access.doc(`exchange-${hash(String(ip).slice(0, 200))}`);
+    const email = await firestore.runTransaction(async (tx) => {
       const [snap, packageSnap, rateSnap] = await Promise.all([
-        transaction.get(ref), transaction.get(packages.doc(packageId)), transaction.get(rateRef),
+        ref ? tx.get(ref) : null, tx.get(packages.doc(packageId)), tx.get(rateRef),
       ]);
       const rate = rateSnap.data() || {};
       const windowStartMs = rate.windowStartMs && stamp - rate.windowStartMs < HOUR_MS ? rate.windowStartMs : stamp;
       const requestCount = windowStartMs === rate.windowStartMs ? Number(rate.requestCount || 0) : 0;
       if (requestCount >= 100) throw new ApprovalAccessError("Please wait before trying again.", 429, "approvals-rate-limited");
-      transaction.set(rateRef, {windowStartMs, requestCount: requestCount + 1, expiresAtMs: stamp + HOUR_MS});
-      const data = snap.data();
-      if (!data || data.consumed || data.expiresAtMs <= stamp || data.attempts >= 5 ||
-          !guestCanAccessHeader(packageSnap.data(), email, stamp)) return false;
-      const candidate = hash(`${data.salt}:${String(code || "")}`);
-      const valid = typeof code === "string" && /^\d{6}$/.test(code) &&
-        typeof data.codeHash === "string" && data.codeHash.length === 64 &&
-        timingSafeEqual(Buffer.from(candidate), Buffer.from(data.codeHash));
-      transaction.update(ref, {attempts: data.attempts + 1, consumed: valid || data.attempts + 1 >= 5});
-      return valid;
+      tx.set(rateRef, {windowStartMs, requestCount: requestCount + 1, expiresAtMs: stamp + HOUR_MS});
+      const data = snap?.data();
+      if (!data || data.packageId !== packageId || data.revoked || data.revokedAtMs != null ||
+        !Number.isSafeInteger(data.createdAtMs) || !Number.isSafeInteger(data.expiresAtMs) || data.createdAtMs > stamp ||
+        data.expiresAtMs <= stamp || data.expiresAtMs > data.createdAtMs + APPROVAL_REVIEW_LINK_MS ||
+        !guestCanAccessHeader(packageSnap.data(), data.email, stamp)) return null;
+      // No consumed bit or token-specific attempt counter: scanners cannot burn a
+      // link by visiting it or by running the same exchange as the eventual user.
+      return data.email;
     });
-    if (!accepted) throw new ApprovalAccessError("That code is invalid or expired. Request a new code.", 403, "approvals-code-invalid");
-    const customToken = await auth.createCustomToken(approvalGuestUid(email), {
-      approvalsGuest: true, approvalsEmail: email, approvalsVerifiedAtMs: stamp,
+    if (!email) throw new ApprovalAccessError("This review link is invalid or expired. Request a new link.", 403, "approvals-link-invalid");
+    const customToken = await auth.createCustomToken(approvalGuestUid(email, packageId), {
+      approvalsGuest: true, approvalsEmail: email, approvalsPackageId: packageId, approvalsVerifiedAtMs: stamp,
     });
     return {customToken};
   }
@@ -176,5 +199,5 @@ export function createApprovalsAccessService({firestore, auth, sendEmail, now = 
     await batch.commit();
     return expired.size;
   }
-  return {verifyRequest, requestCode, verifyCode, cleanup};
+  return {verifyRequest, requestLink, exchangeLink, issueReviewLink, cleanup};
 }

@@ -43,6 +43,20 @@ test("management permission is separate from assignment and guest claims never g
   await assert.rejects(f.service.get(bob, pkg.id), {status: 403});
 });
 
+test("a review link cannot list, read, comment on, or approve another assigned package", async () => {
+  const f = fixture();
+  const first = await f.send(await f.save(await f.create()));
+  const second = await f.send(await f.save(await f.create()));
+  const scoped = {...alice, guestPackageId: first.id};
+  assert.equal((await f.service.get(scoped, first.id)).package.id, first.id);
+  assert.deepEqual((await f.service.list(scoped)).packages.map((pkg) => pkg.id), [first.id]);
+  await assert.rejects(f.service.get(scoped, second.id), {status: 403});
+  await assert.rejects(f.execute(scoped, "comment", {packageId: second.id, itemId: second.items[0].id, version: 1, text: "No access", anchor: {kind: "general"}}), {status: 403});
+  await assert.rejects(f.review(scoped, second, [{itemId: second.items[0].id, version: 1, decision: "approved"}]), {status: 403});
+  // Existing verified Google identities can still see all of their assignments.
+  assert.equal((await f.service.list(alice)).packages.length, 2);
+});
+
 test("concurrent saves allocate immutable versions; same-action retries create exactly one version", async () => {
   const f = fixture();
   let pkg = await f.save(await f.create());

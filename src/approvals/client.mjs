@@ -67,6 +67,7 @@ export function createClient(session, onUnauthorized) {
 
   return {
     list: () => request(),
+    listStudio: projectId => request(`?studioProjectId=${encodeURIComponent(projectId)}`),
     get: id => request(`?packageId=${encodeURIComponent(id)}`),
     execute,
     watch: (id, onUpdate, onError) => session.firestore.doc(`centralApprovalSignals/${id}`).onSnapshot(

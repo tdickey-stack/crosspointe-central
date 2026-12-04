@@ -904,7 +904,7 @@ service cloud.firestore {
       return slideOrder is list &&
         slideOrder.size() >= 1 &&
         slideOrder.size() <= 8 &&
-        slideOrder[0] == "primary" &&
+        validPageId(slideOrder[0]) &&
         slideOrder.toSet().size() == slideOrder.size() &&
         (slideOrder.size() < 2 || validPageId(slideOrder[1])) &&
         (slideOrder.size() < 3 || validPageId(slideOrder[2])) &&
@@ -1844,13 +1844,20 @@ service cloud.firestore {
     }
 
     match /centralStudioProjects/{projectId} {
+      function hasFirstSocialSlide(data) {
+        return data.schemaVersion != 3 || existsAfter(
+          /databases/$(database)/documents/centralStudioProjects/$(projectId)/slides/$(data.slideOrder[0])
+        );
+      }
+
       allow read: if canReadStudioProject(projectId, resource.data);
       allow create: if canEditStudio() &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.revision == 1 &&
         request.resource.data.createdAt == request.time &&
         request.resource.data.updatedAt == request.time &&
-        validStudioProject(request.resource.data, projectId);
+        validStudioProject(request.resource.data, projectId) &&
+        hasFirstSocialSlide(request.resource.data);
       allow update: if canEditStudioProject(projectId, resource.data) &&
         (
           (
@@ -1886,7 +1893,8 @@ service cloud.firestore {
         ) &&
         studioRevisionAdvances(resource.data, request.resource.data) &&
         request.resource.data.updatedAt == request.time &&
-        validStudioProject(request.resource.data, projectId);
+        validStudioProject(request.resource.data, projectId) &&
+        hasFirstSocialSlide(request.resource.data);
       allow delete: if canEditStudio() &&
         resource.data.ownerUid == request.auth.uid;
 
@@ -1903,9 +1911,10 @@ service cloud.firestore {
           return getAfter(parentProjectPath()).data;
         }
 
-        function primarySlideAfterWrite() {
+        function firstSlideAfterWrite() {
+          let firstSlideId = parentProjectAfterWrite().slideOrder[0];
           return getAfter(
-            /databases/$(database)/documents/centralStudioProjects/$(projectId)/slides/primary
+            /databases/$(database)/documents/centralStudioProjects/$(projectId)/slides/$(firstSlideId)
           ).data;
         }
 
@@ -1934,7 +1943,7 @@ service cloud.firestore {
           parentProjectAfterWrite().schemaVersion == 3 &&
           slideId in parentProjectAfterWrite().slideOrder &&
           request.resource.data.content.format ==
-            primarySlideAfterWrite().content.format &&
+            firstSlideAfterWrite().content.format &&
           request.resource.data.createdAt == request.time &&
           request.resource.data.updatedAt == request.time &&
           validSocialSlide(
@@ -1947,7 +1956,7 @@ service cloud.firestore {
           parentProjectAfterWrite().schemaVersion == 3 &&
           slideId in parentProjectAfterWrite().slideOrder &&
           request.resource.data.content.format ==
-            primarySlideAfterWrite().content.format &&
+            firstSlideAfterWrite().content.format &&
           request.resource.data.createdAt == resource.data.createdAt &&
           request.resource.data.updatedAt == request.time &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([

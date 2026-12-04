@@ -78,6 +78,9 @@
 .studio-approval-error { color: var(--studio-red-deep); }
 .studio-approval-error a { text-decoration: underline; }
 .studio-approval-success { padding-top: 24px; }
+.studio-approval-mappings { display: grid; gap: 16px; padding: 16px; border-radius: 14px; background: var(--studio-soft); }
+.studio-approval-mappings > strong { font-size: 0.8rem; }
+.studio-approval-progress a { text-decoration: underline; }
 
 * {
   box-sizing: border-box;

@@ -281,3 +281,136 @@ test("version metadata distinguishes skipped drafts and item media type stays im
   assert.equal(unchanged.currentVersion, 2);
   await assert.rejects(f.execute(owner, "comment", {packageId: pkg.id, itemId, version: 1, text: "Unsent draft"}), {code: "forbidden_version"});
 });
+
+function studioEntry(key = "caption", fields = {}) {
+  return {key, type: key === "caption" ? "copy" : "image", title: key, reviewers: [reviewer(alice)], content: key === "caption" ? {text: "Studio caption"} : {assetIds: ["asset_studio"]}, fingerprint: "a".repeat(64), ...fields};
+}
+function studioSave(f, pkg, entries, fields = {}) {
+  f.assets.set("asset_studio", {id: "asset_studio", status: "ready", contentType: "image/png"});
+  return f.execute(owner, "saveStudioItems", {packageId: pkg.id, projectId: "studio-project", entries, ...fields});
+}
+
+test("Studio batches preserve creation order, immutable feedback and per-item assignments without sending", async () => {
+  const f = fixture({sortItemDocuments: true});
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary"), studioEntry("second", {reviewers: [reviewer(bob)]}), studioEntry()])).package;
+  assert.deepEqual(pkg.items.map((i) => i.title), ["primary", "second", "caption"]);
+  assert.equal(f.events().length, 0);
+  pkg = await f.send(pkg);
+  const [first, second, caption] = pkg.items;
+  await f.execute(alice, "comment", {packageId: pkg.id, itemId: caption.id, version: 1, text: "Please revise", anchor: {kind: "general"}});
+  await f.review(alice, pkg, [{itemId: caption.id, version: 1, decision: "changes_requested"}]);
+  const before = (await f.service.get(owner, pkg.id)).package;
+  const eventsBefore = f.events();
+  pkg = (await studioSave(f, pkg, [studioEntry("primary", {itemId: first.id, expectedVersion: 1, title: "Should not rename", reviewers: [reviewer(bob)]}), studioEntry("second", {itemId: second.id, expectedVersion: 1}), studioEntry("caption", {itemId: caption.id, expectedVersion: 1, content: {text: "New caption"}})])).package;
+  assert.deepEqual(pkg.items.map((i) => i.title), ["primary", "second", "caption"]);
+  assert.deepEqual(pkg.items.map((i) => i.reviewers), before.items.map((i) => i.reviewers));
+  assert.deepEqual(pkg.items[2].comments, before.items[2].comments);
+  assert.deepEqual(pkg.items[2].decisions, before.items[2].decisions);
+  assert.deepEqual(pkg.items[2].versions[0], before.items[2].versions[0]);
+  assert.ok(pkg.items.every((i) => i.currentVersion === 2 && i.sentVersion === 1 && i.sendRequested === false));
+  assert.deepEqual(f.events(), eventsBefore);
+  assert.deepEqual(pkg.studioProjectIds, ["studio-project"]);
+  pkg = await f.save(pkg, {title: "Added after batch"});
+  assert.deepEqual(pkg.items.map((i) => i.title), ["primary", "second", "caption", "Added after batch"]);
+  assert.deepEqual((await f.service.get(alice, pkg.id)).package.items.map((i) => i.currentVersion), [1, 1]);
+});
+
+test("Studio batches are atomic on a stale or invalid later entry and validate asset types", async () => {
+  const f = fixture();
+  const pkg = (await studioSave(f, await f.create(), [studioEntry("primary"), studioEntry()])).package;
+  const before = structuredClone(f.db.data);
+  const first = studioEntry("primary", {itemId: pkg.items[0].id, expectedVersion: 1});
+  const second = studioEntry("caption", {itemId: pkg.items[1].id, expectedVersion: 2});
+  await assert.rejects(studioSave(f, pkg, [first, second]), {status: 409, code: "stale_version"});
+  assert.deepEqual(f.db.data, before);
+  await assert.rejects(studioSave(f, pkg, [first, {...second, expectedVersion: 1, content: {text: ""}}]), {status: 400});
+  assert.deepEqual(f.db.data, before);
+  f.assets.set("wrong_type", {id: "wrong_type", status: "ready", contentType: "video/mp4"});
+  await assert.rejects(studioSave(f, pkg, [{...first, content: {assetIds: ["wrong_type"]}}]), {code: "asset_type_mismatch"});
+  assert.deepEqual(f.db.data, before);
+});
+
+test("concurrent Studio revisions have one winner and exact receipt retries precede stale checks", async () => {
+  const f = fixture();
+  const pkg = (await studioSave(f, await f.create(), [studioEntry()])).package;
+  const entry = studioEntry("caption", {itemId: pkg.items[0].id, expectedVersion: 1});
+  const commands = ["One", "Two"].map((value) => ({action: "saveStudioItems", actionId: randomUUID(), packageId: pkg.id, projectId: "studio-project", entries: [{...entry, content: {text: value}}]}));
+  const results = await Promise.allSettled(commands.map((command) => f.service.execute(owner, command)));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(results.find((r) => r.status === "rejected").reason.code, "stale_version");
+  const command = commands[results.findIndex((r) => r.status === "fulfilled")];
+  const retry = await f.service.execute(owner, command);
+  assert.equal(retry.package.items[0].currentVersion, 2);
+  assert.equal(retry.package.items[0].versions.length, 2);
+  await assert.rejects(f.service.execute(owner, {...command, entries: [{...entry, fingerprint: "b".repeat(64)}]}), {code: "action_conflict"});
+  assert.ok(f.db.retries > 0);
+});
+
+test("Studio source linkage rejects duplicate sources and rebinding but allows explicit legacy linking", async () => {
+  const f = fixture();
+  let pkg = await f.save(await f.create());
+  const existing = pkg.items[0];
+  pkg = (await studioSave(f, pkg, [studioEntry("caption", {itemId: existing.id, expectedVersion: 1})])).package;
+  assert.equal(pkg.items[0].currentVersion, 2);
+  await assert.rejects(studioSave(f, pkg, [studioEntry()]), {code: "studio_source_conflict"});
+  await assert.rejects(studioSave(f, pkg, [studioEntry("caption", {itemId: existing.id, expectedVersion: 2})], {projectId: "another-project"}), {code: "studio_source_conflict"});
+  pkg = (await studioSave(f, pkg, [studioEntry("primary")])).package;
+  await assert.rejects(studioSave(f, pkg, [studioEntry("different-slide", {itemId: pkg.items[1].id, expectedVersion: 1})]), {code: "studio_source_conflict"});
+  await assert.rejects(studioSave(f, pkg, [studioEntry("primary", {itemId: existing.id, expectedVersion: 2})]), {code: "immutable_item_type"});
+});
+
+test("Studio lookup is manager-only and provenance stays private in normal reviewer and guest views", async () => {
+  const f = fixture();
+  const pkg = await f.send((await studioSave(f, await f.create(), [studioEntry()])).package);
+  let other = await f.create();
+  other = (await studioSave(f, other, [studioEntry()])).package;
+  const path = `centralApprovalPackages/${other.id}`;
+  f.db.data.get(path).ownerUid = "another-owner";
+  const linked = await f.service.list(owner, {studioProjectId: "studio-project"});
+  assert.deepEqual(linked.packages.map((p) => p.id), [pkg.id]);
+  assert.deepEqual(linked.packages[0].studioProjectIds, ["studio-project"]);
+  assert.deepEqual((await f.service.list(owner, {studioProjectId: "unlinked-project"})).packages, []);
+  for (const actor of [alice, {...alice, guest: false}, {...alice, guest: false, canCreate: true}, {...alice, guestPackageId: pkg.id}]) {
+    const view = (await f.service.get(actor, pkg.id)).package;
+    assert.ok(!Object.hasOwn(view, "studioProjectIds"));
+    assert.ok(view.items.every((i) => !Object.hasOwn(i, "studioSource")));
+    assert.ok((await f.service.list(actor)).packages.every((p) => !Object.hasOwn(p, "studioProjectIds")));
+    if (actor.canCreate && !actor.guest) assert.deepEqual((await f.service.list(actor, {studioProjectId: "studio-project"})).packages, []);
+    else await assert.rejects(f.service.list(actor, {studioProjectId: "studio-project"}), {status: 403});
+  }
+  await assert.rejects(f.service.list(owner, {studioProjectId: ["studio-project"]}), {status: 400});
+});
+
+test("manual approval edits invalidate Studio fingerprints while retaining source identity and history", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry()])).package;
+  const item = pkg.items[0];
+  pkg = await f.save(pkg, {itemId: item.id, content: {text: "Manual change"}});
+  assert.deepEqual(pkg.items[0].studioSource, {projectId: "studio-project", key: "caption"});
+  assert.equal(pkg.items[0].versions[0].text, "Studio caption");
+  assert.equal(pkg.items[0].versions[1].text, "Manual change");
+  assert.deepEqual((await f.service.list(owner, {studioProjectId: "studio-project"})).packages.map((p) => p.id), [pkg.id]);
+});
+
+test("Studio batches reject malformed inputs and cannot change closed packages", async () => {
+  const f = fixture();
+  const pkg = await f.create();
+  for (const entries of [null, {}, [], Array(10).fill(studioEntry()), [null], [[]], [studioEntry(), studioEntry()], [studioEntry("bad/key")], [studioEntry("caption", {fingerprint: "short"})], [studioEntry("caption", {reviewers: [null]})], [studioEntry("caption", {content: []})], [studioEntry("caption", {itemId: ""})], [studioEntry("caption", {expectedVersion: 0})]]) {
+    await assert.rejects(studioSave(f, pkg, entries), {status: 400});
+  }
+  let linked = (await studioSave(f, pkg, [studioEntry()])).package;
+  for (const expectedVersion of [undefined, null, "1", 0, 1.5]) {
+    await assert.rejects(studioSave(f, linked, [studioEntry("caption", {itemId: linked.items[0].id, expectedVersion})]), {code: "invalid_version"});
+  }
+  linked = (await f.execute(owner, "cancelPackage", {packageId: linked.id})).package;
+  await assert.rejects(studioSave(f, linked, [studioEntry("caption", {itemId: linked.items[0].id, expectedVersion: 1})]), {code: "package_closed"});
+});
+
+test("Studio deterministic IDs cannot replace another manager's item when action UUIDs coincide", async () => {
+  const f = fixture();
+  const actionId = randomUUID();
+  const pkg = (await studioSave(f, await f.create(), [studioEntry()], {actionId})).package;
+  const before = structuredClone(f.db.data);
+  await assert.rejects(f.service.execute({...owner, uid: "admin", isAdmin: true}, {action: "saveStudioItems", actionId, packageId: pkg.id, projectId: "other-project", entries: [studioEntry()]}), {code: "action_conflict"});
+  assert.deepEqual(f.db.data, before);
+});

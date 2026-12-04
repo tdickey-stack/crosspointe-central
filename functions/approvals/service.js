@@ -11,8 +11,11 @@ export const COLLECTIONS = {
   events: "centralApprovalEvents", signals: "centralApprovalSignals",
   preferences: "centralApprovalPreferences",
 };
-const MUTATIONS = new Set(["createPackage", "updatePackage", "saveItem", "sendItems", "comment", "resolveComment", "submitReview", "reopenPackage", "cancelPackage", "setPreferences"]);
-const MANAGER_COMMANDS = new Set(["updatePackage", "saveItem", "sendItems", "resolveComment", "reopenPackage", "cancelPackage"]);
+const MUTATIONS = new Set(["createPackage", "updatePackage", "saveItem", "saveStudioItems", "sendItems", "comment", "resolveComment", "submitReview", "reopenPackage", "cancelPackage", "setPreferences"]);
+const MANAGER_COMMANDS = new Set(["updatePackage", "saveItem", "saveStudioItems", "sendItems", "resolveComment", "reopenPackage", "cancelPackage"]);
+function nextCreationSequence(pkg) {
+  return Math.max(pkg.revision, ...pkg.items.map((item) => item.creationSequence || 0)) + 1;
+}
 function stable(value) {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.keys(value).sort().map((k) => `${JSON.stringify(k)}:${stable(value[k])}`).join(",")}}`;
@@ -86,6 +89,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
     delete result.participantEmails;
     delete result.mediaPurgeLock;
     delete result.mediaCleanupDueAtMs;
+    if (!managing) delete result.studioProjectIds;
     for (const item of pkg.items) {
       const versions = managing ? item.versions : visibleVersions(actor, item);
       if (!versions.length) continue;
@@ -102,6 +106,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
         Object.assign(output, {title: latest.title, type: latest.type, reviewers: latest.reviewers.filter((r) => item.reviewers.some((current) => current.email === r.email)), currentVersion: latest.version, sentVersion: latest.version, sendRequested: false});
         output.status = itemStatus({...item, reviewers: latest.reviewers, currentVersion: latest.version, sentVersion: latest.version});
         delete output.processingError;
+        delete output.studioSource;
       }
       result.items.push(output);
     }
@@ -121,10 +126,14 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
       return project(actor, pkg, now(), tx);
     });
   }
-  async function list(actorInput) {
+  async function list(actorInput, {studioProjectId} = {}) {
     const actor = assertActor(actorInput);
     let candidates;
-    if (actor.guestPackageId) {
+    if (studioProjectId !== undefined) {
+      check(actor.canCreate && !actor.guest && !actor.guestPackageId, 403, "forbidden", "Approval management permission is required.");
+      identifier(studioProjectId, "Studio project ID");
+      candidates = rows(await packages.where("studioProjectIds", "array-contains", studioProjectId).limit(200).get());
+    } else if (actor.guestPackageId) {
       const snapshot = await packages.doc(identifier(actor.guestPackageId, "Package ID")).get();
       candidates = snapshot.exists ? [{...snapshot.data(), id: snapshot.id}] : [];
     } else {
@@ -141,12 +150,14 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           check(snapshot.exists, 404, "not_found", "Package not found.");
           const pkg = {...snapshot.data(), id: snapshot.id};
           const managing = canManage(actor, pkg);
+          if (studioProjectId !== undefined) check(managing && pkg.studioProjectIds?.includes(studioProjectId), 403, "forbidden", "Package unavailable.");
           check(managing || ((pkg.purgeAfterMs == null || now() < pkg.purgeAfterMs) && pkg.participantEmails.includes(actor.email)), 403, "forbidden", "Package unavailable.");
           const items = rows(await tx.get(ref.collection("items").limit(40)));
           const visible = managing ? items : items.filter((i) => i.reviewers.some((r) => r.email === actor.email)).map((i) => i.reviewerViews?.[hash(actor.email)]).filter(Boolean);
           delete pkg.participantEmails;
           delete pkg.mediaPurgeLock;
           delete pkg.mediaCleanupDueAtMs;
+          if (!managing) delete pkg.studioProjectIds;
           if (!managing && !["approved", "canceled"].includes(pkg.status)) pkg.status = visible.some((i) => i.status === "changes_requested") ? "changes_requested" : "in_review";
           const myItems = items.filter((i) => i.reviewers.some((r) => r.email === actor.email)).map((i) => i.reviewerViews?.[hash(actor.email)]).filter(Boolean);
           return {...pkg, itemCount: visible.length, approvedItemCount: visible.filter((i) => i.status === "approved").length, canManage: managing, assignedToMe: myItems.length > 0};
@@ -203,6 +214,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
   }
   function finish(pkg, before, time) {
     refresh(pkg, time);
+    pkg.studioProjectIds = [...new Set(pkg.items.map((item) => item.studioSource?.projectId).filter(Boolean))].sort();
     if (pkg.purgeAfterMs !== before?.purgeAfterMs) pkg.mediaCleanupDueAtMs = pkg.purgeAfterMs;
     pkg.revision = (before?.revision || 0) + 1;
     pkg.updatedAtMs = time;
@@ -256,7 +268,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
         }
         pkg = {id: packageId, title: text(command.title, "Title", 240, true), brief: text(command.brief || "", "Brief", 50000), dueDate: dueDate(command.dueDate || ""), source, ownerUid: actor.uid, ownerEmail: actor.email, ownerName: actor.name || actor.email, status: "draft", createdAtMs: time, updatedAtMs: time, closedAtMs: null, purgeAfterMs: null, mediaCleanupDueAtMs: null, revision: 0, participantEmails: [], items: []};
       } else {
-        if (["updatePackage", "saveItem", "sendItems", "reopenPackage"].includes(command.action)) check(!pkg.mediaPurgeLock, 409, "media_cleanup_running", "Video cleanup is finishing. Try again shortly.");
+        if (["updatePackage", "saveItem", "saveStudioItems", "sendItems", "reopenPackage"].includes(command.action)) check(!pkg.mediaPurgeLock, 409, "media_cleanup_running", "Video cleanup is finishing. Try again shortly.");
         if (!["reopenPackage", "resolveComment", "comment"].includes(command.action)) check(!["approved", "canceled"].includes(pkg.status), 409, "package_closed", "Reopen this package before changing it.");
         const item = command.itemId ? pkg.items.find((i) => i.id === identifier(command.itemId, "Item ID")) : null;
         if (["comment", "resolveComment"].includes(command.action) || (command.action === "saveItem" && command.itemId)) check(item, 404, "item_not_found", "Item not found.");
@@ -269,14 +281,57 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           const reviewers = normalizeReviewers(command.reviewers);
           const title = text(command.title, "Item title", 240, true);
           const next = item || {
-            id: `item_${hash(command.actionId).slice(0, 24)}`, creationSequence: pkg.revision + 1,
+            id: `item_${hash(command.actionId).slice(0, 24)}`, creationSequence: nextCreationSequence(pkg),
             versions: [], comments: [], decisions: [], currentVersion: 0, sentVersion: null,
           };
           const version = {...content, version: next.currentVersion + 1, type: command.type, title, reviewers, createdAtMs: time, sentAtMs: null};
           await assetViews(actor, pkg, version, tx, false);
           Object.assign(next, {title, type: command.type, reviewers, currentVersion: version.version, sendRequested: false, processingError: ""});
+          if (next.studioSource) delete next.studioSource.fingerprint;
           next.versions.push(version);
           if (!item) pkg.items.push(next);
+        } else if (command.action === "saveStudioItems") {
+          const projectId = identifier(command.projectId, "Studio project ID");
+          check(Array.isArray(command.entries) && command.entries.length >= 1 && command.entries.length <= 9, 400, "invalid_studio_entries", "Select between 1 and 9 Studio items.");
+          const keys = new Set();
+          const itemIds = new Set();
+          for (const entry of command.entries) {
+            check(entry && typeof entry === "object" && !Array.isArray(entry), 400, "invalid_studio_entries", "Each Studio item must be an object.");
+            check(typeof entry.key === "string" && entry.key.length >= 1 && entry.key.length <= 128 && !entry.key.includes("/"), 400, "invalid_studio_source", "Studio source key is invalid.");
+            check(!keys.has(entry.key), 400, "duplicate_studio_source", "Each Studio source must be unique.");
+            keys.add(entry.key);
+            check(["image", "copy"].includes(entry.type) && (entry.key === "caption" ? entry.type === "copy" : entry.type === "image"), 400, "invalid_type", "Studio slides use images and captions use copy.");
+            check(typeof entry.fingerprint === "string" && /^[a-f0-9]{64}$/i.test(entry.fingerprint), 400, "invalid_studio_source", "Studio content fingerprint is invalid.");
+            let existing = null;
+            if (entry.itemId !== undefined) {
+              identifier(entry.itemId, "Item ID");
+              check(!itemIds.has(entry.itemId), 400, "duplicate_item", "Each approval item must be unique.");
+              itemIds.add(entry.itemId);
+              existing = pkg.items.find((candidate) => candidate.id === entry.itemId);
+              check(existing, 404, "item_not_found", "Item not found.");
+              check(Number.isSafeInteger(entry.expectedVersion) && entry.expectedVersion >= 1, 400, "invalid_version", "An expected version is required for existing items.");
+              check(entry.expectedVersion === existing.currentVersion, 409, "stale_version", "This item changed. Refresh before saving your revision.");
+              check(existing.type === entry.type, 400, "immutable_item_type", "An item's media type cannot change.");
+              check(!existing.studioSource || (existing.studioSource.projectId === projectId && existing.studioSource.key === entry.key), 409, "studio_source_conflict", "This item is linked to another Studio source.");
+            } else {
+              check(entry.expectedVersion === undefined, 400, "invalid_version", "New items cannot specify an expected version.");
+              check(pkg.items.length < 40, 400, "too_many_items", "A package can contain up to 40 items.");
+            }
+            check(!pkg.items.some((candidate) => candidate.id !== existing?.id && candidate.studioSource?.projectId === projectId && candidate.studioSource.key === entry.key), 409, "studio_source_conflict", "This Studio source is already linked to another item.");
+            check(entry.content && typeof entry.content === "object" && !Array.isArray(entry.content), 400, "invalid_content", "Content is required.");
+            const content = validateContent(entry.type, entry.content);
+            const suppliedTitle = text(entry.title, "Item title", 240, true);
+            if (!existing) check(Array.isArray(entry.reviewers) && entry.reviewers.every((reviewer) => reviewer && typeof reviewer === "object" && !Array.isArray(reviewer)), 400, "invalid_reviewers", "Assign valid reviewers.");
+            const title = existing ? existing.title : suppliedTitle;
+            const reviewers = existing ? existing.reviewers : normalizeReviewers(entry.reviewers);
+            const next = existing || {id: `item_${hash(`${command.actionId}:${entry.key}`).slice(0, 24)}`, creationSequence: nextCreationSequence(pkg), versions: [], comments: [], decisions: [], currentVersion: 0, sentVersion: null};
+            check(existing || !pkg.items.some((candidate) => candidate.id === next.id), 409, "action_conflict", "This actionId has already created an item.");
+            const version = {...content, version: next.currentVersion + 1, type: entry.type, title, reviewers, createdAtMs: time, sentAtMs: null};
+            await assetViews(actor, pkg, version, tx, false);
+            Object.assign(next, {title, type: entry.type, reviewers, currentVersion: version.version, sendRequested: false, processingError: "", studioSource: {projectId, key: entry.key, fingerprint: entry.fingerprint.toLowerCase()}});
+            next.versions.push(version);
+            if (!existing) pkg.items.push(next);
+          }
         } else if (command.action === "sendItems") {
           check(Array.isArray(command.itemIds) && command.itemIds.length > 0 && command.itemIds.length <= 40 && new Set(command.itemIds).size === command.itemIds.length, 400, "invalid_items", "Select unique items to send.");
           for (const id of command.itemIds) {

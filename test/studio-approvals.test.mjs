@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import test from "node:test";
-import {createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalsAccess} from "../src/studio/approvals.js";
+import {createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalsAccess, studioApprovalMappings} from "../src/studio/approvals.js";
 import {createApprovalsService} from "../functions/approvals/service.js";
 import {memoryStore} from "../functions/approvals/testing/memory-store.js";
 
 const pngBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6n0AAAAAASUVORK5CYII=", "base64");
 const owner = {uid: "owner", email: "owner@example.com", name: "Owner", canCreate: true, guest: false};
 const reviewers = [{email: "reviewer@example.com", name: ""}];
-const project = {name: "Christmas artwork", content: {image: "blob:local-artwork", internalNotes: "not part of the brief"}};
+const project = {id: "studio-project-test", templateId: "social-statement", name: "Christmas artwork", content: {image: "blob:local-artwork", internalNotes: "not part of the brief"}};
+const carouselProject = () => ({...project, postMode: "carousel", carouselSlides: [{id: "slide-2", templateId: "social-statement", content: project.content}]});
 const image = (filename = "artwork.png") => ({blob: new Blob([pngBytes], {type: "image/png"}), filename, width: 1, height: 1});
 
 function fixture({images = [image()], actor = owner, afterExecute = () => {}, uploadStage = () => {}} = {}) {
@@ -24,6 +25,7 @@ function fixture({images = [image()], actor = owner, afterExecute = () => {}, up
     return resolved;
   }});
   const client = {
+    get: id => service.get(actor, id),
     async execute(action, fields, actionId) {
       calls.push({action, fields: structuredClone(fields), actionId});
       const result = await service.execute(actor, {...fields, action, actionId});
@@ -49,7 +51,7 @@ function fixture({images = [image()], actor = owner, afterExecute = () => {}, up
     },
   };
   const create = (options = {}) => createStudioApprovalHandoff({
-    client, project, reviewers, renderPngs: async snapshot => { renders.push(snapshot); return images; },
+    client, project: images.length > 1 ? carouselProject() : project, reviewers, renderPngs: async snapshot => { renders.push(snapshot); return images; },
     newActionId: randomUUID, ...options,
   });
   const packages = () => [...firestore.data].filter(([path]) => /^centralApprovalPackages\/[^/]+$/.test(path));
@@ -85,7 +87,7 @@ test("reviewer parsing handles pasted lists and rejects duplicate or malformed m
 
 test("real Approvals service creates separate draft slides and explicit caption without events or project leakage", async () => {
   const f = fixture({images: [image("slide-1.png"), image("slide-2.png")]});
-  const source = structuredClone(project);
+  const source = structuredClone(carouselProject());
   const selected = structuredClone(reviewers);
   const handoff = f.create({project: source, reviewers: selected, brief: "Please check the Sunday date.", caption: "Join us this Sunday."});
   source.name = "Changed later";
@@ -108,9 +110,9 @@ test("real Approvals service creates separate draft slides and explicit caption 
   assert.equal(pkg.items[2].versions[0].text, "Join us this Sunday.");
   assert.equal(JSON.stringify([...f.firestore.data]).includes("blob:local-artwork"), false);
   assert.equal(JSON.stringify([...f.firestore.data]).includes("not part of the brief"), false);
-  assert.deepEqual(f.renders, [project]);
+  assert.deepEqual(f.renders, [carouselProject()]);
   assert.equal(f.events().length, 0);
-  assert.ok(f.calls.every(call => ["createPackage", "saveItem"].includes(call.action)));
+  assert.ok(f.calls.every(call => ["createPackage", "saveStudioItems"].includes(call.action)));
   assert.ok(progress.every(message => typeof message === "string" && !message.includes("blob:")));
   const guest = {uid: "reviewer", email: reviewers[0].email, guest: true, canCreate: false};
   await assert.rejects(f.service.get(guest, result.packageId), {status: 403});
@@ -139,7 +141,7 @@ test("concurrent clicks share one run and completed runs reuse the same draft", 
   assert.equal(renders, 1);
   assert.equal(f.packages().length, 1);
   assert.equal(f.transfers.length, 1);
-  assert.equal(f.calls.filter(call => call.action === "saveItem").length, 1);
+  assert.equal(f.calls.filter(call => call.action === "saveStudioItems").length, 1);
   assert.equal((await f.service.get(owner, result.packageId)).package.items[0].title, project.name);
   assert.equal(f.events().length, 0);
 });
@@ -149,7 +151,7 @@ test("ambiguous create and save responses retry the original receipts without du
   let loseSave = true;
   const f = fixture({afterExecute(action) {
     if (action === "createPackage" && loseCreate) { loseCreate = false; throw new TypeError("Connection lost after create"); }
-    if (action === "saveItem" && loseSave) { loseSave = false; throw new TypeError("Connection lost after save"); }
+    if (action === "saveStudioItems" && loseSave) { loseSave = false; throw new TypeError("Connection lost after save"); }
   }});
   const handoff = f.create();
   await assert.rejects(handoff.run(), /after create/);
@@ -164,7 +166,7 @@ test("ambiguous create and save responses retry the original receipts without du
   assert.equal(pkg.items[0].versions.length, 1);
   assert.equal(f.transfers.length, 1);
   assert.equal(f.renders.length, 1);
-  for (const action of ["createPackage", "saveItem"]) {
+  for (const action of ["createPackage", "saveStudioItems"]) {
     const attempts = f.calls.filter(call => call.action === action);
     assert.equal(attempts.length, 2);
     assert.deepEqual(attempts[0], attempts[1]);
@@ -184,7 +186,7 @@ test("mid-upload retry preserves earlier slides, upload receipts and the origina
   const handoff = f.create();
   await assert.rejects(handoff.run(), /before completion/);
   assert.ok(handoff.packageId);
-  assert.equal((await f.service.get(owner, handoff.packageId)).package.items.length, 1);
+  assert.equal((await f.service.get(owner, handoff.packageId)).package.items.length, 0);
   const interrupted = f.uploads[1].entry;
   const receiptIds = [interrupted.createId, interrupted.completeId, interrupted.saveId];
   rendered[1].blob = new Blob(["new artwork"], {type: "image/png"});
@@ -195,7 +197,7 @@ test("mid-upload retry preserves earlier slides, upload receipts and the origina
   assert.deepEqual([interrupted.createId, interrupted.completeId, interrupted.saveId], receiptIds);
   assert.deepEqual(Buffer.from(await interrupted.file.arrayBuffer()), pngBytes);
   assert.equal(f.transfers.length, 2);
-  assert.equal(f.calls.filter(call => call.action === "saveItem").length, 2);
+  assert.equal(f.calls.filter(call => call.action === "saveStudioItems").length, 1);
   assert.equal((await f.service.get(owner, result.packageId)).package.items.length, 2);
   assert.equal(f.events().length, 0);
 });
@@ -222,7 +224,7 @@ test("all PNGs and form fields validate before any mutation", async () => {
 test("render failures retry from the captured project and long carousel titles retain slide labels", async () => {
   const f = fixture();
   let attempts = 0;
-  const handoff = f.create({title: "A".repeat(240), renderPngs: async snapshot => {
+  const handoff = f.create({project: carouselProject(), title: "A".repeat(240), renderPngs: async snapshot => {
     assert.equal(snapshot.name, project.name);
     if (++attempts === 1) { snapshot.name = "mutated by renderer"; throw new Error("Fonts unavailable"); }
     return [image("one.png"), image("two.png")];
@@ -244,4 +246,107 @@ test("server permission remains authoritative if access is revoked before creati
   assert.equal(f.packages().length, 0);
   assert.equal(f.uploads.length, 0);
   assert.equal(f.events().length, 0);
+});
+
+const revisedPng = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
+const revisedImage = () => ({...image(), blob: new Blob([revisedPng], {type: "image/png"})});
+const guest = {uid: "reviewer", email: reviewers[0].email, guest: true, canCreate: false};
+
+test("revised carousel keeps the package, reviewers, feedback, and unchanged approvals; sends only on explicit review", async () => {
+  const f = fixture({images: [image("first.png"), image("second.png")]});
+  const first = await f.create({caption: "Join us Sunday."}).run();
+  let pkg = (await f.service.get(owner, first.packageId)).package;
+  const [slide1, slide2, copy] = pkg.items;
+  await f.service.execute(owner, {action: "sendItems", actionId: randomUUID(), packageId: pkg.id, itemIds: pkg.items.map(item => item.id)});
+  await f.service.execute(guest, {action: "comment", actionId: randomUUID(), packageId: pkg.id, itemId: slide2.id,
+    version: 1, text: "Update this graphic.", anchor: {kind: "general"}});
+  await f.service.execute(guest, {action: "submitReview", actionId: randomUUID(), packageId: pkg.id,
+    reviews: pkg.items.map(item => ({itemId: item.id, version: 1, decision: item.id === slide2.id ? "changes_requested" : "approved", summary: ""}))});
+  pkg = (await f.service.get(owner, pkg.id)).package;
+  const beforeEvents = f.events().length;
+  const beforeUploads = f.uploads.length;
+  // Reordering the editable carousel must not change which approval gets revised.
+  const moved = {...carouselProject(), primarySlideId: "slide-2", carouselSlides: [{id: "primary", templateId: "social-statement", content: project.content}]};
+  const revision = f.create({project: moved, caption: "Join us Sunday.", targetPackage: pkg,
+    mappings: studioApprovalMappings(moved, pkg, "Join us Sunday."),
+    reviewers: [{email: "different@example.com", name: "Different"}], renderPngs: async () => [revisedImage(), image()]});
+  const result = await revision.run();
+  assert.equal(result.packageId, first.packageId);
+  assert.equal(result.revisedCount, 1);
+  assert.equal(result.unchangedCount, 2);
+  assert.equal(f.packages().length, 1);
+  assert.equal(f.uploads.length - beforeUploads, 1);
+  assert.equal(f.events().length, beforeEvents);
+  const latest = (await f.service.get(owner, pkg.id)).package;
+  assert.deepEqual(latest.items.map(item => item.currentVersion), [1, 2, 1]);
+  assert.equal(latest.items.find(item => item.id === slide1.id).status, "approved");
+  assert.equal(latest.items.find(item => item.id === copy.id).status, "approved");
+  const changed = latest.items.find(item => item.id === slide2.id);
+  assert.deepEqual(changed.reviewers, reviewers);
+  assert.equal(changed.comments[0].text, "Update this graphic.");
+  assert.equal(changed.comments[0].version, 1);
+  assert.equal(changed.decisions[0].decision, "changes_requested");
+  assert.notDeepEqual(changed.versions[0].assetIds, changed.versions[1].assetIds);
+  assert.equal((await f.service.get(guest, pkg.id)).package.items.find(item => item.id === slide2.id).currentVersion, 1);
+  await f.service.execute(owner, {action: "sendItems", actionId: randomUUID(), packageId: pkg.id, itemIds: [slide2.id]});
+  assert.equal(f.events().length, beforeEvents + 1);
+  const newest = f.events().at(-1)[1];
+  assert.equal(newest.recipientEmail, reviewers[0].email);
+  assert.deepEqual(newest.itemRefs.map(ref => ref.itemId), [slide2.id]);
+  assert.equal((await f.service.get(guest, pkg.id)).package.items.find(item => item.id === slide2.id).currentVersion, 2);
+});
+
+test("identical artwork creates no upload, new version, package or notification", async () => {
+  const f = fixture();
+  const first = await f.create({caption: "Caption"}).run();
+  const pkg = (await f.service.get(owner, first.packageId)).package;
+  const before = {calls: f.calls.length, uploads: f.uploads.length};
+  const result = await f.create({targetPackage: pkg, caption: "Caption", mappings: studioApprovalMappings(project, pkg, "Caption"), reviewers: []}).run();
+  assert.equal(result.changedCount, 0);
+  assert.equal(result.unchangedCount, 2);
+  assert.equal(f.calls.length, before.calls);
+  assert.equal(f.uploads.length, before.uploads);
+  assert.equal(f.packages().length, 1);
+  assert.equal(f.events().length, 0);
+});
+
+test("explicit legacy item mapping attaches the project and creates a revision; stale dialogs fail before uploads", async () => {
+  const f = fixture();
+  const first = await f.create().run();
+  let pkg = (await f.service.get(owner, first.packageId)).package;
+  const itemId = pkg.items[0].id;
+  delete f.firestore.data.get(`centralApprovalPackages/${pkg.id}/items/${itemId}`).studioSource;
+  pkg = (await f.service.get(owner, pkg.id)).package;
+  const result = await f.create({targetPackage: pkg, mappings: {primary: itemId}, renderPngs: async () => [revisedImage()], reviewers: []}).run();
+  assert.equal(result.revisedCount, 1);
+  const updated = (await f.service.get(owner, pkg.id)).package;
+  assert.equal(updated.items[0].currentVersion, 2);
+  assert.equal(updated.items[0].studioSource.projectId, project.id);
+  const uploaded = f.uploads.length;
+  await assert.rejects(f.create({targetPackage: pkg, mappings: {primary: itemId}}).run(), /approval changed/);
+  assert.equal(f.uploads.length, uploaded);
+});
+
+test("new slides join an existing package while omitted items retain their history", async () => {
+  const f = fixture();
+  const first = await f.create({caption: "Keep this copy."}).run();
+  const pkg = (await f.service.get(owner, first.packageId)).package;
+  const result = await f.create({project: carouselProject(), targetPackage: pkg, mappings: {primary: pkg.items[0].id, "slide-2": ""}, renderPngs: async () => [image(), revisedImage()]}).run();
+  assert.equal(result.changedCount, 1);
+  const updated = (await f.service.get(owner, pkg.id)).package;
+  assert.equal(updated.items.length, 3);
+  assert.equal(updated.items[1].versions[0].text, "Keep this copy.");
+  assert.equal(updated.items[0].currentVersion, 1);
+  assert.equal(updated.items[2].studioSource.key, "slide-2");
+});
+
+test("an already linked source cannot be remapped into a duplicate new item before any upload", async () => {
+  const f = fixture();
+  const first = await f.create().run();
+  const pkg = (await f.service.get(owner, first.packageId)).package;
+  const beforeUploads = f.uploads.length;
+  const beforeRenders = f.renders.length;
+  await assert.rejects(f.create({targetPackage: pkg, mappings: {primary: ""}}).run(), /already has a linked review item/);
+  assert.equal(f.uploads.length, beforeUploads);
+  assert.equal(f.renders.length, beforeRenders);
 });

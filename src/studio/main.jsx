@@ -4959,8 +4959,7 @@ function EventStudioEditor({
   const [creativeFilenameEnabled, setCreativeFilenameEnabled] =
     useCreativeFilenamePreference();
   const [exportState, setExportState] = useState({status: "", message: ""});
-  const [activeSlideId, setActiveSlideId] = useState("primary");
-  const [primarySlideVersion, setPrimarySlideVersion] = useState(0);
+  const [activeSlideId, setActiveSlideId] = useState("");
   const [layoutWarnings, setLayoutWarnings] = useState({});
   const [exportProject, setExportProject] = useState(null);
   const snapshotSlides = exportProject
@@ -4992,9 +4991,7 @@ function EventStudioEditor({
     : slides[0];
   const activeContent = activeSlide?.content || project.content;
   const activeTemplateId = activeSlide?.templateId || project.templateId;
-  const mediaControlKey = activeSlide?.id === "primary"
-    ? `${project.id}:primary:${primarySlideVersion}`
-    : `${project.id}:${activeSlide?.id || "canvas"}`;
+  const mediaControlKey = `${project.id}:${activeSlide?.id || "canvas"}`;
   const textFieldOptions = getGraphicTextFields(getTemplateById(activeTemplateId));
   const hiddenTextFields = ["eyebrow", "subtitle"].filter(
     (field) => textFieldOptions[field] && activeContent[`${field}Visible`] === false,
@@ -5015,24 +5012,14 @@ function EventStudioEditor({
     onChange({...project, ...changes, updatedAt: new Date().toISOString()});
   };
   const applySlides = (nextSlides) => {
-    if (!nextSlides.length) return [];
-    // The first saved slot is always called "primary". Remount its upload controls
-    // if a move or deletion puts a different slide there.
-    if (nextSlides[0].id !== "primary") setPrimarySlideVersion((version) => version + 1);
-    const normalizedSlides = nextSlides.map((slide, index) =>
-      index === 0
-        ? {...slide, id: "primary"}
-        : slide.id === "primary"
-          ? createSocialCarouselSlide(slide.content, "", slide.templateId)
-          : slide,
-    );
+    const [firstSlide, ...remaining] = nextSlides;
     updateProject({
       postMode: "carousel",
-      primaryTemplateId: normalizedSlides[0].templateId,
-      content: normalizedSlides[0].content,
-      carouselSlides: normalizedSlides.slice(1),
+      primarySlideId: firstSlide.id,
+      primaryTemplateId: firstSlide.templateId,
+      content: firstSlide.content,
+      carouselSlides: remaining,
     });
-    return normalizedSlides;
   };
   const updateContentForSlide = (slideId, changes) => {
     const latestProject = latestProjectRef.current;
@@ -5095,10 +5082,8 @@ function EventStudioEditor({
     if (!activeSlide || slides.length <= 1) return;
     if (!window.confirm(`Delete slide ${activeSlideIndex + 1}?`)) return;
     const nextSlides = slides.filter((slide) => slide.id !== activeSlide.id);
-    const normalizedSlides = applySlides(nextSlides);
-    setActiveSlideId(
-      normalizedSlides[Math.min(activeSlideIndex, normalizedSlides.length - 1)].id,
-    );
+    applySlides(nextSlides);
+    setActiveSlideId(nextSlides[Math.min(activeSlideIndex, nextSlides.length - 1)].id);
   };
   const moveSlide = (direction) => {
     const targetIndex = activeSlideIndex + direction;
@@ -5110,8 +5095,7 @@ function EventStudioEditor({
       nextSlides[targetIndex],
       nextSlides[activeSlideIndex],
     ];
-    const normalizedSlides = applySlides(nextSlides);
-    setActiveSlideId(normalizedSlides[targetIndex].id);
+    applySlides(nextSlides);
   };
   const openSideSheet = (sheet) => {
     setSideSheet(sheet);
@@ -5125,12 +5109,12 @@ function EventStudioEditor({
     setActivePanel("");
     setMenuOpen(false);
     setSideSheet(initialPanel);
-    setActiveSlideId("primary");
+    setActiveSlideId("");
   }, [project.id]);
 
   useEffect(() => {
     if (!isCarousel) {
-      setActiveSlideId("primary");
+      setActiveSlideId("");
       return;
     }
     if (!slides.some((slide) => slide.id === activeSlideId)) {

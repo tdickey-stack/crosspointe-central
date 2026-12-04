@@ -225,7 +225,7 @@ Verification so far:
   bytes. Both preserved eight seconds, thirty fps, display orientation, and
   measured audio levels. Full audio/video decoding passed, sampled frames
   showed no color shift, and SSIM was approximately 0.9926. This is synthetic
-  test evidence; review real church footage before settling the quality preset.
+  test evidence; the real CATM footage check below also validates the preset.
   Authenticated byte-range requests returned 206 with the exact preview CORS
   origin; anonymous object reads returned 403. The worker published both staged
   items and removed their original uploads. See [Google's color conversion behavior](https://docs.cloud.google.com/transcoder/docs/how-to/convert-to-hdr).
@@ -257,10 +257,42 @@ Verification so far:
 - Tyler's Approvals preference is temporarily email plus Pumble for this test.
   Restore his previous email-only preference after the review cycle. Riley has
   no linked Pumble account and receives email.
-- CATM Drive exports were located, but all exceed the connector's 256 MiB download
-  ceiling. The smallest is 357,148,779 bytes. Normal Drive download requires browser
-  sign-in. Real-footage inspection remains pending; synthetic portrait/landscape
-  checks are recorded above.
+- Real CATM footage passed the deployed pipeline and browser checks described below.
+
+### Real CATM video verification
+
+- Used the authorized Drive original `CATM01_A-CHRISTMAS-CAROL_VENUE_CLIP_20261125.mov`
+  in its own labeled package `pkg_6300690d497664c1652f69f72f5accb8`. The download's
+  MD5 matched Drive (`c33587eadca96655b8ddae1e7355df6a`). The source is a 144.978-second,
+  1920×1080 HEVC MOV with stereo AAC; this exercised real transcoding, not copying
+  an already compatible MP4. Riley's separate test package was not changed.
+- The deployed worker succeeded on attempt one. Cloud encoding took 70 seconds;
+  scheduled validation then made the staged item available automatically. The
+  H.264/AAC MP4 is 50,617,968 bytes versus the 357,148,779-byte source: 85.83% smaller.
+  The current CRF 22 preset was retained.
+- Both files fully decoded with 4,345 frames, preserved 1080p framing and SDR
+  BT.709 color, and measured approximately 29.97 fps. The maximum paired video
+  timestamp difference was 0.119 ms; movie duration differed by 3.833 ms. The
+  parser's rounded 30 fps output value reflects the shortest sample interval,
+  not cumulative playback drift.
+- Full-clip SSIM was 0.991125. Samples at 15, 72, and 126 seconds preserved framing
+  and color. Fine texture softened in the closing red curtain (minimum frame
+  SSIM 0.8551); this is a lossy review copy, not an archival master. Stereo audio
+  retained −27.4 LUFS integrated loudness and 13.7 LU loudness range. Three waveform
+  checkpoints measured no audio lag at 12 kHz resolution; true peak changed from
+  −6.3 to −6.1 dBFS.
+- In the deployed preview, Chrome loaded and played the private video, sought
+  forward, saved a test comment at exactly 24.15577 seconds, and returned to that
+  position when its timestamp was clicked. The comment and jump survived reload.
+  Anonymous video reads returned 403. Central removed its temporary source after
+  validating the output; the original file in Drive was untouched.
+- The technical test was explicitly labeled and closed through the reviewer UI.
+  Its cleanup due time equals closure plus exactly 30 days. Actual future deletion
+  has not elapsed; cleanup behavior is covered by the existing automated tests.
+  The temporary browser-test magic link was revoked after use.
+- This real source was landscape. Portrait orientation and rotation remain covered
+  by the separately verified synthetic portrait upload; an authored portrait short
+  was not part of this CATM quality sample.
 
 ## Production release
 
@@ -273,7 +305,7 @@ because they deploy the same backend. Competing Approvals settings in
 a read-only plan; it never deploys anything. The provider secret does not need
 to be replaced to activate Approvals delivery.
 
-Before merging, finish the separate reviewer cycle and real-footage check, then
+Before merging, finish the separate reviewer cycle, then
 review the PR. Main runs the checks and deploys automatically. Tyler currently
 has creator permission; additional creators can receive Approvals access through
 Central Admin. The Planning Center runbook is `planning-center-form-requests.md`.

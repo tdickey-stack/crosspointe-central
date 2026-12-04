@@ -115,12 +115,16 @@ export function createStudioApprovalHandoff({
   const draftReviewers = !target || sources.some(source => !selectedMappings[source.key]) ? uniqueReviewers(reviewers) : [];
   const createId = newActionId();
   const saveId = newActionId();
+  const sendId = newActionId();
   let rendered;
   let entries;
   let packageId = target?.id || null;
   let checkedTarget = false;
   let pending;
   let result;
+  let sendPlan;
+  let sending;
+  let sentResult;
 
   async function prepare(onProgress) {
     if (target && !checkedTarget) {
@@ -194,28 +198,66 @@ export function createStudioApprovalHandoff({
         });
       }
     }
+    let savedPackage = target;
     if (changed.length) {
       onProgress(target ? "Saving revised items…" : "Attaching items to the draft…");
-      await client.execute("saveStudioItems", {
+      const saved = await client.execute("saveStudioItems", {
         packageId, projectId: projectSnapshot.id,
         entries: changed.map(entry => ({key: entry.key, type: entry.type, title: entry.title,
           ...(entry.itemId ? {itemId: entry.itemId, expectedVersion: entry.expectedVersion} : {reviewers: draftReviewers}),
           content: entry.type === "image" ? {assetIds: [entry.assetId]} : {text: draftCaption}, fingerprint: entry.fingerprint,
         })),
       }, saveId);
+      savedPackage = saved.package;
     }
+    // Freeze only this submission's versions, including previously saved drafts.
+    // A receipt retry returns the latest package, so never infer intended versions
+    // from that response: another manager may already have edited an item again.
+    sendPlan = entries.flatMap(entry => {
+      const original = target?.items.find(item => item.id === entry.itemId);
+      if (entry.unchanged && (original.sentVersion === original.currentVersion || original.sendRequested)) return [];
+      const item = savedPackage?.items.find(item => item.studioSource?.projectId === projectSnapshot.id && item.studioSource.key === entry.key);
+      if (!item) throw new Error("Central could not confirm the saved items. Retry to recover this approval.");
+      return [{id: item.id, version: entry.unchanged ? entry.expectedVersion : (entry.expectedVersion || 0) + 1}];
+    });
     result = {packageId, url: `/approvals?packageId=${encodeURIComponent(packageId)}`,
       changedCount: changed.length, revisedCount: changed.filter(entry => entry.itemId).length,
-      unchangedCount: entries.length - changed.length};
+      unchangedCount: entries.length - changed.length, sendableCount: sendPlan.length};
     return result;
+  }
+
+  function run(onProgress = () => {}) {
+    if (result) return Promise.resolve(result);
+    if (!pending) pending = Promise.resolve().then(() => perform(onProgress)).finally(() => { pending = null; });
+    return pending;
   }
 
   return {
     get packageId() { return packageId; },
-    run(onProgress = () => {}) {
-      if (result) return Promise.resolve(result);
-      if (!pending) pending = Promise.resolve().then(() => perform(onProgress)).finally(() => { pending = null; });
-      return pending;
+    get prepared() { return Boolean(result); },
+    run,
+    send(onProgress = () => {}) {
+      if (sentResult) return Promise.resolve(sentResult);
+      if (!sending) sending = (async () => {
+        const prepared = await run(onProgress);
+        let queuedCount = 0;
+        if (sendPlan.length) {
+          onProgress("Sending for review…");
+          const response = await client.execute("sendItems", {packageId,
+            itemIds: sendPlan.map(item => item.id),
+            expectedVersions: Object.fromEntries(sendPlan.map(item => [item.id, item.version])),
+          }, sendId);
+          for (const planned of sendPlan) {
+            const item = response.package.items.find(item => item.id === planned.id);
+            if (item?.versions.some(version => version.version === planned.version && version.sentAtMs != null)) continue;
+            if (item?.currentVersion === planned.version && item.sendRequested) queuedCount++;
+            else throw new Error("This review version changed before it could be sent. Close and reopen this dialog to review the latest artwork.");
+          }
+        }
+        sentResult = {...prepared, sent: true, sentCount: sendPlan.length - queuedCount, queuedCount};
+        return sentResult;
+      })().finally(() => { sending = null; });
+      return sending;
     },
   };
 }

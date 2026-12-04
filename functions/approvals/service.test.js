@@ -414,3 +414,53 @@ test("Studio deterministic IDs cannot replace another manager's item when action
   await assert.rejects(f.service.execute({...owner, uid: "admin", isAdmin: true}, {action: "saveStudioItems", actionId, packageId: pkg.id, projectId: "other-project", entries: [studioEntry()]}), {code: "action_conflict"});
   assert.deepEqual(f.db.data, before);
 });
+
+test("version-guarded sends reject the entire stale selection before dispatching any item", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary"), studioEntry()])).package;
+  const itemIds = pkg.items.map((i) => i.id);
+  const expectedVersions = Object.fromEntries(pkg.items.map((i) => [i.id, i.currentVersion]));
+  pkg = await f.save(pkg, {itemId: itemIds[1], content: {text: "A newer manual revision"}});
+  const before = structuredClone(f.db.data);
+  const resolveCount = f.resolveCount;
+  await assert.rejects(f.execute(owner, "sendItems", {packageId: pkg.id, itemIds, expectedVersions}), {status: 409, code: "stale_version"});
+  assert.deepEqual(f.db.data, before);
+  assert.equal(f.resolveCount, resolveCount, "no earlier image was dispatched before finding the stale caption");
+  assert.equal(f.events().length, 0);
+  const result = await f.execute(owner, "sendItems", {packageId: pkg.id, itemIds, expectedVersions: {...expectedVersions, [itemIds[1]]: 2}});
+  assert.deepEqual(result.package.items.map((i) => i.sentVersion), [1, 2]);
+  assert.equal(f.events().length, 1);
+  assert.deepEqual(f.events()[0].itemRefs, [{itemId: itemIds[0], version: 1}, {itemId: itemIds[1], version: 2}]);
+});
+
+test("version-guarded send receipts retry after later revisions without sending them or duplicating events", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry()])).package;
+  const itemId = pkg.items[0].id;
+  const command = {action: "sendItems", actionId: randomUUID(), packageId: pkg.id, itemIds: [itemId], expectedVersions: {[itemId]: 1}};
+  await Promise.all([f.service.execute(owner, command), f.service.execute(owner, command)]);
+  assert.equal(f.events().length, 1);
+  pkg = await f.save(pkg, {itemId, content: {text: "A new unsent revision"}});
+  const before = structuredClone(f.db.data);
+  const retry = await f.service.execute(owner, command);
+  assert.equal(retry.package.items[0].currentVersion, 2);
+  assert.equal(retry.package.items[0].sentVersion, 1);
+  assert.deepEqual(f.db.data, before);
+  await assert.rejects(f.service.execute(owner, {...command, expectedVersions: {[itemId]: 2}}), {code: "action_conflict"});
+  // Ordinary Approvals still sends the latest version when no guard is provided.
+  pkg = await f.send(pkg);
+  assert.equal(pkg.items[0].sentVersion, 2);
+  assert.equal(f.events().length, 2);
+});
+
+test("send expectedVersions must be an exact positive integer map for the selection", async () => {
+  const f = fixture();
+  const pkg = await f.save(await f.create());
+  const itemId = pkg.items[0].id;
+  const before = structuredClone(f.db.data);
+  const invalid = [null, [], "1", 1, {}, {[itemId]: 1, extra: 1}, {other: 1}, ...[0, -1, 1.5, "1", null, Number.MAX_SAFE_INTEGER + 1].map((value) => ({[itemId]: value}))];
+  for (const expectedVersions of invalid) {
+    await assert.rejects(f.execute(owner, "sendItems", {packageId: pkg.id, itemIds: [itemId], expectedVersions}), {status: 400, code: "invalid_versions"});
+    assert.deepEqual(f.db.data, before);
+  }
+});

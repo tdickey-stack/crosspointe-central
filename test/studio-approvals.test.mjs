@@ -288,7 +288,8 @@ test("revised carousel keeps the package, reviewers, feedback, and unchanged app
   assert.equal(changed.decisions[0].decision, "changes_requested");
   assert.notDeepEqual(changed.versions[0].assetIds, changed.versions[1].assetIds);
   assert.equal((await f.service.get(guest, pkg.id)).package.items.find(item => item.id === slide2.id).currentVersion, 1);
-  await f.service.execute(owner, {action: "sendItems", actionId: randomUUID(), packageId: pkg.id, itemIds: [slide2.id]});
+  const sent = await revision.send();
+  assert.equal(sent.sentCount, 1);
   assert.equal(f.events().length, beforeEvents + 1);
   const newest = f.events().at(-1)[1];
   assert.equal(newest.recipientEmail, reviewers[0].email);
@@ -349,4 +350,110 @@ test("an already linked source cannot be remapped into a duplicate new item befo
   await assert.rejects(f.create({targetPackage: pkg, mappings: {primary: ""}}).run(), /already has a linked review item/);
   assert.equal(f.uploads.length, beforeUploads);
   assert.equal(f.renders.length, beforeRenders);
+});
+
+test("Studio sends a new carousel and caption directly with one invitation and single-flight retries", async () => {
+  const f = fixture({images: [image(), image()]});
+  const handoff = f.create({caption: "Sunday at CrossPointe"});
+  const first = handoff.send();
+  assert.equal(handoff.send(), first);
+  const result = await first;
+  assert.equal(result.sent, true);
+  assert.equal(result.sentCount, 3);
+  assert.equal(result.queuedCount, 0);
+  assert.equal(await handoff.send(), result);
+  assert.equal(f.packages().length, 1);
+  assert.equal(f.events().length, 1);
+  assert.deepEqual(f.calls.map(call => call.action), ["createPackage", "saveStudioItems", "sendItems"]);
+  const pkg = (await f.service.get(guest, result.packageId)).package;
+  assert.equal(pkg.items.length, 3);
+  assert.ok(pkg.items.every(item => item.sentVersion === 1 && item.currentVersion === 1));
+  assert.deepEqual(f.calls.at(-1).fields.expectedVersions, Object.fromEntries(pkg.items.map(item => [item.id, 1])));
+});
+
+test("a saved draft can be sent without rendering or uploading again", async () => {
+  const f = fixture();
+  const handoff = f.create();
+  const draft = await handoff.run();
+  assert.equal(draft.sendableCount, 1);
+  assert.equal(f.events().length, 0);
+  const result = await handoff.send();
+  assert.equal(result.packageId, draft.packageId);
+  assert.equal(result.sentCount, 1);
+  assert.equal(f.renders.length, 1);
+  assert.equal(f.transfers.length, 1);
+});
+
+test("unchanged Studio drafts can be sent after reopening without sending omitted or unrelated items", async () => {
+  const f = fixture();
+  const first = await f.create({caption: "Leave this caption as a draft."}).run();
+  let pkg = (await f.service.execute(owner, {action: "saveItem", actionId: randomUUID(), packageId: first.packageId,
+    type: "copy", title: "Unrelated request", content: {text: "Do not send this."}, reviewers: [{email: "other@example.com", name: ""}]})).package;
+  const before = {uploads: f.uploads.length, mutations: f.calls.length};
+  const result = await f.create({targetPackage: pkg, mappings: studioApprovalMappings(project, pkg), reviewers: []}).send();
+  assert.equal(result.changedCount, 0);
+  assert.equal(result.sentCount, 1);
+  assert.equal(f.uploads.length, before.uploads);
+  assert.deepEqual(f.calls.slice(before.mutations).map(call => call.action), ["sendItems"]);
+  pkg = (await f.service.get(owner, pkg.id)).package;
+  assert.deepEqual(pkg.items.map(item => item.sentVersion), [1, null, null]);
+  assert.equal(f.events().length, 1);
+  assert.deepEqual(f.events()[0][1].itemRefs, [{itemId: pkg.items[0].id, version: 1}]);
+  const repeated = await f.create({targetPackage: pkg, mappings: studioApprovalMappings(project, pkg), reviewers: []}).send();
+  assert.equal(repeated.sentCount, 0);
+  assert.equal(f.events().length, 1);
+  assert.equal(f.calls.length, before.mutations + 1);
+});
+
+test("lost send response retries the same receipt without sending a later revision", async () => {
+  let lose = true;
+  const f = fixture({afterExecute(action) { if (action === "sendItems" && lose) { lose = false; throw Error("Send response lost"); } }});
+  const handoff = f.create();
+  await assert.rejects(handoff.send(), /response lost/);
+  assert.equal(handoff.prepared, true);
+  const pkg = (await f.service.get(owner, handoff.packageId)).package;
+  const item = pkg.items[0];
+  await f.service.execute(owner, {action: "saveItem", actionId: randomUUID(), packageId: pkg.id, itemId: item.id,
+    type: "image", title: item.title, content: {assetIds: item.versions[0].assetIds}, reviewers});
+  const result = await handoff.send();
+  assert.equal(result.sentCount, 1);
+  assert.equal(f.events().length, 1);
+  const attempts = f.calls.filter(call => call.action === "sendItems");
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+  const latest = (await f.service.get(owner, pkg.id)).package.items[0];
+  assert.equal(latest.currentVersion, 2);
+  assert.equal(latest.sentVersion, 1);
+  assert.equal(f.renders.length, 1);
+  assert.equal(f.uploads.length, 1);
+});
+
+test("an edit after preparation prevents the whole Studio send and retains drafts", async () => {
+  const f = fixture({images: [image(), image()]});
+  const handoff = f.create();
+  const prepared = await handoff.run();
+  const pkg = (await f.service.get(owner, prepared.packageId)).package;
+  const item = pkg.items[1];
+  await f.service.execute(owner, {action: "saveItem", actionId: randomUUID(), packageId: pkg.id, itemId: item.id,
+    type: "image", title: item.title, content: {assetIds: item.versions[0].assetIds}, reviewers});
+  await assert.rejects(handoff.send(), {status: 409, code: "stale_version"});
+  assert.equal(f.events().length, 0);
+  const latest = (await f.service.get(owner, pkg.id)).package;
+  assert.ok(latest.items.every(item => item.sentVersion === null));
+  assert.equal(f.transfers.length, 2);
+});
+
+test("recovering a lost save response never sends somebody else's later version", async () => {
+  let lose = true;
+  const f = fixture({afterExecute(action) { if (action === "saveStudioItems" && lose) { lose = false; throw Error("Save response lost"); } }});
+  const handoff = f.create();
+  await assert.rejects(handoff.send(), /response lost/);
+  const pkg = (await f.service.get(owner, handoff.packageId)).package;
+  const item = pkg.items[0];
+  await f.service.execute(owner, {action: "saveItem", actionId: randomUUID(), packageId: pkg.id, itemId: item.id,
+    type: "image", title: item.title, content: {assetIds: item.versions[0].assetIds}, reviewers});
+  await assert.rejects(handoff.send(), {status: 409, code: "stale_version"});
+  assert.equal(f.events().length, 0);
+  assert.equal(f.calls.at(-1).fields.expectedVersions[item.id], 1);
+  assert.equal(f.uploads.length, 1);
 });

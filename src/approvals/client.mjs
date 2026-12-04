@@ -79,19 +79,54 @@ export function createClient(session, onUnauthorized) {
     ),
     async upload(packageId, entry, type, onProgress) {
       const metadata = uploadDescriptor(entry.file, type);
-      entry.reservation ??= await execute("createUpload", { packageId, ...metadata }, entry.createId);
-      const { assetId, storagePath, maxBytes } = entry.reservation;
-      if (metadata.size > maxBytes) throw Error("The selected file exceeds the server upload limit.");
-      if (!entry.uploaded) {
+      async function uploadReservedFile() {
+        entry.reservation ??= await execute("createUpload", { packageId, ...metadata }, entry.createId);
+        const { assetId, storagePath, maxBytes } = entry.reservation;
+        if (metadata.size > maxBytes) throw Error("The selected file exceeds the server upload limit.");
+        async function completeUpload() {
+          const { asset } = await execute("completeUpload", { packageId, assetId }, entry.completeId);
+          if (asset?.status === "deleted") {
+            throw new ApiError("This upload expired. Start a new upload.", 409, "upload_expired");
+          }
+        }
+
+        if (entry.uploadAttempted || entry.uploaded) {
+          try {
+            // Storage may have committed a write even if the browser lost the response.
+            await completeUpload();
+            entry.uploaded = true;
+            onProgress(1);
+            return assetId;
+          } catch (error) {
+            if (!(error instanceof ApiError) || error.code !== "upload_pending") throw error;
+          }
+        }
+
+        entry.uploadAttempted = true;
         const task = session.storage.ref(storagePath).put(entry.file, { contentType: metadata.contentType });
         await new Promise((resolve, reject) => task.on("state_changed",
           progress => onProgress(progress.bytesTransferred / progress.totalBytes), reject, resolve,
         ));
         entry.uploaded = true;
+        onProgress(1);
+        await completeUpload();
+        return assetId;
       }
-      onProgress(1);
-      await execute("completeUpload", { packageId, assetId }, entry.completeId);
-      return assetId;
+
+      try {
+        return await uploadReservedFile();
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.code !== "upload_expired") throw error;
+        // Replace this reservation once. Persist its new IDs before making any request.
+        Object.assign(entry, {
+          createId: crypto.randomUUID(),
+          completeId: crypto.randomUUID(),
+          reservation: null,
+          uploaded: false,
+          uploadAttempted: false,
+        });
+        return uploadReservedFile();
+      }
     },
   };
 }

@@ -40,6 +40,29 @@ through the existing signed People form webhook. Intake preserves an allowlisted
 brief and original request reference. Manual packages are also supported. This
 release does not backfill historical submissions or write approval state to PCO.
 
+## Starting from Studio
+
+Admin, Promotion Planner, Annual Planner, and Studio link to Approvals for users
+with an explicit Approvals permission. Studio graphic and social-post editors
+also show **Submit for Approval** to users who can create approval packages.
+
+The Studio dialog collects a package title, reviewer emails, an optional brief,
+and optional social-post copy. It renders the current artwork using Studio's PNG
+exporter and uploads it privately. A carousel becomes one review item per slide,
+in slide order; post copy becomes a separate copy item. Artwork checks must pass
+before submission. The original Studio project stays open and editable.
+
+**Create approval draft** prepares the package without sending invitations.
+**Open in Approvals** opens a new tab where the requester can adjust individual
+reviewers, add items, and send the package. Retrying an interrupted handoff reuses
+the same draft and completed items; expired upload reservations are replaced.
+Closing and restarting the dialog intentionally starts a separate draft.
+
+Local emulator browser checks covered a single graphic with post copy, a
+carousel, private image rendering, desktop and 390px layouts, and Planner links.
+The draft handoff produced no notification events. Unit tests cover partial
+retries, upload recovery, permission gating, and stable item ordering.
+
 ## Video and storage behavior
 
 - MP4 and MOV: up to 1 GiB and twenty minutes. JPEG, PNG, WebP and PDF: up to

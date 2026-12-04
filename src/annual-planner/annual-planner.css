@@ -1520,6 +1520,7 @@ b {
   }
   .ap-sidebar nav {
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: 5px;
   }

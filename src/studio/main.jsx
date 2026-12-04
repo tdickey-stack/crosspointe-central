@@ -9,6 +9,9 @@ import {StudioConflictMessage} from "./conflict-message.jsx";
 import {markStudioProjectPending, applyStudioSaveSuccess, applyStudioSaveFailure, reconcileStudioProjects, createStudioSaveCoordinator} from "./save-coordinator.js";
 import {createStudioBrowserCache} from "./browser-cache.js";
 import {loadStudioExports} from "./export-loader.js";
+import {createClient as createApprovalsClient} from "../approvals/client.mjs";
+import {studioApprovalsAccess} from "./approvals.js";
+import {StudioApprovalDialog} from "./approval-dialog.jsx";
 const waitForPreviewMount = (timeoutMs = 8000) => new Promise((resolve, reject) => {
   let settled = false;
   const timeout = window.setTimeout(() => {
@@ -180,7 +183,7 @@ function useStudioAuth() {
           },
           userData: {
             active: true,
-            pageAccess: {studio: "admin"},
+            pageAccess: {studio: "admin", approvals: "admin"},
           },
           permission: "admin",
           message: "Local Studio preview access confirmed.",
@@ -575,7 +578,7 @@ function StatusPill({children, tone = ""}) {
   );
 }
 
-function StudioNavigationMenu() {
+function StudioNavigationMenu({userData}) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -617,6 +620,7 @@ function StudioNavigationMenu() {
           <a href="/" onClick={() => setOpen(false)}>Central</a>
           <a href="/admin" onClick={() => setOpen(false)}>Admin</a>
           <a href="/planner" onClick={() => setOpen(false)}>Planner</a>
+          {studioApprovalsAccess(userData).canOpen && <a href="/approvals" onClick={() => setOpen(false)}>Approvals</a>}
         </nav>
       ) : null}
     </div>
@@ -627,7 +631,7 @@ function StudioHeader({authState, view, onHome, saveState}) {
   return (
     <header className="studio-app-header">
       <div className="studio-header-leading">
-        <StudioNavigationMenu />
+        <StudioNavigationMenu userData={authState.userData} />
         <StudioLogo />
       </div>
       <div className="studio-header-context">
@@ -4938,7 +4942,11 @@ function EventStudioEditor({
   saveState,
   canManageLogoLibrary,
   onBusyChange,
+  approvalClient,
+  canOpenApprovals,
+  canCreateApprovals,
 }) {
+  const [showApprovalDialog, setShowApprovalDialog] = useState(false);
   const [selectedField, setSelectedField] = useState("");
   const [activePanel, setActivePanel] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -5239,9 +5247,31 @@ function EventStudioEditor({
     runExport();
   };
 
+  const renderApprovalPngs = async (snapshot) => {
+    eventExportRefs.current.clear();
+    try {
+      flushSync(() => setExportProject(snapshot));
+      const {renderStudioGraphicPngs} = await loadStudioExports();
+      await waitForPreviewMount();
+      const ids = isSocialTemplateId(snapshot.templateId) && snapshot.postMode === "carousel"
+        ? getSocialProjectSlides(snapshot).map(slide => slide.id) : ["primary"];
+      return await renderStudioGraphicPngs(snapshot, ids.map(id => eventExportRefs.current.get(id)));
+    } finally {
+      flushSync(() => setExportProject(null));
+    }
+  };
+
+  const requestApproval = () => {
+    setMenuOpen(false);
+    setSelectedField("");
+    setActivePanel("");
+    setSideSheet("");
+    setShowApprovalDialog(true);
+  };
+
   return (
     <main
-      className={`studio-event-editor${isSocial ? " is-social-editor" : ""}`}
+      className={`studio-event-editor${isSocial ? " is-social-editor" : ""}${canCreateApprovals ? " has-approval-action" : ""}`}
     >
       <header className="studio-event-editor-topbar">
         <div className="studio-event-editor-menu-area">
@@ -5273,6 +5303,9 @@ function EventStudioEditor({
                   <span aria-hidden="true">□</span>
                   Planner
                 </a>
+                {canOpenApprovals && <a href="/approvals" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  <span aria-hidden="true">✓</span>Approvals
+                </a>}
                 <div className="studio-event-menu-divider" />
                 <button
                   type="button"
@@ -5372,6 +5405,13 @@ function EventStudioEditor({
           >
             {warnings.length ? `${warnings.length} checks` : "Ready"}
           </button>
+          {canCreateApprovals && <button
+            className="studio-button is-secondary studio-submit-approval"
+            type="button"
+            disabled={warnings.length > 0 || exportState.status === "working"}
+            title={warnings.length ? "Open Review checks to resolve artwork warnings." : "Prepare this artwork for review in Central Approvals."}
+            onClick={requestApproval}
+          >Submit for Approval</button>}
           <button
             className="studio-button is-primary"
             type="button"
@@ -5635,6 +5675,12 @@ function EventStudioEditor({
           onConfirm={runExport}
         />
       ) : null}
+      {showApprovalDialog && <StudioApprovalDialog
+        project={project}
+        client={approvalClient}
+        renderPngs={renderApprovalPngs}
+        onClose={() => setShowApprovalDialog(false)}
+      />}
     </main>
   );
 }
@@ -5649,6 +5695,10 @@ function StudioEditor(props) {
 
 function StudioApp() {
   const authState = useStudioAuth();
+  const approvalsAccess = studioApprovalsAccess(authState.userData);
+  const approvalClient = useMemo(() => authState.user && authState.storage
+    ? createApprovalsClient({user: authState.user, storage: authState.storage, firestore: authState.firestore}) : null,
+  [authState.user, authState.storage, authState.firestore]);
   const [templateFilter, setTemplateFilter] = useState("all");
   const [projects, setProjects] = useState([]);
   const [currentProjectId, setCurrentProjectId] = useState("");
@@ -6148,6 +6198,9 @@ function StudioApp() {
               .trim()
               .toLowerCase() === "admin"
           }
+          approvalClient={approvalClient}
+          canOpenApprovals={approvalsAccess.canOpen}
+          canCreateApprovals={approvalsAccess.canCreate}
         />
       ) : (
         <StudioHome

@@ -12,6 +12,7 @@ const LOCAL = ["localhost", "127.0.0.1", "::1", "[::1]"].includes(location.hostn
 const LEVELS = [1, 2, 3, 4, 5];
 const EDIT = /* @__PURE__ */ new Set(["propose", "edit", "approve", "admin"]);
 const ALLOWED = /* @__PURE__ */ new Set(["view", ...EDIT]);
+const APPROVALS_PERMISSIONS = /* @__PURE__ */ new Set(["view", "propose", "edit", "approve", "admin"]);
 const COLORS = { 1: "var(--annual-red)", 2: "var(--annual-amber)", 3: "var(--annual-blue)", 4: "var(--annual-mint)", 5: "var(--annual-purple)" };
 const THEME_KEY = "central-annual-theme";
 function useTheme() {
@@ -108,7 +109,7 @@ function useAuth() {
     let generation = 0;
     const initialize = async () => {
       if (LOCAL && params.get("preview") === "1") {
-        set({ status: "ready", preview: true, user: { uid: "annual-local-preview", displayName: "Local preview" }, permission: "admin" });
+        set({ status: "ready", preview: true, user: { uid: "annual-local-preview", displayName: "Local preview" }, permission: "admin", canOpenApprovals: true });
         return;
       }
       try {
@@ -142,7 +143,12 @@ function useAuth() {
             if (!alive || version !== generation) return;
             const data = snap.exists ? snap.data() : null;
             const access = permission(data);
-            set({ status: data?.active === true && ALLOWED.has(access) ? "ready" : "denied", auth, firestore, user, permission: access, message: "This account does not have Planner access. Contact a Central administrator." });
+            set({
+              status: data?.active === true && ALLOWED.has(access) ? "ready" : "denied",
+              auth, firestore, user, permission: access,
+              canOpenApprovals: APPROVALS_PERMISSIONS.has(String(data?.pageAccess?.approvals ?? "").trim().toLowerCase()),
+              message: "This account does not have Planner access. Contact a Central administrator.",
+            });
           }, (error) => {
             if (alive && version === generation) set({ status: "error", auth, message: error.message });
           });
@@ -692,7 +698,7 @@ function Planner({ auth, appearance }) {
       setActionError(e.message);
     }
   }}>Full screen</button></div></header>{loadError && <div className="ap-alert" role="alert">Connection interrupted: {loadError} The displayed calendar may be out of date.</div>}{actionError && <div className="ap-alert" role="alert">{actionError}</div>}{auth.preview && <div className="ap-preview-banner">LOCAL PREVIEW · Demonstration data only</div>}{draftDisplay && <div className="ap-draft-banner">PROPOSED CHANGE · {draftDisplay.name} · Discussion preview only</div>}{timeline}<footer><span>{anchors} Level 1 anchors · {congestion.length} weeks with shared-capacity signals · {restWarnings.length} protected-rest warnings</span><span>{presenterConnected ? "Connected to operator" : auth.preview ? "Open the operator window to sync this local preview" : "Live shared calendar"}</span></footer></main>;
-  return <div className="ap-shell"><aside className="ap-sidebar"><a href="/" className="ap-brand" aria-label="CrossPointe Central home"><img className="ap-mark" src="/favicon.svg" alt="" width="42" height="42" /><span>CROSSPOINTE<small>CENTRAL</small></span></a><p className="ap-nav-label">STAFF WORKSPACE</p><nav><button className={section === "calendar" ? "selected" : ""} onClick={() => setSection("calendar")}><span>▦</span> Annual calendar</button><button className={section === "playbooks" ? "selected" : ""} onClick={() => setSection("playbooks")}><span>▤</span> Phase playbooks</button><a href="/planner"><span>↗</span> Promotion Planner</a></nav><div className="ap-sidebar-bottom"><span className="ap-avatar">{auth.user.displayName?.slice(0, 1) || "C"}</span><div><strong>{auth.user.displayName || "Central staff"}</strong><small>{editable ? "Shared staff workspace" : "Read-only access"}</small></div></div></aside><main className="ap-main"><header className="ap-topbar"><span>Planning <span className="muted">/</span> Annual Planner</span><div className={`ap-save-status ${loadError ? "error" : ""}`} role="status"><i />{loadError ? "Connection needs attention" : saving ? "Saving\u2026" : auth.preview ? "Local preview \xB7 not cloud saved" : "Shared calendar \xB7 connected"}</div><ThemeToggle {...appearance} /></header>{auth.preview && <div className="ap-preview-banner">LOCAL PREVIEW · Changes stay on this browser. <button disabled={saving || committed.length > 0} onClick={async () => {
+  return <div className="ap-shell"><aside className="ap-sidebar"><a href="/" className="ap-brand" aria-label="CrossPointe Central home"><img className="ap-mark" src="/favicon.svg" alt="" width="42" height="42" /><span>CROSSPOINTE<small>CENTRAL</small></span></a><p className="ap-nav-label">STAFF WORKSPACE</p><nav><button className={section === "calendar" ? "selected" : ""} onClick={() => setSection("calendar")}><span>▦</span> Annual calendar</button><button className={section === "playbooks" ? "selected" : ""} onClick={() => setSection("playbooks")}><span>▤</span> Phase playbooks</button><a href="/planner"><span>↗</span> Promotion Planner</a>{auth.canOpenApprovals && <a href="/approvals" title="Approvals"><span aria-hidden="true">✓</span> Approvals</a>}</nav><div className="ap-sidebar-bottom"><span className="ap-avatar">{auth.user.displayName?.slice(0, 1) || "C"}</span><div><strong>{auth.user.displayName || "Central staff"}</strong><small>{editable ? "Shared staff workspace" : "Read-only access"}</small></div></div></aside><main className="ap-main"><header className="ap-topbar"><span>Planning <span className="muted">/</span> Annual Planner</span><div className={`ap-save-status ${loadError ? "error" : ""}`} role="status"><i />{loadError ? "Connection needs attention" : saving ? "Saving\u2026" : auth.preview ? "Local preview \xB7 not cloud saved" : "Shared calendar \xB7 connected"}</div><ThemeToggle {...appearance} /></header>{auth.preview && <div className="ap-preview-banner">LOCAL PREVIEW · Changes stay on this browser. <button disabled={saving || committed.length > 0} onClick={async () => {
     try {
       await save(async () => {
         for (const e of createDemoEvents(view.year)) await store.saveEvent(e);

@@ -58,6 +58,7 @@ import "./planner.css";
 import "./timeline.css";
 
 const EDIT_PERMISSIONS = new Set(["propose", "edit", "approve", "admin"]);
+const APPROVALS_PERMISSIONS = new Set(["view", "propose", "edit", "approve", "admin"]);
 const VIEW_STORAGE_KEY = "central-promotion-planner-calendar-view";
 const THEME_STORAGE_KEY = "central-promotion-planner-theme";
 const MOBILE_WEEK_CALENDAR_QUERY = "(max-width: 840px)";
@@ -248,7 +249,7 @@ function usePlannerAuth() {
             displayName: "Planner Preview",
             photoURL: "",
           },
-          userData: {active: true, pageAccess: {planner: "admin"}},
+          userData: {active: true, pageAccess: {planner: "admin", approvals: "admin"}},
           permission: "admin",
           preview: true,
           message: "Local Planner preview access confirmed.",
@@ -491,7 +492,7 @@ function AppHeader({authState, activeView, onMenu, theme, toggleTheme}) {
   );
 }
 
-function Sidebar({activeView, setActiveView, open, close, pendingRequestCount}) {
+function Sidebar({activeView, setActiveView, open, close, pendingRequestCount, canOpenApprovals}) {
   return (
     <>
       {open && <button className="planner-sidebar-scrim" onClick={close} aria-label="Close navigation" />}
@@ -524,6 +525,11 @@ function Sidebar({activeView, setActiveView, open, close, pendingRequestCount}) 
             <a href="/studio" className="planner-tool-link">
               <span aria-hidden="true">✦</span>Studio
             </a>
+            {canOpenApprovals && (
+              <a href="/approvals" className="planner-tool-link">
+                <span aria-hidden="true">✓</span>Approvals
+              </a>
+            )}
           </nav>
           <a href="/" className="planner-central-link">← Back to Central</a>
         </div>
@@ -2846,7 +2852,9 @@ function PlannerApp({authState, theme, toggleTheme}) {
   return (
     <div className="planner-app">
       <AppHeader authState={authState} activeView={activeView} theme={theme} toggleTheme={toggleTheme} onMenu={() => setMobileNav(true)} />
-      <Sidebar activeView={activeView} setActiveView={setActiveView} open={mobileNav} close={() => setMobileNav(false)} pendingRequestCount={(workspace.promotionRequests || []).filter((request) => request.status === "pending-review").length} />
+      <Sidebar activeView={activeView} setActiveView={setActiveView} open={mobileNav} close={() => setMobileNav(false)}
+        pendingRequestCount={(workspace.promotionRequests || []).filter((request) => request.status === "pending-review").length}
+        canOpenApprovals={APPROVALS_PERMISSIONS.has(String(authState.userData?.pageAccess?.approvals ?? "").trim().toLowerCase())} />
       <main className="planner-main">
         {!workspace.isSeeded && (
           <div className="planner-seed-banner">

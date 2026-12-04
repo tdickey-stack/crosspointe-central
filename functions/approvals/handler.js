@@ -37,7 +37,7 @@ export function createApprovalsHandler({service, access, media, notifications, f
           if (result.canManage) result.package.deliveryIssues = await notifications.issues(packageId);
           response.status(200).json(result);
         } else {
-          const result = await service.list(actor);
+          const result = await service.list(actor, request.query?.studioProjectId !== undefined ? {studioProjectId: request.query.studioProjectId} : undefined);
           const user = actor.guest ? null : (await firestore.doc(`centralAdmin/root/users/${actor.uid}`).get()).data();
           const connection = user?.notificationIntegrations?.pumble;
           result.preferences = {...result.preferences, pumbleLinked: !!(connection?.status === "linked" && connection.userId && connection.botId && connection.workspaceId), pumbleLinkUrl: "/admin/settings"};

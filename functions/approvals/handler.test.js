@@ -86,3 +86,23 @@ test("access HTTP accepts only POST link requests/exchanges and scanners cannot 
   assert.deepEqual(exchanged.body, {customToken: "scoped-token"});
   assert.deepEqual(calls, [{action: "requestLink", packageId: "pkg", ip: "test-ip"}, {action: "exchangeLink", packageId: "pkg", ip: "test-ip"}]);
 });
+
+test("Studio project lookup passes its exact query value and package detail takes precedence", async () => {
+  const calls = [];
+  const f = fixture({service: {
+    list: async (actor, options) => {
+      calls.push({actor, options}); return {packages: [], preferences: {}};
+    },
+    get: async (_actor, packageId) => {
+      calls.push({packageId}); return {canManage: false, package: {id: packageId}};
+    },
+  }});
+  assert.equal((await f.run({method: "GET", query: {studioProjectId: "studio-project"}})).statusCode, 200);
+  assert.deepEqual(calls[0], {actor: f.actor, options: {studioProjectId: "studio-project"}});
+  await f.run({method: "GET", query: {packageId: "pkg", studioProjectId: "studio-project"}});
+  assert.deepEqual(calls[1], {packageId: "pkg"});
+  await f.run({method: "GET", query: {studioProjectId: ["malformed"]}});
+  assert.deepEqual(calls[2].options, {studioProjectId: ["malformed"]});
+  await f.run({method: "GET"});
+  assert.equal(calls[3].options, undefined);
+});

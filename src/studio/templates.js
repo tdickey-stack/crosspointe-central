@@ -921,7 +921,11 @@ export function getSocialProjectSlides(project) {
       ? project.carouselSlides.slice(0, MAX_SOCIAL_CAROUSEL_SLIDES - 1)
       : [];
   return [
-    {id: "primary", templateId: project.primaryTemplateId, content: project.content},
+    {
+      id: project.primarySlideId || "primary",
+      templateId: project.primaryTemplateId,
+      content: project.content,
+    },
     ...additionalSlides,
   ].map((slide) => ({
     ...slide,

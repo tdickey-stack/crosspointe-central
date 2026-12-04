@@ -1341,33 +1341,27 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
     }),
   );
   const borrowedSocialGlass = socialProjectPayload("social-statement");
-  borrowedSocialGlass.content.composition = "pointe-glass";
-  const {content: borrowedSocialContent, ...borrowedSocialRoot} =
-    borrowedSocialGlass;
-  const borrowedSocialReference = db.doc(
-    "centralStudioProjects/social-borrowed-glass",
-  );
-  await assertSucceeds(borrowedSocialReference.set(borrowedSocialRoot));
-  await assertFails(
-    borrowedSocialReference
-      .collection("slides")
-      .doc("primary")
-      .set(socialSlidePayload(borrowedSocialContent)),
-  );
+  const {reference: borrowedSocialReference, primaryReference: borrowedSlide} =
+    await createSocialProject(db, "social-borrowed-glass", borrowedSocialGlass);
+  const borrowedUpdate = db.batch();
+  borrowedUpdate.update(borrowedSocialReference, {
+    revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  borrowedUpdate.update(borrowedSlide, {
+    "content.composition": "pointe-glass", updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  await assertFails(borrowedUpdate.commit());
   const mismatchedSocialGlass = socialProjectPayload("social-pointe-glass");
-  mismatchedSocialGlass.content.composition = "center-frame";
-  const {content: mismatchedSocialContent, ...mismatchedSocialRoot} =
-    mismatchedSocialGlass;
-  const mismatchedSocialReference = db.doc(
-    "centralStudioProjects/social-mismatched-glass",
-  );
-  await assertSucceeds(mismatchedSocialReference.set(mismatchedSocialRoot));
-  await assertFails(
-    mismatchedSocialReference
-      .collection("slides")
-      .doc("primary")
-      .set(socialSlidePayload(mismatchedSocialContent)),
-  );
+  const {reference: mismatchedSocialReference, primaryReference: mismatchedGlassSlide} =
+    await createSocialProject(db, "social-mismatched-glass", mismatchedSocialGlass);
+  const mismatchedGlassUpdate = db.batch();
+  mismatchedGlassUpdate.update(mismatchedSocialReference, {
+    revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  mismatchedGlassUpdate.update(mismatchedGlassSlide, {
+    "content.composition": "center-frame", updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  await assertFails(mismatchedGlassUpdate.commit());
   const simpleStatement = socialProjectPayload("social-simple-statement");
   simpleStatement.content.flatColor = "cream";
   simpleStatement.content.backgroundImageSource = "upload";
@@ -1587,18 +1581,19 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
   );
 
   const mismatchedComposition = socialProjectPayload("social-quote");
-  mismatchedComposition.content.composition = "center-frame";
-  const mismatchedReference = db.doc(
-    "centralStudioProjects/social-mismatched",
+  const {reference: mismatchedReference, primaryReference: mismatchedSlide} = await createSocialProject(
+    db, "social-mismatched", mismatchedComposition,
   );
-  const {content: mismatchedContent, ...mismatchedRoot} = mismatchedComposition;
-  await assertSucceeds(mismatchedReference.set(mismatchedRoot));
-  await assertFails(
-    mismatchedReference
-      .collection("slides")
-      .doc("primary")
-      .set(socialSlidePayload(mismatchedContent)),
-  );
+  const mismatchedUpdate = db.batch();
+  mismatchedUpdate.update(mismatchedReference, {
+    revision: 2,
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  mismatchedUpdate.update(mismatchedSlide, {
+    "content.composition": "center-frame",
+    updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  });
+  await assertFails(mismatchedUpdate.commit());
 
   const planningCenterSource = socialProjectPayload("social-statement");
   planningCenterSource.sourceType = "planning-center";
@@ -1613,6 +1608,46 @@ test("Social Posts accept their strict layouts and reject event-only state", asy
       planningCenterSource,
     ),
   );
+});
+
+test("carousel rules use the current first slide for format and require that slide to exist", async () => {
+  const db = environment.authenticatedContext("owner").firestore();
+  const timestamp = () => firebase.firestore.FieldValue.serverTimestamp();
+  const payload = socialProjectPayload();
+  payload.postMode = "carousel";
+  payload.slideOrder = ["primary", "second"];
+  const {content: _content, ...rootWithoutSlides} = payload;
+  await assertFails(db.doc("centralStudioProjects/carousel-without-first-slide").set(rootWithoutSlides));
+  const {reference, primaryReference} = await createSocialProject(db, "carousel-first-slide", payload);
+  const secondReference = reference.collection("slides").doc("second");
+  const installSecond = db.batch();
+  installSecond.update(reference, {revision: 2, updatedAt: timestamp()});
+  installSecond.set(secondReference, socialSlidePayload(payload.content));
+  await assertSucceeds(installSecond.commit());
+
+  const reorder = (slideOrder) => reference.update({slideOrder, revision: 3, updatedAt: timestamp()});
+  await assertFails(reorder(["absent", "primary", "second"]));
+  await assertFails(reorder(["nested/slide", "primary", "second"]));
+  await assertFails(reorder(["second", "primary", "second"]));
+  await assertSucceeds(reorder(["second", "primary"]));
+
+  const editFormats = (changeFirst) => {
+    const batch = db.batch();
+    batch.update(reference, {revision: 4, updatedAt: timestamp()});
+    batch.update(primaryReference, {"content.format": "portrait", updatedAt: timestamp()});
+    if (changeFirst) {
+      batch.update(secondReference, {"content.format": "portrait", updatedAt: timestamp()});
+    }
+    return batch.commit();
+  };
+  await assertFails(editFormats(false));
+  await assertSucceeds(editFormats(true));
+
+  const removeOriginal = db.batch();
+  removeOriginal.update(reference, {slideOrder: ["second"], revision: 5, updatedAt: timestamp()});
+  removeOriginal.delete(primaryReference);
+  await assertSucceeds(removeOriginal.commit());
+  assert.equal((await assertSucceeds(secondReference.get())).data().content.format, "portrait");
 });
 
 test("event projects accept light palettes and validated Planning Center sources", async () => {

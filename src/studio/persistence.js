@@ -659,6 +659,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
 
   const cloudContent = data.content || {};
   let content;
+  let primarySlideId = "primary";
   let primaryTemplateId = data.templateId;
   const carouselSlides = [];
   if (
@@ -667,6 +668,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
     Array.isArray(data.slideOrder) &&
     data.slideOrder.length
   ) {
+    [primarySlideId] = data.slideOrder;
     const slideSnapshot = await snapshot.ref
       .collection("slides")
       .get(SERVER_READ_OPTIONS);
@@ -684,7 +686,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
         templateId: slideData.templateId || data.templateId,
         content: await hydrateGraphicContent(slideData.content, storage),
       };
-      if (slideId === "primary") {
+      if (slideId === primarySlideId) {
         content = hydratedSlide.content;
         primaryTemplateId = hydratedSlide.templateId;
       } else {
@@ -727,6 +729,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
     ...(isSocialTemplateId(data.templateId)
       ? {
           postMode: data.postMode === "carousel" ? "carousel" : "single",
+          primarySlideId,
           primaryTemplateId,
           carouselSlides,
         }

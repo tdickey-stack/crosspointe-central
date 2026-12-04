@@ -1,3 +1,5 @@
+import {getSocialProjectSlides, isSocialTemplateId} from "./templates.js";
+
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const PLAIN_EMAIL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -38,6 +40,25 @@ export function parseApprovalReviewers(value) {
     .map(email => ({email, name: ""})));
 }
 
+export function studioApprovalSources(project, caption = "") {
+  const slides = isSocialTemplateId(project?.templateId) ? getSocialProjectSlides(project) : [{id: "primary"}];
+  return [
+    ...slides.map((slide, index) => ({key: slide.id, type: "image", label: slides.length > 1 ? `Slide ${index + 1}` : "Graphic"})),
+    ...(caption.trim() ? [{key: "caption", type: "copy", label: "Post copy"}] : []),
+  ];
+}
+
+export function studioApprovalMappings(project, pkg, caption = "") {
+  return Object.fromEntries(studioApprovalSources(project, caption).map(source => [source.key,
+    pkg.items.find(item => item.studioSource?.projectId === project.id && item.studioSource.key === source.key)?.id ?? null,
+  ]));
+}
+
+async function fingerprint(bytes) {
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function formText(value, label, limit, required = false) {
   if (typeof value !== "string" || value.length > limit || (required && !value.trim())) {
     throw new Error(`${label} ${required ? "is required and " : ""}must be at most ${limit.toLocaleString("en-US")} characters.`);
@@ -72,30 +93,62 @@ async function imageFile(image, makeFile) {
 
 export function createStudioApprovalHandoff({
   client, project, title, brief = "", reviewers, caption = "", renderPngs,
+  targetPackage = null, mappings = {},
   makeFile = (blob, filename) => new File([blob], filename, {type: "image/png"}),
   newActionId = () => crypto.randomUUID(),
 }) {
   const projectSnapshot = structuredClone(project);
+  if (typeof projectSnapshot?.id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(projectSnapshot.id)) {
+    throw new Error("Save this Studio project before preparing an approval.");
+  }
+  const target = targetPackage ? structuredClone(targetPackage) : null;
+  if (target && ["approved", "canceled"].includes(target.status)) {
+    throw new Error("Reopen this package in Approvals before adding a revision.");
+  }
+  const selectedMappings = {...mappings};
   const draftTitle = formText(title ?? projectSnapshot?.name, "Approval title", 240, true);
   const draftBrief = formText(brief, "Brief", 50000);
   const draftCaption = formText(caption, "Caption", 100000);
-  const draftReviewers = uniqueReviewers(reviewers);
+  const sources = studioApprovalSources(projectSnapshot, draftCaption);
+  const mappedIds = sources.map(source => selectedMappings[source.key]).filter(Boolean);
+  if (new Set(mappedIds).size !== mappedIds.length) throw new Error("Choose a different approval item for each slide or caption.");
+  const draftReviewers = !target || sources.some(source => !selectedMappings[source.key]) ? uniqueReviewers(reviewers) : [];
   const createId = newActionId();
-  const captionId = newActionId();
+  const saveId = newActionId();
   let rendered;
   let entries;
-  let packageId = null;
-  let captionSaved = false;
+  let packageId = target?.id || null;
+  let checkedTarget = false;
   let pending;
   let result;
 
   async function prepare(onProgress) {
+    if (target && !checkedTarget) {
+      const current = await client.get(target.id);
+      if (!current.canManage) throw new Error("You no longer have permission to update this approval.");
+      if (["approved", "canceled"].includes(current.package.status)) throw new Error("Reopen this package in Approvals before adding a revision.");
+      for (const source of sources) {
+        const id = selectedMappings[source.key];
+        const bound = current.package.items.find(item => item.studioSource?.projectId === projectSnapshot.id && item.studioSource.key === source.key);
+        if (bound && bound.id !== id) throw new Error("This artwork already has a linked review item. Close and reopen this dialog to revise that item.");
+        if (!id) continue;
+        const selected = target.items.find(item => item.id === id);
+        const latest = current.package.items.find(item => item.id === id);
+        if (!selected || selected.type !== source.type || !latest || selected.currentVersion !== latest.currentVersion) {
+          throw new Error("This approval changed. Close and reopen this dialog to load the latest items.");
+        }
+        if (latest.studioSource && (latest.studioSource.projectId !== projectSnapshot.id || latest.studioSource.key !== source.key)) {
+          throw new Error("That approval item is already linked to different Studio artwork.");
+        }
+      }
+      checkedTarget = true;
+    }
     if (!rendered) {
       onProgress("Rendering artwork…");
       // A failed render may retry, but it always receives the original project.
       const images = await renderPngs(structuredClone(projectSnapshot));
-      if (!Array.isArray(images) || images.length < 1 || images.length > 8) {
-        throw new Error("Prepare between 1 and 8 image slides for this approval.");
+      if (!Array.isArray(images) || images.length < 1 || images.length > 8 || images.length !== sources.filter(source => source.type === "image").length) {
+        throw new Error("Studio must prepare one PNG for every slide in this approval.");
       }
       rendered = Array.from(images, image => image && ({...image}));
     }
@@ -103,9 +156,16 @@ export function createStudioApprovalHandoff({
       onProgress("Preparing PNG files…");
       // Validate the entire batch before creating any remote draft or upload.
       const files = await Promise.all(rendered.map(image => imageFile(image, makeFile)));
-      entries = files.map((file, index) => ({
-        file, key: newActionId(), createId: newActionId(), completeId: newActionId(), saveId: newActionId(),
-        title: files.length === 1 ? draftTitle : itemTitle(draftTitle, ` — Slide ${index + 1}`),
+      entries = await Promise.all(sources.map(async (source, index) => {
+        const file = source.type === "image" ? files[index] : null;
+        const item = target?.items.find(item => item.id === selectedMappings[source.key]);
+        const digest = await fingerprint(file ? await file.arrayBuffer() : new TextEncoder().encode(draftCaption));
+        return {
+          ...source, file, itemId: item?.id, expectedVersion: item?.currentVersion,
+          createId: newActionId(), completeId: newActionId(), fingerprint: digest,
+          title: item?.title || itemTitle(draftTitle, source.type === "copy" ? " — Caption" : files.length > 1 ? ` — Slide ${index + 1}` : ""),
+          unchanged: item?.studioSource?.projectId === projectSnapshot.id && item.studioSource.key === source.key && item.studioSource.fingerprint === digest,
+        };
       }));
     }
   }
@@ -121,34 +181,32 @@ export function createStudioApprovalHandoff({
       }
       packageId = id;
     }
-    for (const [index, entry] of entries.entries()) {
+    const changed = entries.filter(entry => !entry.unchanged);
+    const images = changed.filter(entry => entry.type === "image");
+    for (const [index, entry] of images.entries()) {
       if (!entry.assetId) {
-        onProgress(`Uploading image ${index + 1} of ${entries.length}…`);
+        onProgress(`Uploading image ${index + 1} of ${images.length}…`);
         entry.assetId = await client.upload(packageId, entry, "image", progress => {
           if (Number.isFinite(progress)) {
             const percentage = Math.round(Math.max(0, Math.min(1, progress)) * 100);
-            onProgress(`Uploading image ${index + 1} of ${entries.length} (${percentage}%)…`);
+            onProgress(`Uploading image ${index + 1} of ${images.length} (${percentage}%)…`);
           }
         });
       }
-      if (!entry.saved) {
-        onProgress(`Adding image ${index + 1} of ${entries.length} to the draft…`);
-        await client.execute("saveItem", {
-          packageId, title: entry.title, type: "image", reviewers: draftReviewers,
-          content: {assetIds: [entry.assetId]},
-        }, entry.saveId);
-        entry.saved = true;
-      }
     }
-    if (draftCaption && !captionSaved) {
-      onProgress("Adding caption to the draft…");
-      await client.execute("saveItem", {
-        packageId, title: itemTitle(draftTitle, " — Caption"), type: "copy", reviewers: draftReviewers,
-        content: {text: draftCaption},
-      }, captionId);
-      captionSaved = true;
+    if (changed.length) {
+      onProgress(target ? "Saving revised items…" : "Attaching items to the draft…");
+      await client.execute("saveStudioItems", {
+        packageId, projectId: projectSnapshot.id,
+        entries: changed.map(entry => ({key: entry.key, type: entry.type, title: entry.title,
+          ...(entry.itemId ? {itemId: entry.itemId, expectedVersion: entry.expectedVersion} : {reviewers: draftReviewers}),
+          content: entry.type === "image" ? {assetIds: [entry.assetId]} : {text: draftCaption}, fingerprint: entry.fingerprint,
+        })),
+      }, saveId);
     }
-    result = {packageId, url: `/approvals?packageId=${encodeURIComponent(packageId)}`};
+    result = {packageId, url: `/approvals?packageId=${encodeURIComponent(packageId)}`,
+      changedCount: changed.length, revisedCount: changed.filter(entry => entry.itemId).length,
+      unchangedCount: entries.length - changed.length};
     return result;
   }
 

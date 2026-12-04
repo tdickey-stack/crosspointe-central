@@ -232,6 +232,52 @@ test("a legacy carousel opens, changes two themes independently and round-trips"
   });
 });
 
+test("carousel slide identities survive reordering and removing the original first slide", async () => {
+  await withFirebaseTimestamp(async () => {
+    const project = createStudioProject("social-scripture");
+    project.postMode = "carousel";
+    const second = createSocialCarouselSlide({...project.content, title: "Second slide"}, "second");
+    project.carouselSlides = [second];
+    const harness = projectOperationHarness();
+    const root = `centralStudioProjects/${project.id}`;
+    const cloud = createStudioCloud({
+      auth: {}, firestore: harness.firestore, storage: {}, user: {uid: "owner"},
+    });
+    harness.records.set(root, projectForCloud(project, "owner"));
+    for (const slide of getSocialProjectSlides(project)) {
+      harness.records.set(`${root}/slides/${slide.id}`, socialSlideForCloud(slide, project.templateId, project.id));
+    }
+
+    const loaded = await cloud.loadProject(project.id);
+    const [first, next] = getSocialProjectSlides(loaded);
+    assert.deepEqual([first.id, next.id], ["primary", "second"]);
+    const duplicate = createSocialCarouselSlide(next.content);
+    await cloud.saveProject({
+      ...loaded,
+      primarySlideId: next.id,
+      content: next.content,
+      carouselSlides: [first, duplicate],
+    });
+
+    const reordered = await cloud.loadProject(project.id);
+    const reorderedSlides = getSocialProjectSlides(reordered);
+    assert.deepEqual(reorderedSlides.map(({id, content}) => [id, content.title]), [
+      ["second", "Second slide"], ["primary", project.content.title], [duplicate.id, "Second slide"],
+    ]);
+    assert.deepEqual(harness.records.get(root).slideOrder, ["second", "primary", duplicate.id]);
+    assert.equal(Object.hasOwn(harness.records.get(root), "primarySlideId"), false);
+
+    await cloud.saveProject({...reordered, carouselSlides: [reorderedSlides[2]]});
+    assert.equal(harness.records.has(`${root}/slides/primary`), false);
+    const restored = await cloud.loadProject(project.id);
+    assert.deepEqual(getSocialProjectSlides(restored).map(({id}) => id), ["second", duplicate.id]);
+
+    await cloud.saveProject({...restored, postMode: "single", carouselSlides: []});
+    const single = await cloud.loadProject(project.id);
+    assert.deepEqual(getSocialProjectSlides(single).map(({id}) => id), ["second"]);
+  });
+});
+
 test("new document root and pages commit as one atomic batch", async () => {
   await withFirebaseTimestamp(async () => {
     const harness = firestoreHarness();

@@ -1,7 +1,7 @@
 # Central Approvals implementation contract
 
-Status: restricted cloud pilot deployed on `codex/central-approvals`; main and
-live Hosting remain unchanged.
+Status: Central Approvals was released to main and live Hosting on December 4,
+2026. This contract includes the Studio revision integration.
 
 ## Product decisions
 
@@ -69,6 +69,12 @@ applicable. Return `{package,canManage}` for package mutations. Commands:
 - `createPackage`: title, brief, dueDate, optional sourceId.
 - `updatePackage`: title, brief, dueDate.
 - `saveItem`: optional itemId, title, type, reviewers, `content:{text,url,assetIds}`.
+- `saveStudioItems`: projectId, entries (1–9) with unique source `key`, type,
+  title, content, and SHA-256 fingerprint. Existing entries specify itemId and
+  expectedVersion; their title and reviewers are retained. New entries specify
+  reviewers. The server rejects stale versions, conflicting source associations,
+  closed packages, and invalid assets before committing the entire batch. This
+  command prepares drafts and never sends notifications.
 - `sendItems`: itemIds. Processing items wait; the backend dispatches only once
   the selected version's assets are ready. A processing failure remains visible.
 - `comment`: itemId, version, text, optional parentId, anchor.
@@ -83,6 +89,14 @@ applicable. Return `{package,canManage}` for package mutations. Commands:
   Server validates stored metadata independently; video triggers processing.
 - `retryAsset`: assetId (owner/manager only).
 - `retryNotification`: eventId (failed delivery, owner/manager only).
+
+GET `?studioProjectId=ID` returns package summaries linked to a Studio project
+and currently manageable by the caller. `studioProjectIds` on package headers
+and `studioSource:{projectId,key,fingerprint}` on items are manager-only metadata,
+not access grants. Keys identify a stable Studio slide or `caption` for copy.
+Normal manual `saveItem` revisions clear the current fingerprint while retaining
+the association. The browser skips identical linked content; the server still
+enforces authorization, asset validation, and optimistic version checks.
 
 Asset views: `{id,fileName,contentType,size,status,url,thumbnailUrl,error,
 duration,width,height}` with private storage paths never serving as public URLs.

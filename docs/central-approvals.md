@@ -56,12 +56,34 @@ before submission. The original Studio project stays open and editable.
 **Open in Approvals** opens a new tab where the requester can adjust individual
 reviewers, add items, and send the package. Retrying an interrupted handoff reuses
 the same draft and completed items; expired upload reservations are replaced.
-Closing and restarting the dialog intentionally starts a separate draft.
+Studio remembers the association on the approval package. Opening the dialog
+again selects the linked package; **Prepare revisions** adds immutable versions
+to its existing items. Identical PNG bytes and unchanged copy are skipped, so
+unchanged approvals stay valid. Existing item assignments and feedback remain.
+New slides may be added; omitted slides and blank copy do not delete review items.
+Revisions are committed as one batch with a version check, so a concurrent edit
+cannot be silently overwritten. Closed packages must first be reopened in Approvals.
+
+For requests created before Studio associations existed, select the existing
+request and explicitly match each graphic to its review item. This first update
+records the association. Selecting **Create a new request** remains available.
+Studio stays the editable working copy; previous rendered proofs are available
+through the item version selector in Approvals. This does not add editable
+project-history restoration to Studio.
+
+Carousel slide identities now survive reordering, deletion, and reload using the
+existing cloud `slideOrder` field. Deploy the updated Firestore rules before the
+Studio bundle. Refresh existing Studio tabs after deployment before continuing
+carousel work; older editors assumed the first slide was always called `primary`.
 
 Local emulator browser checks covered a single graphic with post copy, a
 carousel, private image rendering, desktop and 390px layouts, and Planner links.
-The draft handoff produced no notification events. Unit tests cover partial
-retries, upload recovery, permission gating, and stable item ordering.
+The revision browser check changed Saturday to Sunday, moved the slide, reloaded
+Studio, and verified V2 updated the correct item while V1 remained available.
+Unchanged resubmission created no version, and explicit legacy matching retained
+one package throughout. These draft operations produced no notification events.
+Unit tests cover partial retries, upload recovery, permission gating, stale
+batches, preserved feedback and assignments, and stable item ordering.
 
 ## Video and storage behavior
 

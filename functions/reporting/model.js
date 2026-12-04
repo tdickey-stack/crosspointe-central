@@ -24,6 +24,14 @@ export const BUILTIN_METRICS = [
   {id: "total-sunday", name: "Total Sunday Attendance", ministry: worship,
     cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, worship], derived: true},
+  // Historical single-service reports can supply an aggregate without assigning
+  // a made-up zero to the service that did not meet.
+  {id: "archived-worship", name: "Reported worship total (historical)",
+    ministry: "Historical attendance", cadence: "weekly", unit: "count",
+    featured: false, boards: []},
+  {id: "archived-sunday", name: "Reported Sunday total (historical)",
+    ministry: "Historical attendance", cadence: "weekly", unit: "count",
+    featured: false, boards: []},
   {id: "offering", name: "Weekly Offering", ministry: FINANCE_BOARD,
     cadence: "weekly", unit: "currency", featured: false,
     boards: [FINANCE_BOARD]},
@@ -51,12 +59,16 @@ export function isReportingSunday(date) {
     new Date(date + "T00:00:00.000Z").getUTCDay() === 0;
 }
 
-const builtInWeeklyIds = new Set(BUILTIN_METRICS.filter((metric) =>
-  metric.cadence === "weekly").map((metric) => metric.id));
+const builtInWeeklyIds = new Set(BUILTIN_METRICS
+    .filter((metric) => metric.cadence === "weekly")
+    .map((metric) => metric.id));
 
 export function isMetricDate(metric, date) {
-  return builtInWeeklyIds.has(metric.id) ?
-    isReportingSunday(date) : isReportingDate(date);
+  if (!isReportingDate(date)) return false;
+  if (!builtInWeeklyIds.has(metric.id) || isReportingSunday(date)) return true;
+  // Don's closing report can record a final adjustment after the last Sunday.
+  return date.endsWith("-12-31") &&
+    ["offering-ytd", "budget-ytd"].includes(metric.id);
 }
 
 export function isMetricValue(metric, value) {
@@ -74,28 +86,39 @@ export function isFinanceMetric(metric) {
       tag.toLowerCase() === FINANCE_BOARD.toLowerCase());
 }
 
-const worshipInputs = ["first-service", "second-service"];
-const attendanceInputs = [...worshipInputs, "children"];
-const attendanceCalculations = [
-  {id: "combined-worship", inputs: worshipInputs},
-  {id: "total-sunday", inputs: attendanceInputs},
-];
+const attendanceInputs = new Set([
+  "first-service", "second-service", "children", "archived-worship",
+  "archived-sunday",
+]);
 
 export function deriveReportingObservations(observations) {
   const byDate = new Map();
   for (const row of observations) {
-    if (!attendanceInputs.includes(row.metricId)) continue;
+    if (!attendanceInputs.has(row.metricId)) continue;
     if (!byDate.has(row.date)) byDate.set(row.date, new Map());
-    byDate.get(row.date).set(row.metricId, row.value);
+    byDate.get(row.date).set(row.metricId, row);
   }
 
   const derived = [];
-  for (const [date, values] of byDate) {
-    for (const {id, inputs} of attendanceCalculations) {
-      if (!inputs.every((metricId) => values.has(metricId))) continue;
-      const value = inputs.reduce((sum, id) => sum + values.get(id), 0);
-      derived.push({metricId: id, date, value, source: "Calculated",
-        revision: 0});
+  for (const [date, rows] of byDate) {
+    const first = rows.get("first-service");
+    const second = rows.get("second-service");
+    const children = rows.get("children");
+    const worship = first && second ?
+      {value: first.value + second.value, source: "Calculated"} :
+      rows.get("archived-worship");
+    const published = rows.get("archived-sunday");
+    let total = published;
+    if (worship && children && ((first && second) || !published)) {
+      total = {value: worship.value + children.value, source: "Calculated"};
+    }
+    for (const [metricId, row] of [
+      ["combined-worship", worship], ["total-sunday", total],
+    ]) {
+      if (row) {
+        derived.push({metricId, date, value: row.value, source: row.source,
+          revision: 0});
+      }
     }
   }
   return derived;

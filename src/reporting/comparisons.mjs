@@ -1,0 +1,238 @@
+const DAY = 24 * 60 * 60 * 1000;
+export const WEEK = 7 * DAY;
+const snapshots = new Set(['offering-ytd', 'budget-ytd', 'baptisms']);
+
+const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const currencyFormat = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+
+export function formatValue(value, unit) {
+  if (unit === 'currency') return currencyFormat.format(value);
+  if (unit === 'percent') return `${numberFormat.format(value)}%`;
+  return numberFormat.format(value);
+}
+
+export function isSnapshotMetric(metric) {
+  return snapshots.has(metric.id);
+}
+
+export function timestamp(date) {
+  return Date.parse(`${date}T00:00:00Z`);
+}
+
+function dateString(time) {
+  return new Date(time).toISOString().slice(0, 10);
+}
+
+function shiftDays(date, days) {
+  return dateString(timestamp(date) + days * DAY);
+}
+
+export function reportingSunday(date) {
+  return shiftDays(date, -new Date(timestamp(date)).getUTCDay());
+}
+
+function firstSunday(date) {
+  const sunday = reportingSunday(date);
+  return sunday === date ? date : shiftDays(sunday, 7);
+}
+
+function yearStart(date) {
+  return `${date.slice(0, 4)}-01-01`;
+}
+
+function lastOfMonth(date) {
+  const end = new Date(timestamp(date));
+  end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  return dateString(end);
+}
+
+function lastOfYear(date) {
+  return `${date.slice(0, 4)}-12-31`;
+}
+
+function sameDateLastYear(date) {
+  const year = String(Number(date.slice(0, 4)) - 1).padStart(4, '0');
+  const monthStart = year + date.slice(4, 7) + '-01';
+  const target = year + date.slice(4);
+  const monthEnd = lastOfMonth(monthStart);
+  return target < monthEnd ? target : monthEnd;
+}
+
+export function periodEnd(date, period) {
+  return period === 'year' ? lastOfYear(date) : lastOfMonth(date);
+}
+
+export function previousMonthEnd(date) {
+  return shiftDays(`${date.slice(0, 7)}-01`, -1);
+}
+
+function rangeFor(date, period, full) {
+  if (period === 'week') return { start: reportingSunday(date), end: date };
+  const end = full ? periodEnd(date, period) : date;
+  const start = period === 'year' ? yearStart(date) : `${date.slice(0, 7)}-01`;
+  return { start, end };
+}
+
+function sundayCount({ start, end, noReportingWeeks }) {
+  if (noReportingWeeks) return 0;
+  const elapsed = timestamp(end) - timestamp(firstSunday(start));
+  return Math.max(0, 1 + Math.floor(elapsed / WEEK));
+}
+
+function sundayLastYear(sunday) {
+  const first = firstSunday(yearStart(sunday));
+  const priorYearStart = sameDateLastYear(yearStart(sunday));
+  const match = dateString(timestamp(firstSunday(priorYearStart)) + timestamp(sunday) - timestamp(first));
+  return match <= lastOfYear(priorYearStart) ? match : null;
+}
+
+function lastYearRange(range, period, weekly) {
+  if (period === 'week') {
+    const start = sundayLastYear(range.start);
+    return start && { start, end: dateString(timestamp(start) + timestamp(range.end) - timestamp(range.start)) };
+  }
+  const start = sameDateLastYear(range.start);
+  const priorEnd = periodEnd(start, period);
+  if (range.end === periodEnd(range.start, period)) return { start, end: priorEnd };
+  if (!weekly) return { start, end: sameDateLastYear(range.end) };
+
+  // Match the number of Sundays elapsed, allowing the same weekdays into the last report week.
+  const elapsed = timestamp(range.end) - timestamp(firstSunday(range.start));
+  const match = dateString(timestamp(firstSunday(start)) + elapsed);
+  return { start, end: [start, match, priorEnd].sort()[1], noReportingWeeks: elapsed < 0 };
+}
+
+function monthIndex(date) {
+  return Number(date.slice(0, 4)) * 12 + Number(date.slice(5, 7));
+}
+
+function reportKey(cadence, date) {
+  if (cadence === 'weekly') return reportingSunday(date);
+  return date.slice(0, cadence === 'monthly' ? 7 : 4);
+}
+
+function reportedPeriods(points, cadence, range) {
+  if (range.noReportingWeeks) return [];
+  const latest = new Map();
+  const first = reportKey(cadence, range.start);
+  const last = reportKey(cadence, range.end);
+  for (const point of points) {
+    if (point.date > range.end) continue;
+    // Weekly groups belong to the month or year containing their reporting Sunday.
+    const key = reportKey(cadence, point.date);
+    if (key < first || key > last || (cadence === 'weekly' && key < range.start)) continue;
+    if (!latest.has(key) || latest.get(key).date < point.date) latest.set(key, point);
+  }
+  return [...latest.values()];
+}
+
+function periodReading(points, cadence, range) {
+  if (!range) return null;
+  const readings = reportedPeriods(points, cadence, range);
+  const expected = cadence === 'weekly' ? sundayCount(range)
+    : cadence === 'monthly' ? monthIndex(range.end) - monthIndex(range.start) + 1
+      : 1;
+  return {
+    ...range,
+    value: readings.length ? readings.reduce((sum, { value }) => sum + value, 0) / readings.length : null,
+    reported: readings.length,
+    expected,
+    date: readings.length === 1 ? readings[0].date : null,
+  };
+}
+
+function latestSnapshot(points, range) {
+  if (range.noReportingWeeks) return null;
+  return points.reduce((latest, point) => point.date >= range.start && point.date <= range.end
+    && (!latest || point.date > latest.date) ? point : latest, null);
+}
+
+function snapshotChange(points, range, includeYearEnd) {
+  if (!range) return null;
+  const weeks = sundayCount(range);
+  const first = firstSunday(range.start);
+  const openingDate = shiftDays(first, -7);
+  const closesOn = weeks > 0 ? reportingSunday(range.end) : null;
+  const yearEnd = includeYearEnd ? points.find(({ date }) => date === range.end) : null;
+  const closing = yearEnd ?? points.find(({ date }) => date === closesOn);
+  const startsYear = openingDate < yearStart(range.start);
+  const opening = startsYear ? { date: null, value: 0 } : points.find(({ date }) => date === openingDate);
+  return {
+    ...range,
+    value: opening && closing ? closing.value - opening.value : null,
+    firstSnapshot: opening?.date,
+    date: closing?.date,
+    startsYear,
+    expected: weeks === 0 ? 0 : startsYear ? 1 : 2,
+    reported: weeks === 0 ? 0 : Number(!!closing) + Number(!startsYear && !!opening),
+  };
+}
+
+function snapshotReading(range, snapshot) {
+  if (!range) return null;
+  return {
+    ...range,
+    value: snapshot?.value ?? null,
+    date: snapshot?.date,
+    expected: range.noReportingWeeks ? 0 : 1,
+    reported: Number(!!snapshot),
+  };
+}
+
+function yearSnapshots(metric, points, current, priorYear) {
+  if (metric.cadence === 'weekly' && sundayCount(current) === 0) {
+    current = { ...current, noReportingWeeks: true };
+  }
+  const selected = latestSnapshot(points, current);
+  if (selected && current.end < lastOfYear(current.start)) {
+    if (metric.cadence === 'weekly') {
+      // Compare the same elapsed reporting Sunday when the latest report precedes the cutoff.
+      const match = sundayLastYear(selected.date);
+      const previous = points.find(({ date }) => date === match);
+      return {
+        current: snapshotReading(current, selected),
+        priorYear: match ? snapshotReading({ ...priorYear, end: match }, previous) : null,
+      };
+    }
+    priorYear = { ...priorYear, end: sameDateLastYear(selected.date) };
+  }
+  return {
+    current: snapshotReading(current, selected),
+    priorYear: snapshotReading(priorYear, latestSnapshot(points, priorYear)),
+  };
+}
+
+export function supportsComparison(metric, period) {
+  if (period === 'year') return ['weekly', 'monthly', 'annual'].includes(metric.cadence);
+  if (period === 'month') return metric.cadence === 'weekly' || metric.cadence === 'monthly';
+  return metric.cadence === 'weekly';
+}
+
+export function comparePeriods(metric, points, cutoff, period, full = false) {
+  const current = rangeFor(cutoff, period, full);
+  const priorYear = lastYearRange(current, period, metric.cadence === 'weekly');
+  const priorWeek = period === 'week' ? { start: shiftDays(current.start, -7), end: shiftDays(current.end, -7) } : null;
+
+  if (isSnapshotMetric(metric)) {
+    const includeYearEnd = period === 'month' && current.end === lastOfYear(current.start);
+    return period === 'year'
+      ? { kind: 'snapshot', ...yearSnapshots(metric, points, current, priorYear) }
+      : {
+        kind: 'snapshot-change',
+        current: snapshotChange(points, current, includeYearEnd),
+        priorYear: snapshotChange(points, priorYear, includeYearEnd),
+        priorWeek: snapshotChange(points, priorWeek),
+      };
+  }
+
+  const kind = metric.cadence === 'annual' || period === 'week'
+    || (metric.cadence === 'monthly' && period === 'month') ? 'reading' : 'average';
+  return {
+    kind,
+    current: periodReading(points, metric.cadence, current),
+    priorYear: periodReading(points, metric.cadence, priorYear),
+    priorWeek: periodReading(points, metric.cadence, priorWeek),
+  };
+}

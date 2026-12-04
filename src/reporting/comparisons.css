@@ -1,0 +1,201 @@
+.scoreboard-comparison-header {
+  align-items: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  justify-content: space-between;
+  padding: 19px 22px 16px;
+}
+
+.scoreboard-comparison-header h2 {
+  color: var(--score-ink);
+  font-size: 1.1rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  margin: 0 0 4px;
+}
+
+.scoreboard-comparison-header p,
+.scoreboard-comparison-metric header p {
+  color: var(--score-muted);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.scoreboard-comparison-controls {
+  display: grid;
+  gap: 5px;
+  justify-items: start;
+}
+
+.scoreboard-comparison-controls .scoreboard-modes button {
+  min-height: 36px;
+  padding-inline: 13px;
+}
+
+.scoreboard-comparison-month {
+  background: var(--score-paper);
+  border: 1px solid var(--score-line);
+  border-radius: 8px;
+  color: var(--score-ink);
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  min-height: 40px;
+  padding: 6px 12px;
+}
+
+.scoreboard-comparison-month:hover,
+.scoreboard-comparison-month[aria-pressed='true'] {
+  background: var(--score-raised);
+}
+
+.scoreboard-comparison-month[aria-pressed='true'] {
+  border-color: var(--score-series);
+}
+
+.scoreboard-comparison-header .scoreboard-comparison-date {
+  color: var(--score-ink);
+  font-weight: 650;
+  margin-top: 5px;
+}
+
+.scoreboard-comparison-full {
+  align-items: center;
+  color: var(--score-ink);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: 0.78rem;
+  font-weight: 650;
+  gap: 5px;
+  min-height: 36px;
+}
+
+.scoreboard-comparison-full input {
+  accent-color: var(--score-focus);
+  height: 16px;
+  width: 16px;
+}
+
+.scoreboard-comparison-full input:focus-visible {
+  outline: 2px solid var(--score-focus);
+  outline-offset: 2px;
+}
+
+.scoreboard-comparison-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  padding: 0 22px 22px;
+}
+
+.scoreboard-comparison-metric {
+  border: 1px solid var(--score-line);
+  border-radius: 12px;
+  min-width: 0;
+}
+
+.scoreboard-comparison-metric header {
+  background: var(--score-raised);
+  border-bottom: 1px solid var(--score-line);
+  border-radius: inherit;
+  border-end-end-radius: 0;
+  border-end-start-radius: 0;
+  padding: 12px 14px;
+}
+
+.scoreboard-comparison-metric h3 {
+  color: var(--score-ink);
+  font-size: 0.86rem;
+  font-weight: 750;
+}
+
+.scoreboard-comparison-metric dl {
+  margin: 0;
+}
+
+.scoreboard-comparison-row {
+  display: grid;
+  gap: 7px 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  padding: 10px 14px;
+}
+
+.scoreboard-comparison-row + .scoreboard-comparison-row {
+  border-top: 1px solid var(--score-line);
+}
+
+.scoreboard-comparison-row dt,
+.scoreboard-comparison-row dd {
+  display: grid;
+  gap: 3px;
+  justify-items: start;
+  align-content: start;
+  margin: 0;
+  min-width: 0;
+}
+
+.scoreboard-comparison-row dt {
+  font-size: 0.76rem;
+  font-weight: 650;
+}
+
+.scoreboard-comparison-row small {
+  color: var(--score-muted);
+  font-size: 0.69rem;
+  font-weight: 450;
+  line-height: 1.4;
+}
+
+.scoreboard-comparison-row strong {
+  color: var(--score-ink);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 750;
+  overflow-wrap: anywhere;
+}
+
+.scoreboard-comparison-row .scoreboard-comparison-delta {
+  color: var(--score-ink);
+  font-weight: 700;
+}
+
+.scoreboard-comparison-bar {
+  background: var(--score-raised);
+  border-radius: 3px;
+  height: 5px;
+  margin: 1px 0 2px;
+  position: relative;
+  width: 100%;
+}
+
+.scoreboard-comparison-fill,
+.scoreboard-comparison-zero {
+  height: 100%;
+  position: absolute;
+}
+
+.scoreboard-comparison-fill {
+  background: var(--score-series);
+  border-radius: inherit;
+}
+
+.scoreboard-comparison-fill.is-current {
+  background: var(--score-series-secondary);
+}
+
+.scoreboard-comparison-zero {
+  background: var(--score-muted);
+  width: 1px;
+}
+
+@media (max-width: 450px) {
+  .scoreboard-comparison-header {
+    padding: 16px 16px 12px;
+  }
+
+  .scoreboard-comparison-grid {
+    padding: 0 16px 16px;
+  }
+}

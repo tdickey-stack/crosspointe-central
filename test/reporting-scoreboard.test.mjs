@@ -125,3 +125,35 @@ test('boards with case variants share one tab and include every matching metric'
   assert.equal([...markup.matchAll(/Group attendance<\/h3><strong>23</g)].length, 1);
   assert.match(markup, /Students serving<\/h3><strong>8</);
 });
+
+test('giving labels budget status at the exact comparison thresholds', () => {
+  for (const [actual, budget, status, label, percent, guide] of [
+    [1_001, 1_000, 'met', 'Budget met', '100.1%', '100% or more'],
+    [1_000, 1_000, 'met', 'Budget met', '100%', '100% or more'],
+    [999.99, 1_000, 'near', 'Near target', 'Less than 100%', '95% to under 100%'],
+    [2.09, 2.20, 'near', 'Near target', '95%', '95% to under 100%'],
+    [949.99, 1_000, 'below', 'Below target', 'Less than 95%', 'Under 95%'],
+    [0, 1_000, 'below', 'Below target', '0%', 'Under 95%'],
+  ]) {
+    const markup = render([
+      row('offering-ytd', sunday, actual),
+      row('budget-ytd', sunday, budget),
+    ]);
+    assert.ok(markup.includes(`data-budget-status="${status}"`));
+    assert.ok(markup.includes(`<b>${percent} of budget</b>`));
+    assert.ok(markup.includes(`<strong>${label}</strong><span>${guide}</span>`));
+  }
+});
+
+test('nonpositive budgets and attendance use neutral indicators', () => {
+  for (const budget of [0, -1]) {
+    const markup = render([
+      row('offering-ytd', sunday, 10),
+      row('budget-ytd', sunday, budget),
+    ]);
+    assert.match(markup, /data-budget-status="no-target"/);
+    assert.match(markup, /<strong>No budget target<\/strong>/);
+    assert.doesNotMatch(markup, /scoreboard-giving-track|% of budget|ahead of budget|below budget/);
+  }
+  assert.doesNotMatch(render(attendance), /data-budget-status|scoreboard-giving-status/);
+});

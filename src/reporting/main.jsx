@@ -7,6 +7,7 @@ import {
   exampleClient,
   getAuth,
   preview,
+  privateHistory,
   staffClient,
   standalone,
 } from './client.mjs';
@@ -125,16 +126,18 @@ function Workspace({ client, auth }) {
   const withPreviousYear = page === 'scoreboard';
   const version = useRef(0);
   const currentRequestKey = useRef('');
-  const requestKey = year + '/' + withPreviousYear;
+  const spillover = withPreviousYear && date.slice(5, 7) === '01';
+  const requestKey = [year, withPreviousYear, spillover].join('/');
   currentRequestKey.current = requestKey;
   const load = useCallback(async () => {
     const id = ++version.current;
     setLoading(true);
     setLoadError('');
     try {
-      const [result, extra] = await Promise.all([
+      const [result, extra, boundary] = await Promise.all([
         client.load(year),
         withPreviousYear ? client.load(String(Number(year) - 1)) : null,
+        spillover ? client.load(String(Number(year) - 2)) : null,
       ]);
       if (version.current !== id || currentRequestKey.current !== requestKey)
         return;
@@ -142,7 +145,10 @@ function Workspace({ client, auth }) {
         ...result,
         year,
         requestKey,
-        previous: extra?.observations || [],
+        previous: [
+          ...(boundary?.observations || []),
+          ...(extra?.observations || []),
+        ],
       });
     } catch (e) {
       if (version.current === id && currentRequestKey.current === requestKey) {
@@ -154,7 +160,7 @@ function Workspace({ client, auth }) {
       if (version.current === id && currentRequestKey.current === requestKey)
         setLoading(false);
     }
-  }, [client, year, withPreviousYear, requestKey]);
+  }, [client, year, withPreviousYear, spillover, requestKey]);
   useEffect(() => {
     load().catch(() => {});
     return () => {
@@ -257,7 +263,11 @@ function Workspace({ client, auth }) {
           <div>
             <h1>{title}</h1>
             {preview && (
-              <p>Local practice data · Giving figures are illustrative.</p>
+              <p>
+                {privateHistory
+                  ? 'Historical church reports · Edits last for this session.'
+                  : 'Illustrative practice data'}
+              </p>
             )}
           </div>
           <label>
@@ -270,6 +280,47 @@ function Workspace({ client, auth }) {
             />
           </label>
         </div>
+        {privateHistory && (
+          <details className="rp-history-sources">
+            <summary>Historical coverage</summary>
+            <p>
+              {privateHistory.coverage[year] ||
+                'No historical records in this archive for the selected year.'}
+            </p>
+            {privateHistory.sources?.[year]?.length > 0 && (
+              <ul className="rp-history-links">
+                {privateHistory.sources[year].map((ref) => (
+                  <li key={ref.url}>
+                    <a href={ref.url} target="_blank" rel="noreferrer">
+                      {ref.title}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <label>
+              Reporting year{' '}
+              <select
+                value={year}
+                onChange={(event) => {
+                  const next = event.target.value + date.slice(4);
+                  changeDate(
+                    isReportingDate(next)
+                      ? next
+                      : event.target.value + '-02-28',
+                  );
+                }}
+              >
+                {[...new Set([...Object.keys(privateHistory.coverage), year])]
+                  .sort()
+                  .reverse()
+                  .map((y) => (
+                    <option key={y}>{y}</option>
+                  ))}
+              </select>
+            </label>
+          </details>
+        )}
         {loadError && (
           <div className="rp-panel rp-load-error" role="alert">
             <p>{loadError}</p>
@@ -290,6 +341,7 @@ function Workspace({ client, auth }) {
               metrics={snapshot.metrics}
               observations={[...snapshot.previous, ...snapshot.observations]}
               selectedDate={date}
+              today={centralToday()}
               onDateChange={changeDate}
               access={snapshot.access}
             />

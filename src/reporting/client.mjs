@@ -32,11 +32,24 @@ export function precedingSunday(date) {
   return day.toISOString().slice(0, 10);
 }
 
+const historyElement =
+  standalone && typeof document !== 'undefined'
+    ? document.getElementById('reporting-history')
+    : null;
+export const privateHistory = historyElement
+  ? JSON.parse(historyElement.textContent)
+  : null;
 const exampleKey = 'central-reporting-local-model-v1';
 function exampleData() {
+  const metrics = BUILTIN_METRICS.map((metric) => ({ revision: 0, ...metric }));
+  if (privateHistory)
+    return {
+      metrics,
+      observations: privateHistory.observations.map((row) => ({ ...row })),
+    };
   const weeks = [
-    ['2026-11-22', 211, 235, 74],
-    ['2026-11-29', 200, 231, 78],
+    ['2026-11-22', 207, 217, 71],
+    ['2026-11-29', 211, 225, 75],
   ];
   const observations = weeks.flatMap(([date, first, second, children]) =>
     [
@@ -54,7 +67,7 @@ function exampleData() {
   observations.push({
     metricId: 'baptisms',
     date: '2026-12-04',
-    value: 53,
+    value: 40,
     source: 'Preview',
     revision: 1,
   });
@@ -72,13 +85,14 @@ function exampleData() {
     });
   }
   return {
-    metrics: BUILTIN_METRICS.map((metric) => ({ revision: 0, ...metric })),
+    metrics,
     observations,
   };
 }
 let memory = null;
 function readExample() {
   if (memory !== null) return JSON.parse(memory);
+  if (privateHistory) return exampleData();
   let saved;
   try {
     saved = localStorage.getItem(exampleKey);
@@ -89,6 +103,7 @@ function readExample() {
 }
 function saveExample(data) {
   memory = JSON.stringify(data);
+  if (privateHistory) return;
   try {
     localStorage.setItem(exampleKey, memory);
     memory = null;

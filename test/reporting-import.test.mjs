@@ -31,6 +31,12 @@ const yearSheet = (year, entries) => ({name: String(year), rows: [
   row(2, {A: "DATE", B: "MTD", C: "YTD", D: "Week", E: "MTD", F: "YTD", J: "Seats", K: "Seats"}),
   ...entries,
 ]});
+const yearSheetWithViews = (year, entries) => {
+  const sheet = yearSheet(year, entries);
+  Object.assign(sheet.rows[0].cells, {K: 9 / 24, L: 10.5 / 24, M: 10.5 / 24, N: "Children", O: "Total"});
+  Object.assign(sheet.rows[1].cells, {K: "Views", L: "Seats", M: "Views"});
+  return sheet;
+};
 const asValues = ({entries}) => Object.fromEntries(entries.map(({metricId, values}) => [metricId, values[0]]));
 
 test("workbook dates support both Excel epochs, typed ISO values, and US date text", () => {
@@ -84,6 +90,79 @@ test("history imports dated inputs and offering-backed snapshots, omits forecast
   const attendanceOnly = eligibleWorkbookObservations(historical, {metrics: BUILTIN_METRICS, financeEdit: false});
   assert.equal(attendanceOnly.unavailable, 4);
   assert.ok(attendanceOnly.entries.every(({metric: {unit}}) => unit === "count"));
+});
+
+test("older history uses seats and children and repairs earlier serial years only for the validated Sunday series", () => {
+  const attendance = {J: 100, K: 750, L: 200, M: 950, N: 30, O: 2030};
+  const workbook = {sheets: [
+    yearSheetWithViews(2022, [
+      row(3, {A: dateSerial("2020-02-20"), ...attendance}),
+      row(4, {A: dateSerial("2020-02-27"), ...attendance}),
+      row(5, {A: dateSerial("2021-03-06"), ...attendance}),
+      row(6, {A: dateSerial("2021-03-13"), ...attendance}),
+      row(7, {A: dateSerial("2021-03-20"), K: 110, M: 120, C: 200, F: 250, O: 0}),
+    ]),
+    yearSheet(2023, [
+      row(3, {A: dateSerial("2022-01-01"), J: 50}),
+      row(4, {A: dateSerial("2022-01-08"), J: 60}),
+      row(5, {A: dateSerial("2022-01-15"), J: 64}),
+    ]),
+  ]};
+  const imported = extractWorkbookObservations(workbook, today);
+  const {entries, invalid} = eligibleWorkbookObservations(imported, {metrics: BUILTIN_METRICS});
+  assert.deepEqual(imported.correctedYears, ["2022", "2023"]);
+  assert.equal(invalid, 0);
+  assert.deepEqual([...new Set(entries.map(({date}) => date))], [
+    "2022-02-20", "2022-02-27", "2022-03-06", "2022-03-13", "2023-01-01", "2023-01-08", "2023-01-15",
+  ]);
+  assert.deepEqual(asValues({entries: entries.filter(({date}) => date === "2022-03-13")}), {
+    "first-service": 100, "second-service": 200, children: 30,
+  });
+});
+
+test("history rejects incomplete, out-of-order, conflicting, or ambiguous corrected date series", () => {
+  const extract = (dates) => extractWorkbookObservations({sheets: [yearSheet(2023, dates.map((date, index) =>
+    row(index + 3, {A: date && dateSerial(date), J: index < 3 ? 10 : undefined, C: 200}),
+  ))]}, today);
+  for (const dates of [
+    ["2022-01-01", "2022-01-08"],
+    ["2022-01-01", "2022-01-08", "2022-01-15", "2022-01-29"],
+    ["2022-01-01", "2022-01-08", "2022-01-15", "2022-01-15"],
+    ["2022-01-01", "2022-01-08", "2022-01-15", "2022-01-22", undefined],
+    ["2022-01-01", "2022-01-08", "2023-01-15"],
+    ["2022-01-01", "2022-01-08", "2022-01-14", "2022-01-22"],
+    ["2017-01-01", "2017-01-08", "2017-01-15"],
+  ]) {
+    assert.throws(() => extract(dates), /weekly Sunday sequence for budget year 2023/);
+  }
+});
+
+test("closing adjustments contribute only available snapshots and service cancellations omit attendance", () => {
+  const workbook = {sheets: [
+    yearSheet(2025, [
+      row(3, {A: dateSerial("2025-12-28"), C: 200, D: 5, F: 199, J: 0, K: 0, L: 0}),
+      row(4, {A: dateSerial("2025-12-31"), C: "N/A", D: 7, F: 206, J: "N/A", K: "N/A", L: "N/A"}),
+    ]),
+    yearSheet(2026, [
+      row(3, {A: dateSerial("2026-01-04"), C: 100, D: 3, F: 3, J: 0, K: 0, L: 0, N: "No Services"}),
+      row(4, {A: dateSerial("2026-01-11"), C: 200, D: 0, F: 3, J: 0, K: 0, L: 0}),
+      row(5, {A: dateSerial("2025-12-31"), B: "N/A", C: "N/A", F: 0, M: 0}),
+    ]),
+  ]};
+  const imported = extractWorkbookObservations(workbook, today);
+  const {entries, invalid} = eligibleWorkbookObservations(imported, {metrics: BUILTIN_METRICS, financeEdit: true});
+  assert.equal(invalid, 0);
+  assert.deepEqual(imported.correctedYears, []);
+  const valuesOn = (date) => asValues({entries: entries.filter((entry) => entry.date === date)});
+  assert.deepEqual(valuesOn("2025-12-31"), {"offering-ytd": 206});
+  assert.deepEqual(valuesOn("2026-01-04"), {"budget-ytd": 100, "offering-ytd": 3, offering: 3});
+  assert.deepEqual(valuesOn("2026-01-11"), {
+    "budget-ytd": 200, "offering-ytd": 3, offering: 0, "first-service": 0, "second-service": 0, children: 0,
+  });
+
+  workbook.sheets[0].rows[3].cells.C = 210;
+  const closure = extractWorkbookObservations(workbook, today).dated.filter(({date}) => date === "2025-12-31");
+  assert.deepEqual(closure.map(({metricId, value}) => [metricId, value]), [["budget-ytd", 210], ["offering-ytd", 206]]);
 });
 
 test("generic rows resolve names and IDs, preserve zeros, and block derived or inaccessible values", () => {

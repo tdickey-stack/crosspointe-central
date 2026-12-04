@@ -1,43 +1,19 @@
 import React, { useId, useMemo, useState } from 'react';
 import {
-  deriveReportingObservations, isFinanceMetric, isMetricDate, isMetricValue, isReportingDate, WHOLE_CHURCH_BOARD,
+  deriveReportingObservations, FINANCE_BOARD, isFinanceMetric, isMetricDate, isMetricValue, isReportingDate, WHOLE_CHURCH_BOARD,
 } from '../../functions/reporting/model.js';
+import { formatValue, isSnapshotMetric as isYtd, reportingSunday, timestamp, WEEK } from './comparisons.mjs';
+import PeriodComparisons from './PeriodComparisons.jsx';
 import './scoreboard.css';
 
 const WHOLE_CHURCH_ID = WHOLE_CHURCH_BOARD.toLowerCase();
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 const ATTENDANCE = ['total-sunday', 'combined-worship', 'children', 'first-service', 'second-service'];
-const YTD = ['offering-ytd', 'budget-ytd', 'baptisms'];
 const DATE_OPTIONS = { month: 'short', day: 'numeric', timeZone: 'UTC' };
 const shortDate = new Intl.DateTimeFormat('en-US', DATE_OPTIONS);
 const fullDate = new Intl.DateTimeFormat('en-US', { ...DATE_OPTIONS, year: 'numeric' });
-const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-const currencyFormat = new Intl.NumberFormat('en-US', {
-  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2,
-});
-
-function timestamp(date) {
-  return Date.parse(`${date}T00:00:00Z`);
-}
 
 function dateLabel(date) {
   return fullDate.format(timestamp(date));
-}
-
-function reportingSunday(date) {
-  const start = new Date(timestamp(date));
-  start.setUTCDate(start.getUTCDate() - start.getUTCDay());
-  return start.toISOString().slice(0, 10);
-}
-
-function formatValue(value, unit) {
-  if (unit === 'currency') return currencyFormat.format(value);
-  if (unit === 'percent') return `${numberFormat.format(value)}%`;
-  return numberFormat.format(value);
-}
-
-function isYtd(metric) {
-  return YTD.includes(metric.id);
 }
 
 function cadenceLabel(metric) {
@@ -238,17 +214,47 @@ function MetricCard({ metric, series, cutoff }) {
 function GivingCard({ actual, budget }) {
   const fraction = budget.value > 0 ? actual.value / budget.value : null;
   const variance = Math.round((actual.value - budget.value) * 100) / 100;
+  let status = { key: 'no-target', label: 'No budget target' };
+  let percentLabel;
+  if (fraction !== null) {
+    // Compare cents so decimal budgets at exactly 95% stay in the near-target band.
+    const actualCents = BigInt(actual.value.toFixed(2).replace('.', ''));
+    const budgetCents = BigInt(budget.value.toFixed(2).replace('.', ''));
+    percentLabel = formatValue(fraction * 100, 'percent');
+    if (actualCents >= budgetCents) {
+      status = { key: 'met', label: 'Budget met', guide: '100% or more' };
+    } else if (actualCents * 20n >= budgetCents * 19n) {
+      status = { key: 'near', label: 'Near target', guide: '95% to under 100%' };
+      if (percentLabel === '100%') percentLabel = 'Less than 100%';
+    } else {
+      status = { key: 'below', label: 'Below target', guide: 'Under 95%' };
+      if (percentLabel === '95%') percentLabel = 'Less than 95%';
+    }
+  }
+
   return (
-    <article className="scoreboard-card scoreboard-metric scoreboard-giving">
+    <article className="scoreboard-card scoreboard-metric scoreboard-giving" data-budget-status={status.key}>
       <div className="scoreboard-metric-caption">Year to date</div>
       <h3>Giving vs. budget</h3>
       <strong>{formatValue(actual.value, 'currency')}</strong>
       <div className="scoreboard-giving-detail">
         <span>{formatValue(budget.value, 'currency')} budget</span>
-        {fraction != null && <b>{formatValue(fraction * 100, 'percent')} of budget</b>}
+        {percentLabel && <b>{percentLabel} of budget</b>}
       </div>
-      {fraction != null && <div className="scoreboard-giving-track" aria-hidden="true"><span style={{ width: `${Math.max(0, Math.min(1, fraction)) * 100}%` }} /></div>}
-      <small className="scoreboard-budget-variance">{variance === 0 ? 'On budget' : formatValue(Math.abs(variance), 'currency') + (variance > 0 ? ' ahead of budget' : ' below budget')}</small>
+      {fraction !== null && (
+        <div className="scoreboard-giving-track" aria-hidden="true">
+          <span style={{ width: `${Math.max(0, Math.min(1, fraction)) * 100}%` }} />
+        </div>
+      )}
+      <p className="scoreboard-giving-status">
+        <strong>{status.label}</strong>
+        {status.guide && <span>{status.guide}</span>}
+      </p>
+      {fraction !== null && (
+        <small className="scoreboard-budget-variance">
+          {variance === 0 ? 'On budget' : formatValue(Math.abs(variance), 'currency') + (variance > 0 ? ' ahead of budget' : ' below budget')}
+        </small>
+      )}
       <small><ReadingDate point={actual} /></small>
     </article>
   );
@@ -340,7 +346,7 @@ function CoachBoard({ metrics, series, cutoff }) {
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], selectedDate, access }) {
+export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access }) {
   const [selectedBoard, setSelectedBoard] = useState(WHOLE_CHURCH_ID);
   const [view, setView] = useState('player');
   const visibleMetrics = useMemo(() => metrics.filter((metric) => access?.finance !== false
@@ -350,6 +356,15 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
   const boards = Array.from(groupedBoards.values());
   const board = groupedBoards.get(selectedBoard) ?? boards[0];
   if (!board || !isReportingDate(selectedDate)) return <p className="scoreboard-card scoreboard-empty">No scoreboard data is available.</p>;
+  const comparisonMetrics = [...board.metrics];
+  // The Whole Church giving summary can also drill into the weekly reports on its Finance board.
+  if (board.id === WHOLE_CHURCH_ID && board.metrics.some(({ id }) => id === 'offering-ytd')
+    && !comparisonMetrics.some(({ id }) => id === 'offering')) {
+    const weeklyOffering = groupedBoards.get(FINANCE_BOARD.toLowerCase())?.metrics.find(({ id }) => id === 'offering');
+    if (weeklyOffering) comparisonMetrics.push(weeklyOffering);
+  }
+  const attendanceOrder = (id) => ATTENDANCE.includes(id) ? ATTENDANCE.indexOf(id) : ATTENDANCE.length;
+  comparisonMetrics.sort((first, second) => attendanceOrder(first.id) - attendanceOrder(second.id));
   return (
     <section className="scoreboard" aria-label="Ministry scoreboards">
       <div className="scoreboard-controls">
@@ -358,11 +373,13 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
         </div>
         <div className="scoreboard-modes" role="group" aria-label="Scoreboard view">
           <button type="button" aria-pressed={view === 'player'} onClick={() => setView('player')}>Player Mode</button>
+          <button type="button" aria-pressed={view === 'compare'} onClick={() => setView('compare')}>Compare periods</button>
           <button type="button" aria-pressed={view === 'coach'} onClick={() => setView('coach')}>Coach Mode</button>
         </div>
       </div>
-      {view === 'coach' ? <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} />
-        : <PlayerBoard metrics={board.metrics} series={series} cutoff={selectedDate} board={board.label} />}
+      {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} />}
+      {view === 'compare' && <PeriodComparisons metrics={comparisonMetrics} series={series} cutoff={selectedDate} today={today} />}
+      {view === 'player' && <PlayerBoard metrics={board.metrics} series={series} cutoff={selectedDate} board={board.label} />}
     </section>
   );
 }

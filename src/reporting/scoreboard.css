@@ -1,11 +1,13 @@
 .scoreboard {
-  --score-ink: #202326;
-  --score-muted: #686370;
-  --score-purple: #61458d;
-  --score-raised: #f8f6fb;
-  --score-lavender: #eee8f6;
-  --score-line: #e9e5ed;
-  --score-paper: #fff;
+  --score-ink: var(--rp-ink);
+  --score-muted: var(--rp-muted);
+  --score-focus: var(--rp-accent);
+  --score-accent-soft: var(--rp-accent-soft);
+  --score-raised: var(--rp-raised);
+  --score-line: var(--rp-line);
+  --score-paper: var(--rp-paper);
+  --score-series: #52525b;
+  --score-series-secondary: #087baa;
   color: var(--score-ink);
   display: grid;
   gap: 18px;
@@ -55,18 +57,18 @@
 }
 
 .scoreboard-boards button[aria-pressed='true'] {
-  background: var(--score-purple);
-  color: #fff;
+  background: var(--score-ink);
+  color: var(--score-paper);
 }
 
 .scoreboard-boards button:hover:not([aria-pressed='true']),
 .scoreboard-modes button:hover:not([aria-pressed='true']) {
-  background: var(--score-lavender);
-  color: var(--score-purple);
+  background: var(--score-accent-soft);
+  color: var(--score-focus);
 }
 
 .scoreboard button:focus-visible {
-  outline: 2px solid var(--score-purple);
+  outline: 2px solid var(--score-focus);
   outline-offset: 2px;
 }
 
@@ -74,6 +76,7 @@
   background: var(--score-raised);
   border: 1px solid var(--score-line);
   border-radius: 10px;
+  flex-wrap: wrap;
   padding: 3px;
 }
 
@@ -87,13 +90,13 @@
 .scoreboard-modes button[aria-pressed='true'] {
   background: var(--score-paper);
   border-color: var(--score-line);
-  box-shadow: 0 1px 3px #30243712;
+  box-shadow: 0 1px 3px #18181b12;
   color: var(--score-ink);
 }
 
 .scoreboard-card {
-  background: var(--score-paper, #fff);
-  border: 1px solid var(--score-line, #e9e5ed);
+  background: var(--score-paper);
+  border: 1px solid var(--score-line);
   border-radius: 16px;
   min-width: 0;
 }
@@ -159,7 +162,7 @@
 }
 
 .scoreboard-total > strong {
-  color: var(--score-purple);
+  color: var(--score-ink);
   display: block;
   font-size: clamp(3rem, 7vw, 5.3rem);
   margin: 4px 0 6px;
@@ -171,11 +174,6 @@
   display: block;
   font-size: 0.73rem;
   line-height: 1.45;
-}
-
-.scoreboard-total .scoreboard-change {
-  color: var(--score-purple);
-  font-weight: 650;
 }
 
 .scoreboard-attendance-trend {
@@ -219,7 +217,7 @@
 }
 
 .scoreboard-missing {
-  color: #83798e;
+  color: var(--score-muted);
   font-family: system-ui, sans-serif;
   font-weight: 600;
 }
@@ -257,27 +255,67 @@
 }
 
 .scoreboard-giving-detail b {
-  color: var(--score-purple);
+  color: var(--score-ink);
   font-size: 0.74rem;
 }
 
+.scoreboard-giving {
+  --budget-text: var(--score-muted);
+  --budget-surface: var(--score-raised);
+}
+
+.scoreboard-giving[data-budget-status='met'] {
+  --budget-text: var(--rp-good);
+  --budget-surface: var(--rp-good-soft);
+}
+
+.scoreboard-giving[data-budget-status='near'] {
+  --budget-text: var(--rp-warning);
+  --budget-surface: var(--rp-warning-soft);
+}
+
+.scoreboard-giving[data-budget-status='below'] {
+  --budget-text: var(--rp-error);
+  --budget-surface: var(--rp-error-soft);
+}
+
 .scoreboard-giving-track {
-  background: var(--score-lavender);
+  background: var(--score-line);
   border-radius: 999px;
-  height: 4px;
+  height: 5px;
   margin: 7px 0 6px;
 }
 
 .scoreboard-giving-track span {
-  background: var(--score-purple);
+  background: var(--budget-text);
   border-radius: inherit;
   display: block;
   height: 100%;
 }
 
+.scoreboard-giving .scoreboard-giving-status {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 0.72rem;
+  gap: 3px 8px;
+  margin: 8px 0 6px;
+}
+
+.scoreboard-giving-status strong {
+  background: var(--budget-surface);
+  border-radius: 6px;
+  color: var(--budget-text);
+  padding: 2px 6px;
+}
+
+.scoreboard-giving-status span {
+  color: var(--score-muted);
+}
+
 .scoreboard-trend-empty,
 .scoreboard-empty {
-  color: var(--score-muted, #686370);
+  color: var(--score-muted);
   font-size: 0.8rem;
   line-height: 1.55;
 }
@@ -332,13 +370,13 @@
 }
 
 .scoreboard-gridline {
-  stroke: #e0d9e8;
+  stroke: var(--score-line);
   vector-effect: non-scaling-stroke;
 }
 
 .scoreboard-trend-line {
   fill: none;
-  stroke: var(--score-purple);
+  stroke: var(--score-series);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.8;
@@ -346,7 +384,7 @@
 }
 
 .scoreboard-trend-point {
-  fill: var(--score-purple);
+  fill: var(--score-series);
   r: 2.5px;
   stroke: var(--score-paper);
   stroke-width: 1;
@@ -403,9 +441,9 @@
 
 .scoreboard-metric-options button:hover,
 .scoreboard-metric-options button[aria-pressed='true'] {
-  background: var(--score-raised);
-  border-color: var(--score-line);
-  color: var(--score-purple);
+  background: var(--score-accent-soft);
+  border-color: var(--rp-accent-line);
+  color: var(--score-focus);
 }
 
 .scoreboard-history-trend {
@@ -489,7 +527,7 @@
 
   .scoreboard-metric-select select {
     background: var(--score-raised);
-    border: 1px solid var(--score-line);
+    border: 1px solid var(--rp-control-line);
     border-radius: 7px;
     color: var(--score-ink);
     font: inherit;

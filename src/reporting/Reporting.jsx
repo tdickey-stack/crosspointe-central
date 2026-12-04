@@ -24,7 +24,9 @@ const formatValue = (value, unit) =>
       : { maximumFractionDigits: 2 },
   ).format(value) + (unit === 'percent' ? '%' : '');
 const metricDate = (metric, date) =>
-  attendance.has(metric.id) || money.has(metric.id)
+  attendance.has(metric.id) ||
+  metric.ministry === 'Historical attendance' ||
+  money.has(metric.id)
     ? precedingSunday(date)
     : date;
 const boardsFor = (text) => [

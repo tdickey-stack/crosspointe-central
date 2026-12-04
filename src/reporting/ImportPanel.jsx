@@ -224,6 +224,7 @@ export default function ImportPanel({
       </div>
       {!workbook && !reading && <p>Choose a weekly attendance report, an annual budget and attendance workbook, or a worksheet with Date, Metric, and Value in the first row. Use a metric’s name or ID. For percentages, enter an Excel percentage or a number from 0 to 100.</p>}
       {reading && <p role="status">Reading workbook…</p>}
+      {!!workbook?.correctedYears?.length && <p>Dates use the budget year in the workbook header. The month and day sequence was verified against that year's Sundays.</p>}
       {!!fileName && <p>Previewing <strong>{fileName}</strong></p>}
       {!!workbook?.weekly.length && !validWeeklyDate && (
         <p>{weeklyDate ? "Choose a Sunday that has already occurred." : "Choose the Sunday covered by the attendance report to see its values."}</p>

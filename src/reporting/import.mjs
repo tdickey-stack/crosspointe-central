@@ -22,13 +22,9 @@ const UTF8 = new TextDecoder("utf-8", {fatal: true});
 const DAY_MS = 86_400_000;
 const REPORT_TIME_ZONE = "America/Chicago";
 
-const historicColumns = [
-  ["D", "offering"],
+const snapshotColumns = [
   ["C", "budget-ytd"],
   ["F", "offering-ytd"],
-  ["J", "first-service"],
-  ["K", "second-service"],
-  ["L", "children"],
 ];
 
 const normalText = (value) => typeof value === "string"
@@ -194,7 +190,7 @@ function worksheetRows(root, strings, percentStyles) {
         ? /^([A-Z]+)\d+$/.exec(reference)?.[1]
         : String.fromCharCode(previousColumn.charCodeAt(0) + 1);
       previousColumn = column?.length === 1 ? column : "Z";
-      if (!column || column.length !== 1 || column < "A" || column > "M") continue;
+      if (!column || column.length !== 1 || column < "A" || column > "Z") continue;
       const value = cellValue(cell, strings);
       if (!present(value)) continue;
       cells[column] = value;
@@ -272,18 +268,77 @@ function minuteOfDay(value) {
   return effectiveHour * 60 + Number(match[2]);
 }
 
-function readHistoryRows(rows, date1904, today, result) {
-  for (const {number, cells} of rows) {
-    if (number < 3 || !["D", "J", "K", "L"].some((column) => present(cells[column]))) continue;
-    const date = workbookDate(cells.A, date1904);
-    if (date > today) continue;
+function historicalAttendanceColumns(heading, labels) {
+  if (minuteOfDay(heading.J) !== 540 || normalText(labels.J) !== "seats") return undefined;
+  if (minuteOfDay(heading.K) === 630 && normalText(labels.K) === "seats" && normalText(heading.L) === "children") {
+    return [["J", "first-service"], ["K", "second-service"], ["L", "children"]];
+  }
+  if (minuteOfDay(heading.K) === 540 && minuteOfDay(heading.L) === 630 && minuteOfDay(heading.M) === 630 &&
+      normalText(labels.K) === "views" && normalText(labels.L) === "seats" && normalText(labels.M) === "views" &&
+      normalText(heading.N) === "children") {
+    return [["J", "first-service"], ["L", "second-service"], ["N", "children"]];
+  }
+}
+
+function historicalDateRows(rows, attendance, year, date1904, result) {
+  const records = rows.filter(({number}) => number >= 3).map(({cells}) => ({
+    cells,
+    date: workbookDate(cells.A, date1904),
+    hasInputs: present(cells.D) || attendance.some(([column]) => present(cells[column])),
+  })).filter(({cells, hasInputs}) => present(cells.A) || hasInputs || snapshotColumns.some(([column]) => present(cells[column])));
+  const last = records.at(-1);
+  // Some new-year workbooks retain an unused copy of the prior closing row.
+  if (last?.date === `${Number(year) - 1}-12-31` && !last.hasInputs &&
+      normalText(last.cells.B) === "n/a" && normalText(last.cells.C) === "n/a") records.pop();
+
+  if (!records.some(({date}) => date && date.slice(0, 4) !== year)) return records;
+  const corrected = records.map(({date}) => date && year + date.slice(4));
+  const verified = records.length >= 3 && records.every(({cells, date}, index) => {
+    const sunday = corrected[index];
+    const followsPrevious = index === 0 || (date > records[index - 1].date &&
+      Date.parse(sunday) - Date.parse(corrected[index - 1]) === 7 * DAY_MS);
+    return typeof cells.A === "number" && date && date.slice(0, 4) < year &&
+      !isReportingSunday(date) && isReportingSunday(sunday) && followsPrevious;
+  });
+  if (!verified) {
+    throw new Error(`The worksheet dates do not establish a weekly Sunday sequence for budget year ${year}. Check the dates in column A before importing.`);
+  }
+  if (!result.correctedYears.includes(year)) result.correctedYears.push(year);
+  return records.map((record, index) => ({...record, date: corrected[index]}));
+}
+
+function addHistoryValues(result, date, cells, columns) {
+  for (const [column, metricId] of columns) {
+    if (present(cells[column])) result.dated.push({date, metricId, value: cells[column]});
+  }
+}
+
+function unavailableAttendance(value) {
+  return !present(value) || ["n/a", "#n/a"].includes(normalText(value));
+}
+
+function readHistoryRows(rows, attendance, year, date1904, today, result) {
+  const records = historicalDateRows(rows, attendance, year, date1904, result);
+  for (const record of records) {
+    const {date, cells, hasInputs} = record;
+    if (!hasInputs || date > today) continue;
     if (!isReportingSunday(date)) {
-      result.invalid += 1;
+      const closingAdjustment = date === `${year}-12-31` && records.at(-1) === record &&
+        typeof cells.D === "number" && attendance.every(([column]) => unavailableAttendance(cells[column]));
+      if (closingAdjustment) {
+        const availableSnapshots = snapshotColumns.filter(([column]) => typeof cells[column] === "number");
+        addHistoryValues(result, date, cells, availableSnapshots);
+      } else {
+        result.invalid += 1;
+      }
       continue;
     }
-    for (const [column, metricId] of historicColumns) {
-      if (!present(cells[column]) || (["C", "F"].includes(column) && typeof cells.D !== "number")) continue;
-      result.dated.push({date, metricId, value: cells[column]});
+    addHistoryValues(result, date, cells, [["D", "offering"]]);
+    if (typeof cells.D === "number") addHistoryValues(result, date, cells, snapshotColumns);
+    if (Object.values(cells).some((value) => /^no services\b/.test(normalText(value)))) {
+      if (attendance.some(([column]) => typeof cells[column] === "number" && cells[column] !== 0)) result.invalid += 1;
+    } else {
+      addHistoryValues(result, date, cells, attendance);
     }
   }
 }
@@ -324,17 +379,19 @@ function readMetricRows(rows, columns, date1904, today, result) {
 }
 
 export function extractWorkbookObservations(workbook, today = currentReportingDate()) {
-  const result = {dated: [], weekly: [], invalid: 0, recognized: 0};
+  const result = {dated: [], weekly: [], invalid: 0, recognized: 0, correctedYears: []};
   for (const {rows} of workbook.sheets) {
     const heading = rows.find(({number}) => number === 1)?.cells ?? {};
     const labels = rows.find(({number}) => number === 2)?.cells ?? {};
     const fields = Object.fromEntries(Object.entries(heading).map(([column, value]) => [normalText(value), column]));
     if (normalText(heading.A).startsWith("budget year") && normalText(heading.D) === "offering" &&
         normalText(labels.A) === "date" && normalText(labels.D) === "week" &&
-        normalText(labels.C) === "ytd" && normalText(labels.F) === "ytd" &&
-        minuteOfDay(heading.J) === 540 && minuteOfDay(heading.K) === 630 &&
-        normalText(heading.L) === "children") {
-      readHistoryRows(rows, workbook.date1904, today, result);
+        normalText(labels.C) === "ytd" && normalText(labels.F) === "ytd") {
+      const year = /^budget year ([1-9]\d{3})$/.exec(normalText(heading.A))?.[1];
+      if (!year) throw new Error("Enter the four-digit budget year in cell A1 before importing this worksheet.");
+      const attendance = historicalAttendanceColumns(heading, labels);
+      if (!attendance) throw new Error(`Check the service seat and children column headings on the budget year ${year} worksheet.`);
+      readHistoryRows(rows, attendance, year, workbook.date1904, today, result);
     } else if (["seats", "lobby", "techs", "total"].every((label, index) => normalText(heading["BCDF"[index]]) === label)) {
       readWeeklyRows(rows, result);
     } else if (fields.date && fields.metric && fields.value) {

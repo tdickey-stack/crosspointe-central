@@ -2,6 +2,11 @@ import { build } from 'esbuild';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import {
+  BUILTIN_METRICS,
+  isMetricDate,
+  isMetricValue,
+} from '../functions/reporting/model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 await build({
@@ -25,6 +30,68 @@ if (output) {
       read,
     ),
   );
+  const archivePath = process.argv[3];
+  let history = '';
+  if (archivePath) {
+    const relative = path.relative(
+      path.join(root, 'public'),
+      path.resolve(output),
+    );
+    if (
+      relative === '' ||
+      (!relative.startsWith('..' + path.sep) && relative !== '..')
+    )
+      throw Error(
+        'Choose a private output directory outside Firebase Hosting.',
+      );
+    const data = JSON.parse(await readFile(archivePath, 'utf8'));
+    if (!data.coverage || !Array.isArray(data.observations))
+      throw Error('Missing historical records or coverage.');
+    const ids = new Set();
+    const observations = data.observations.map(
+      ({ metricId, date, value, source }) => {
+        const metric = BUILTIN_METRICS.find((m) => m.id === metricId);
+        const id = metricId + '/' + date;
+        if (
+          !metric ||
+          metric.derived ||
+          !isMetricDate(metric, date) ||
+          !isMetricValue(metric, value) ||
+          typeof source !== 'string' ||
+          !source.trim() ||
+          ids.has(id)
+        )
+          throw Error('Invalid or duplicate historical observation: ' + id);
+        ids.add(id);
+        return { metricId, date, value, source, revision: 1 };
+      },
+    );
+    const sources = {};
+    for (const [year, refs] of Object.entries(data.sources || {})) {
+      if (!/^\d{4}$/.test(year) || !Array.isArray(refs))
+        throw Error('Invalid historical source list.');
+      sources[year] = refs.map(({ title, url }) => {
+        const parsed = new URL(url);
+        if (
+          parsed.origin !== 'https://mail.google.com' ||
+          typeof title !== 'string' ||
+          !title.trim()
+        ) {
+          throw Error('Choose a named Gmail source for the historical report.');
+        }
+        return { title, url: parsed.href };
+      });
+    }
+    const safe = JSON.stringify({
+      coverage: data.coverage,
+      sources,
+      observations,
+    }).replace(/</g, '\\u003c');
+    history =
+      '<script id="reporting-history" type="application/json">' +
+      safe +
+      '</script>';
+  }
   const standalone = html
     .replace('<html lang="en">', '<html lang="en" data-reporting-preview>')
     .replace(
@@ -39,6 +106,7 @@ if (output) {
     .replace(
       '</body>',
       () =>
+        history +
         '<script>' +
         js.replace(/<\/script/gi, '<\\/script') +
         '</script></body>',

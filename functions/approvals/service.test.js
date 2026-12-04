@@ -464,3 +464,111 @@ test("send expectedVersions must be an exact positive integer map for the select
     assert.deepEqual(f.db.data, before);
   }
 });
+
+test("Studio lookup returns only source-scoped status summaries without content or reviewer identities", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary", {artworkFingerprint: "B".repeat(64)}), studioEntry()])).package;
+  const [image, caption] = pkg.items;
+  pkg = (await studioSave(f, pkg, [studioEntry()], {projectId: "other-project"})).package;
+  pkg = await f.save(pkg, {title: "Unlinked item"});
+  pkg = await f.send(pkg, [image.id, caption.id]);
+  await f.review(alice, pkg, [{itemId: image.id, version: 1, decision: "approved"}, {itemId: caption.id, version: 1, decision: "changes_requested"}]);
+  const resolveCount = f.resolveCount;
+  const [summary] = (await f.service.list(owner, {studioProjectId: "studio-project"})).packages;
+  assert.equal(f.resolveCount, resolveCount, "status lookup does not resolve media");
+  assert.equal(summary.revision, f.db.data.get(`centralApprovalPackages/${pkg.id}`).revision);
+  assert.equal(summary.studioItems.length, 2);
+  const byId = new Map(summary.studioItems.map((item) => [item.id, item]));
+  assert.deepEqual(byId.get(image.id), {id: image.id, title: image.title, type: "image", status: "approved", currentVersion: 1, sentVersion: 1, sendRequested: false, studioSource: {projectId: "studio-project", key: "primary", fingerprint: "a".repeat(64), artworkFingerprint: "b".repeat(64)}});
+  assert.deepEqual(byId.get(caption.id), {id: caption.id, title: caption.title, type: "copy", status: "changes_requested", currentVersion: 1, sentVersion: 1, sendRequested: false, studioSource: {projectId: "studio-project", key: "caption", fingerprint: "a".repeat(64)}});
+  const other = (await f.service.list(owner, {studioProjectId: "other-project"})).packages[0];
+  assert.equal(other.studioItems.length, 1);
+  assert.equal(other.studioItems[0].studioSource.projectId, "other-project");
+  for (const actor of [owner, alice, {...alice, guest: false}, {...alice, guest: false, canCreate: true}]) {
+    assert.ok((await f.service.list(actor)).packages.every((entry) => !Object.hasOwn(entry, "studioItems")));
+  }
+  assert.deepEqual((await f.service.list({...alice, guest: false, canCreate: true}, {studioProjectId: "studio-project"})).packages, []);
+  await assert.rejects(f.service.list(alice, {studioProjectId: "studio-project"}), {status: 403});
+});
+
+test("Studio artwork fingerprints validate atomically for image entries and old clients omit them", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary", {artworkFingerprint: "b".repeat(64)})])).package;
+  const before = structuredClone(f.db.data);
+  for (const artworkFingerprint of [null, "", "b".repeat(63), "z".repeat(64), 123, [], {}]) {
+    await assert.rejects(studioSave(f, pkg, [studioEntry("second"), studioEntry("third", {artworkFingerprint})]), {status: 400, code: "invalid_studio_source"});
+    assert.deepEqual(f.db.data, before);
+  }
+  await assert.rejects(studioSave(f, pkg, [studioEntry("caption", {artworkFingerprint: "b".repeat(64)})]), {status: 400, code: "invalid_studio_source"});
+  assert.deepEqual(f.db.data, before);
+  pkg = (await studioSave(f, pkg, [studioEntry("primary", {itemId: pkg.items[0].id, expectedVersion: 1})])).package;
+  assert.equal(pkg.items[0].currentVersion, 2);
+  assert.ok(!Object.hasOwn(pkg.items[0].studioSource, "artworkFingerprint"));
+  assert.ok(!Object.hasOwn((await f.service.list(owner, {studioProjectId: "studio-project"})).packages[0].studioItems[0].studioSource, "artworkFingerprint"));
+});
+
+test("manual image edits clear both Studio fingerprints from detail and status lookup", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary", {artworkFingerprint: "b".repeat(64)})])).package;
+  pkg = await f.save(pkg, {itemId: pkg.items[0].id, type: "image", content: {assetIds: ["asset_studio"]}});
+  const identity = {projectId: "studio-project", key: "primary"};
+  assert.deepEqual(pkg.items[0].studioSource, identity);
+  const summary = (await f.service.list(owner, {studioProjectId: "studio-project"})).packages[0].studioItems[0];
+  assert.deepEqual(summary.studioSource, identity);
+  assert.equal(summary.currentVersion, 2);
+  assert.equal(summary.status, "draft");
+});
+
+test("artwork metadata refresh preserves review and pending-send state in atomic mixed batches and retries", async () => {
+  const f = fixture();
+  f.assets.set("asset_pending", {id: "asset_pending", status: "processing", contentType: "image/png"});
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary", {artworkFingerprint: "b".repeat(64)}), studioEntry("pending", {content: {assetIds: ["asset_pending"]}}), studioEntry()])).package;
+  pkg = await f.send(pkg);
+  const [image, pending, caption] = pkg.items;
+  await f.review(alice, pkg, [{itemId: image.id, version: 1, decision: "approved"}, {itemId: caption.id, version: 1, decision: "changes_requested"}]);
+  await f.execute(alice, "comment", {packageId: pkg.id, itemId: image.id, version: 1, text: "Looks good", anchor: {kind: "general"}});
+  const before = (await f.service.get(owner, pkg.id)).package;
+  const events = f.events();
+  const command = {action: "saveStudioItems", actionId: randomUUID(), packageId: pkg.id, projectId: "studio-project", entries: [
+    studioEntry("primary", {itemId: image.id, expectedVersion: 1, refreshArtwork: true, artworkFingerprint: "C".repeat(64), title: "Ignored title", reviewers: [reviewer(bob)], content: {assetIds: ["must_not_replace_media"]}}),
+    studioEntry("pending", {itemId: pending.id, expectedVersion: 1, refreshArtwork: true, artworkFingerprint: "d".repeat(64)}),
+    studioEntry("caption", {itemId: caption.id, expectedVersion: 1, content: {text: "Revised caption"}}),
+  ]};
+  pkg = (await f.service.execute(owner, command)).package;
+  assert.deepEqual(pkg.items[0], {...before.items[0], studioSource: {...before.items[0].studioSource, artworkFingerprint: "c".repeat(64)}});
+  assert.deepEqual(pkg.items[1], {...before.items[1], studioSource: {...before.items[1].studioSource, artworkFingerprint: "d".repeat(64)}});
+  assert.equal(pkg.items[0].status, "approved");
+  assert.equal(pkg.items[1].sendRequested, true);
+  assert.equal(pkg.items[1].status, "processing");
+  assert.equal(pkg.items[2].currentVersion, 2);
+  assert.equal(pkg.items[2].sentVersion, 1);
+  assert.deepEqual(f.events(), events);
+  const persisted = structuredClone(f.db.data);
+  await f.service.execute(owner, command);
+  assert.deepEqual(f.db.data, persisted);
+});
+
+test("artwork metadata refresh guards version, rendered hash, source and input shape without partial writes", async () => {
+  const f = fixture();
+  let pkg = (await studioSave(f, await f.create(), [studioEntry("primary"), studioEntry("second"), studioEntry()])).package;
+  const [image, second, caption] = pkg.items;
+  const entry = studioEntry("primary", {itemId: image.id, expectedVersion: 1, refreshArtwork: true, artworkFingerprint: "b".repeat(64)});
+  const before = structuredClone(f.db.data);
+  await assert.rejects(studioSave(f, pkg, [{...entry, expectedVersion: 2}]), {status: 409, code: "stale_version"});
+  await assert.rejects(studioSave(f, pkg, [{...entry, fingerprint: "c".repeat(64)}]), {status: 409, code: "stale_version"});
+  for (const invalid of [
+    {...entry, expectedVersion: 2}, {...entry, fingerprint: "c".repeat(64)}, {...entry, key: "other-slide"},
+    ...[false, null, "true", 1, {}].map((refreshArtwork) => ({...entry, refreshArtwork})),
+    {...entry, artworkFingerprint: undefined}, {...entry, itemId: undefined, expectedVersion: undefined},
+    studioEntry("caption", {itemId: caption.id, expectedVersion: 1, refreshArtwork: true}),
+  ]) {
+    await assert.rejects(studioSave(f, pkg, [studioEntry("second", {itemId: second.id, expectedVersion: 1, refreshArtwork: true, artworkFingerprint: "d".repeat(64)}), invalid]), (error) => [400, 409].includes(error.status));
+    assert.deepEqual(f.db.data, before);
+  }
+  await assert.rejects(studioSave(f, pkg, [entry], {projectId: "other-project"}), {code: "studio_source_conflict"});
+  assert.deepEqual(f.db.data, before);
+  pkg = await f.save(pkg, {itemId: image.id, type: "image", content: {assetIds: ["asset_studio"]}});
+  await assert.rejects(studioSave(f, pkg, [{...entry, expectedVersion: 2}]), {status: 409, code: "stale_version"});
+  await f.execute(owner, "cancelPackage", {packageId: pkg.id});
+  await assert.rejects(studioSave(f, pkg, [{...entry, expectedVersion: 2}]), {code: "package_closed"});
+});

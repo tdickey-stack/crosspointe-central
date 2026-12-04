@@ -1,0 +1,64 @@
+.rp-week-navigator {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.rp-week-selection,
+.rp-week-summary,
+.rp-week-cutoff {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.rp-week-summary {
+  gap: 3px;
+}
+
+.rp-week-label {
+  color: var(--rp-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.rp-week-range {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.rp-week-range time {
+  white-space: nowrap;
+}
+
+.rp-week-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rp-week-actions button,
+.rp-week-navigator .rp-week-cutoff input {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--rp-control-line);
+  border-radius: 7px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.rp-week-cutoff input {
+  min-width: 0;
+}
+
+.rp-week-actions .rp-week-current,
+.rp-week-actions button:hover:not(:disabled) {
+  border-color: var(--rp-accent);
+  background: var(--rp-accent-soft);
+  color: var(--rp-accent);
+}

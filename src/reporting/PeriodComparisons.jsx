@@ -101,7 +101,8 @@ function PeriodMetric({ metric, comparison, period, showName, budget, series }) 
 export default function PeriodDetails({ metrics, series, cutoff, today }) {
   const hasMonth = metrics.some((metric) => supportsComparison(metric, 'month'));
   const [selectedPeriod, setSelectedPeriod] = useState('month');
-  const [full, setFull] = useState(false);
+  const [fullPeriodCutoff, setFullPeriodCutoff] = useState(null);
+  const full = fullPeriodCutoff === cutoff;
   const [previousMonth, setPreviousMonth] = useState(null);
   const [open, setOpen] = useState(false);
   const period = hasMonth ? selectedPeriod : 'year';
@@ -133,7 +134,7 @@ export default function PeriodDetails({ metrics, series, cutoff, today }) {
                 {['month', 'year'].map((id) => (
                   <button key={id} type="button" aria-pressed={period === id} onClick={() => {
                     setSelectedPeriod(id);
-                    setFull(false);
+                    setFullPeriodCutoff(null);
                   }}>{id === 'month' ? 'Month' : 'Year'}</button>
                 ))}
               </div>
@@ -141,7 +142,7 @@ export default function PeriodDetails({ metrics, series, cutoff, today }) {
             {monthView && <button className="scoreboard-period-option" type="button"
               aria-pressed={usePreviousMonth} onClick={() => setPreviousMonth(!usePreviousMonth)}>Previous month</button>}
             {canShowFull && <label className="scoreboard-period-option">
-              <input type="checkbox" checked={full} onChange={(event) => setFull(event.target.checked)} />
+              <input type="checkbox" checked={full} onChange={(event) => setFullPeriodCutoff(event.target.checked ? cutoff : null)} />
               Show full {period}
             </label>}
           </div>

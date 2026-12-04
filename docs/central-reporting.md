@@ -6,13 +6,19 @@ The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same m
 
 Run `npm run build:reporting -- /tmp/central-scoreboard-preview.html` from the repository root with dependencies installed. Open the resulting HTML file locally. Its Reporting and Scoreboard screens share practice data in the browser. Giving numbers in the preview are illustrative. On a local Hosting emulator the same preview is available at `/scoreboard?preview=1`. Authenticated Hosting uses the reporting API and Firestore. The live store starts empty.
 
+## Browse weekly reports
+
+Use **Previous week** and **Next week** in either workspace to browse Sunday–Saturday reporting weeks. A completed week opens through Saturday. **This week** returns to today. **As of date** opens an exact day. Switching between Reporting and Scoreboard keeps that date, and the dated address also works when reopened or reached with the browser’s Back button.
+
+In Reporting, **Weekly history** shows the selected report group for four weeks ending with the selected week. Each saved figure shows its date and source. **View scoreboard** opens the whole-church board through that week’s cutoff. An editor can use **Correct** beside a figure to open the original dated entry. Calculated totals update from their underlying reports. Historical scoreboards reflect the latest saved corrections to figures dated on or before the selected cutoff.
+
 ## Enter and import figures
 
 Select a date and enter a value or a correction. Attendance and weekly financial entries use the Sunday starting that week. Baptisms are a dated year-to-date total, so enter 53 as of December 4, 2026 to establish the confirmed starting point. The scoreboard uses the latest baptism report through the selected date in that year.
 
 Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains Don’s weekly offering as **Weekly Giving**, along with the reported year-to-date offering and budget. A blank weekly offering stays blank. An explicit zero counts as a report. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale.
 
-Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the displayed history. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
+Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the import preview. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
 
 ## Groups
 

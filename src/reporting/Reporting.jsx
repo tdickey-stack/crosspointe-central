@@ -1,28 +1,20 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   isFinanceMetric,
+  isMetricDate,
   isMetricValue,
   isYearEndSnapshotDate,
 } from '../../functions/reporting/model.js';
 import { precedingSunday } from './client.mjs';
+import { canEditReportMetric, canViewReportMetric, formatReportValue, reportGroup } from './history.mjs';
 import ImportPanel from './ImportPanel.jsx';
+import WeeklyHistory from './WeeklyHistory.jsx';
 
 const attendance = new Set(['first-service', 'second-service', 'children']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
 const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 const unique = (values) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
-const group = (metric) =>
-  attendance.has(metric.id)
-    ? 'Sunday attendance'
-    : metric.ministry;
-const formatValue = (value, unit) =>
-  new Intl.NumberFormat(
-    'en-US',
-    unit === 'currency'
-      ? { style: 'currency', currency: 'USD' }
-      : { maximumFractionDigits: 2 },
-  ).format(value) + (unit === 'percent' ? '%' : '');
 const metricDate = (metric, date) =>
   attendance.has(metric.id) ||
   metric.ministry === 'Historical attendance' ||
@@ -38,30 +30,51 @@ const boardsFor = (text) => [
   ),
 ];
 
+function GroupPicker({ groups, selected, onChange, disabled }) {
+  return (
+    <label>
+      Report group
+      <select value={selected} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        {groups.map((group) => <option key={group}>{group}</option>)}
+      </select>
+    </label>
+  );
+}
+
 function EntryForm({
   metrics,
   observations,
+  historyObservations,
   selectedDate,
+  selectedGroup,
+  groupPicker,
+  correction,
+  onOpenEntry,
+  onCloseEntry,
   onSave,
   access,
   loadedYear,
   ready,
+  loadError,
 }) {
   const entryMetrics = metrics.filter((m) => !m.derived);
-  const groups = [...new Set(entryMetrics.map(group))];
-  const [selected, setSelected] = useState(groups[0] || '');
   const [changes, setChanges] = useState({});
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const rows = entryMetrics.filter((m) => group(m) === selected);
+  const rows = entryMetrics.filter((metric) => correction
+    ? metric.id === correction.metricId
+    : reportGroup(metric) === selectedGroup);
+  const entryDate = (metric) => correction?.date ?? metricDate(metric, selectedDate);
+  const isEditable = (metric, date) => canEditReportMetric(metric, access) && isMetricDate(metric, date);
   const entries = rows
-    .filter((m) => Object.hasOwn(changes, m.id) && changes[m.id].raw !== '')
+    .filter((m) => Object.hasOwn(changes, m.id) && changes[m.id].raw !== '' &&
+      isEditable(m, entryDate(m)) && entryDate(m).startsWith(loadedYear + '-'))
     .map((m) => {
       const { raw, expectedRevision } = changes[m.id];
       return {
         metricId: m.id,
-        date: metricDate(m, selectedDate),
+        date: entryDate(m),
         value: Number(raw),
         source: 'manual',
         expectedRevision,
@@ -69,7 +82,7 @@ function EntryForm({
     });
   async function submit(event) {
     event.preventDefault();
-    if (busy || !entries.length) return;
+    if (!ready || busy || !entries.length) return;
     setError('');
     setNotice('');
     setBusy(true);
@@ -117,37 +130,31 @@ function EntryForm({
   return (
     <section className="rp-panel">
       <div className="rp-panel-head">
-        <h2>Report measures</h2>
-        <label>
-          Report group
-          <select
-            value={selected}
-            disabled={busy}
-            onChange={(e) => {
-              setSelected(e.target.value);
-              setError('');
-              setNotice('');
-            }}
-          >
-            {groups.map((g) => (
-              <option key={g}>{g}</option>
-            ))}
-          </select>
-        </label>
+        <h2>{correction ? 'Report measure' : 'Report measures'}</h2>
+        {correction ? (
+          <button className="rp-history-action" type="button" onClick={onCloseEntry} disabled={busy}>
+            View report group
+          </button>
+        ) : (
+          <GroupPicker {...groupPicker} disabled={busy} onChange={(group) => {
+            groupPicker.onChange(group);
+            setError('');
+            setNotice('');
+          }} />
+        )}
       </div>
+      {!ready && !loadError && <p role="status">Loading figures…</p>}
       <form onSubmit={submit}>
         {rows.map((m) => {
-          const date = metricDate(m, selectedDate);
+          const date = entryDate(m);
           const yearEnd = isYearEndSnapshotDate(m, date);
           const period = yearEnd ? 'Year-end snapshot' :
             m.id === 'baptisms' ? 'Year to date' : cadenceLabels[m.cadence];
-          const row = observations.find(
+          const inLoadedYear = date.startsWith(loadedYear + '-');
+          const row = (inLoadedYear ? observations : historyObservations).find(
             (r) => r.metricId === m.id && r.date === date,
           );
-          const edit =
-            access.edit &&
-            (!isFinanceMetric(m) || access.financeEdit) &&
-            date.startsWith(loadedYear + '-');
+          const edit = isEditable(m, date);
           return (
             <div className="rp-entry" key={m.id}>
               <div>
@@ -158,23 +165,28 @@ function EntryForm({
               <div className="rp-entry-value">
                 {row ? (
                   <>
-                    <strong>{formatValue(row.value, m.unit)}</strong>
+                    <strong>{formatReportValue(row.value, m.unit)}</strong>
                     <small>{row.source}</small>
                   </>
-                ) : (
-                  <small>
-                    {date.startsWith(loadedYear + '-')
-                      ? 'Awaiting report'
-                      : 'Select the prior Sunday to enter this report'}
-                  </small>
-                )}
+                ) : ready && <small>Awaiting report</small>}
               </div>
-              {edit && (
+              {edit && ready && !inLoadedYear && onOpenEntry && (
+                <button
+                  className="rp-history-action"
+                  type="button"
+                  aria-label={`Go to entry date for ${m.name}, ${date}`}
+                  onClick={() => onOpenEntry(m, date)}
+                >
+                  Go to entry date
+                </button>
+              )}
+              {edit && inLoadedYear && (
                 <input
                   id={'v-' + m.id}
                   aria-label={m.name}
                   type="number"
-                  disabled={busy}
+                  autoFocus={!!correction && ready}
+                  disabled={!ready || busy}
                   step={
                     m.unit === 'count'
                       ? 1
@@ -410,18 +422,40 @@ function MetricManager({ metrics, onWrite, access }) {
 
 export default function Reporting(props) {
   const [tab, setTab] = useState('Enter figures');
+  const [group, setGroup] = useState('');
+  const [correction, setCorrection] = useState(null);
   const {
     access,
     selectedDate,
     loadedYear,
     metrics,
     observations,
+    historyObservations = observations,
     onSave,
     onWrite,
     onDateChange,
+    onOpenScoreboard,
   } = props;
+  const viewAccess = tab !== 'Weekly history' && access.finance === undefined && access.financeEdit === true
+    ? { ...access, finance: true }
+    : access;
+  const visibleMetrics = metrics.filter((metric) => canViewReportMetric(metric, viewAccess));
+  const groups = [...new Set(visibleMetrics.map(reportGroup))];
+  const selectedGroup = groups.includes(group) ? group : groups[0] || '';
+  const groupPicker = { groups, selected: selectedGroup, onChange: setGroup };
+  const scopedEntry = correction?.date === selectedDate ? correction : null;
+  useEffect(() => {
+    setCorrection((entry) => entry?.date === selectedDate ? entry : null);
+  }, [selectedDate]);
+  function openEntry(metric, date) {
+    setGroup(reportGroup(metric));
+    setCorrection({ metricId: metric.id, date });
+    setTab('Enter figures');
+    if (selectedDate !== date) onDateChange(date);
+  }
   const tabs = [
     'Enter figures',
+    'Weekly history',
     ...(access.edit ? ['Import Excel'] : []),
     ...(access.manage ? ['Manage measures'] : []),
   ];
@@ -429,30 +463,56 @@ export default function Reporting(props) {
     <div className="rp-report">
       <nav className="rp-modes" aria-label="Reporting tools">
         {tabs.map((t) => (
-          <button key={t} aria-pressed={t === tab} onClick={() => setTab(t)}>
+          <button key={t} aria-pressed={t === tab} onClick={() => {
+            setCorrection(null);
+            setTab(t);
+          }}>
             {t}
           </button>
         ))}
       </nav>
-      {tab === 'Enter figures' && <EntryForm key={selectedDate} {...props} />}
+      {tab === 'Enter figures' && (
+        <EntryForm
+          key={scopedEntry ? `${selectedDate}/${scopedEntry.metricId}` : selectedDate}
+          {...props}
+          metrics={visibleMetrics}
+          historyObservations={historyObservations}
+          groupPicker={groupPicker}
+          selectedGroup={selectedGroup}
+          correction={scopedEntry}
+          onOpenEntry={onDateChange && openEntry}
+          onCloseEntry={() => setCorrection(null)}
+        />
+      )}
+      {tab === 'Weekly history' && (
+        <WeeklyHistory
+          {...{ access, selectedDate, selectedGroup, onOpenScoreboard }}
+          metrics={visibleMetrics}
+          observations={historyObservations}
+          groupPicker={<GroupPicker {...groupPicker} />}
+          ready={props.ready}
+          loadError={props.loadError}
+          onCorrect={onDateChange && openEntry}
+        />
+      )}
       {tab === 'Import Excel' && access.edit && (
         <div className="rp-panel">
           <ImportPanel
             {...{
               access,
-              metrics,
               observations,
               selectedDate,
               onDateChange,
               onSave,
             }}
+            metrics={visibleMetrics}
             observationsYear={loadedYear}
             observationsReady={props.ready}
           />
         </div>
       )}
       {tab === 'Manage measures' && access.manage && (
-        <MetricManager {...{ metrics, onWrite, access }} />
+        <MetricManager {...{ onWrite, access }} metrics={visibleMetrics} />
       )}
     </div>
   );

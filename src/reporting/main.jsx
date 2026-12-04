@@ -2,6 +2,12 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Scoreboard from './Scoreboard.jsx';
 import Reporting from './Reporting.jsx';
+import WeekNavigator from './WeekNavigator.jsx';
+import {
+  readWorkspaceRoute,
+  workspaceUrl,
+  yearsToLoad,
+} from './workspace-route.mjs';
 import {
   centralToday,
   exampleClient,
@@ -13,23 +19,12 @@ import {
 } from './client.mjs';
 import { isReportingDate } from '../../functions/reporting/model.js';
 import './workspace.css';
+import './history.css';
 
-function currentPage() {
-  if (standalone)
-    return location.hash === '#reporting' ? 'reporting' : 'scoreboard';
-  return location.pathname.startsWith('/reporting') &&
-    !location.pathname.endsWith('.html')
-    ? 'reporting'
-    : 'scoreboard';
+function workspaceToday() {
+  return preview ? '2026-12-04' : centralToday();
 }
-function initialDate() {
-  const requested = new URLSearchParams(location.search).get('date');
-  return isReportingDate(requested)
-    ? requested
-    : preview
-      ? '2026-12-04'
-      : centralToday();
-}
+
 function Brand() {
   return (
     <div className="rp-brand">
@@ -117,38 +112,33 @@ function Login() {
 }
 
 function Workspace({ client, auth }) {
-  const [page, setPage] = useState(currentPage);
-  const [date, setDate] = useState(initialDate);
+  const today = workspaceToday();
+  const [{ page, date }, setRoute] = useState(() =>
+    readWorkspaceRoute(new URL(location.href), standalone, today),
+  );
   const [snapshot, setSnapshot] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [loading, setLoading] = useState(true);
   const year = date.slice(0, 4);
-  const withPreviousYear = page === 'scoreboard';
   const version = useRef(0);
   const currentRequestKey = useRef('');
-  const spillover = withPreviousYear && date.slice(5, 7) === '01';
-  const requestKey = [year, withPreviousYear, spillover].join('/');
+  const requestKey = yearsToLoad(page, date).join('/');
   currentRequestKey.current = requestKey;
   const load = useCallback(async () => {
     const id = ++version.current;
     setLoading(true);
     setLoadError('');
     try {
-      const [result, extra, boundary] = await Promise.all([
-        client.load(year),
-        withPreviousYear ? client.load(String(Number(year) - 1)) : null,
-        spillover ? client.load(String(Number(year) - 2)) : null,
-      ]);
+      const [result, ...earlierYears] = await Promise.all(
+        requestKey.split('/').map((requestedYear) => client.load(requestedYear)),
+      );
       if (version.current !== id || currentRequestKey.current !== requestKey)
         return;
       setSnapshot({
         ...result,
         year,
         requestKey,
-        previous: [
-          ...(boundary?.observations || []),
-          ...(extra?.observations || []),
-        ],
+        previous: earlierYears.flatMap((priorYear) => priorYear.observations),
       });
     } catch (e) {
       if (version.current === id && currentRequestKey.current === requestKey) {
@@ -160,7 +150,7 @@ function Workspace({ client, auth }) {
       if (version.current === id && currentRequestKey.current === requestKey)
         setLoading(false);
     }
-  }, [client, year, withPreviousYear, spillover, requestKey]);
+  }, [client, year, requestKey]);
   useEffect(() => {
     load().catch(() => {});
     return () => {
@@ -168,7 +158,9 @@ function Workspace({ client, auth }) {
     };
   }, [load]);
   useEffect(() => {
-    const back = () => setPage(currentPage());
+    const back = () => {
+      setRoute(readWorkspaceRoute(new URL(location.href), standalone, workspaceToday()));
+    };
     window.addEventListener('popstate', back);
     window.addEventListener('hashchange', back);
     return () => {
@@ -181,21 +173,23 @@ function Workspace({ client, auth }) {
       (page === 'scoreboard' ? 'Central Scoreboard' : 'Central Reporting') +
       ' · CrossPointe';
   }, [page]);
-  function changePage(next) {
-    const url = new URL(location.href);
-    if (standalone) {
-      setPage(next);
-      location.hash = next;
+  function navigate(nextPage, nextDate) {
+    if (!isReportingDate(nextDate) || (page === nextPage && date === nextDate))
       return;
+    const next = { page: nextPage, date: nextDate };
+    const url = workspaceUrl(new URL(location.href), next, standalone);
+    if (standalone) {
+      location.hash = url.hash;
     } else {
-      url.pathname = '/' + next;
-      url.searchParams.set('date', date);
+      history.pushState({}, '', url);
     }
-    history.pushState({}, '', url);
-    setPage(next);
+    setRoute(next);
   }
-  function changeDate(value) {
-    if (isReportingDate(value)) setDate(value);
+  function changePage(nextPage) {
+    navigate(nextPage, date);
+  }
+  function changeDate(nextDate) {
+    navigate(page, nextDate);
   }
   const reloadRef = useRef(load);
   reloadRef.current = load;
@@ -270,15 +264,11 @@ function Workspace({ client, auth }) {
               </p>
             )}
           </div>
-          <label>
-            As of
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => changeDate(e.target.value)}
-              aria-label="As of date"
-            />
-          </label>
+          <WeekNavigator
+            selectedDate={date}
+            today={today}
+            onDateChange={changeDate}
+          />
         </div>
         {privateHistory && (
           <details className="rp-history-sources">
@@ -341,8 +331,7 @@ function Workspace({ client, auth }) {
               metrics={snapshot.metrics}
               observations={[...snapshot.previous, ...snapshot.observations]}
               selectedDate={date}
-              today={centralToday()}
-              onDateChange={changeDate}
+              today={today}
               access={snapshot.access}
             />
           </div>
@@ -351,7 +340,14 @@ function Workspace({ client, auth }) {
           <Reporting
             metrics={snapshot.metrics}
             observations={data?.observations || []}
+            historyObservations={data ? [...data.previous, ...data.observations] : []}
             access={snapshot.access}
+            loadError={loadError}
+            onOpenScoreboard={
+              snapshot.access.scoreboardView
+                ? (cutoff) => navigate('scoreboard', cutoff)
+                : undefined
+            }
             selectedDate={date}
             loadedYear={data?.year || ''}
             ready={!!data && !loading && !loadError}

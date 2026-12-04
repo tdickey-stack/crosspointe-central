@@ -1,10 +1,11 @@
 import React, { useId, useMemo, useState } from 'react';
+import { CREATIVE_BOARD, isCreativeMetricId } from '../../functions/reporting/creative-model.js';
 import {
   deriveReportingObservations, isFinanceMetric, isMetricDate, isMetricValue, isReportingDate, WHOLE_CHURCH_BOARD,
 } from '../../functions/reporting/model.js';
 import {
   comparableRosterPoints, comparePeriods, formatValue, groupAttendanceAverage, groupAttendanceCoverage,
-  hasCompleteGroupCoverage, isSnapshotMetric as isYtd, previousMonthEnd, reportingSunday, timestamp,
+  hasCompleteGroupCoverage, isSnapshotMetric as isYtd, lastClosedMonthEnd, monthLabel, previousMonthEnd, reportingSunday, timestamp,
   WEEK, weeklyAverage,
 } from './comparisons.mjs';
 import PeriodDetails, { ReadingDelta } from './PeriodComparisons.jsx';
@@ -76,13 +77,24 @@ function historyFor(series, id, cutoff) {
   return (series.get(id) ?? []).filter(({ date }) => date <= cutoff);
 }
 
+function creativeHistory(series, id, closedMonth) {
+  const start = new Date(timestamp(closedMonth));
+  start.setUTCMonth(start.getUTCMonth() - 11, 1);
+  const startDate = start.toISOString().slice(0, 10);
+  return historyFor(series, id, closedMonth).filter(({ date }) => date >= startDate);
+}
+
 function periodKey(metric, date) {
   if (isYtd(metric)) return date.slice(0, 4);
   if (metric.cadence === 'weekly') return reportingSunday(date);
   return date.slice(0, metric.cadence === 'monthly' ? 7 : 4);
 }
 
-export function currentReading(metric, series, cutoff) {
+export function currentReading(metric, series, cutoff, today) {
+  if (isCreativeMetricId(metric.id)) {
+    const date = lastClosedMonthEnd(cutoff, today);
+    return series.get(metric.id)?.find((point) => point.date === date);
+  }
   const period = periodKey(metric, cutoff);
   return historyFor(series, metric.id, cutoff).filter(({ date }) => periodKey(metric, date) === period).at(-1);
 }
@@ -186,7 +198,8 @@ function readingComparisons(point, metric, series, cutoff, today, weeklyBaseline
     : metric.cadence === 'monthly' ? 'month' : 'week';
   const points = comparableRosterPoints(metric, series.get(metric.id) ?? [], point);
   const groupAttendance = metric.id === 'group-attendance';
-  const comparisonDate = groupAttendance ? point.date : cutoff;
+  const creative = isCreativeMetricId(metric.id);
+  const comparisonDate = groupAttendance || creative ? point.date : cutoff;
   const comparablePoints = groupAttendance ? points.filter(({ date }) => weekday(date) === weekday(point.date)) : points;
   const { priorWeek, priorYear } = comparePeriods(metric, comparablePoints, comparisonDate, period);
   const canColorWith = (dates) => !groupAttendance || hasCompleteGroupCoverage(series, [point.date, ...dates]);
@@ -213,11 +226,14 @@ function readingComparisons(point, metric, series, cutoff, today, weeklyBaseline
     add(priorWeek?.value, sunday ? 'vs. prior Sunday' : 'vs. prior week', canColorWith([priorWeek?.date]));
   }
   if (period === 'month') {
-    const priorMonthKey = previousMonthEnd(cutoff).slice(0, 7);
+    const priorMonthKey = previousMonthEnd(comparisonDate).slice(0, 7);
     const priorMonth = points.filter(({ date }) => date.startsWith(priorMonthKey)).at(-1);
-    if (priorMonth) add(priorMonth.value, `vs. prior month (${shortDate.format(timestamp(priorMonth.date))})`);
+    if (priorMonth) add(priorMonth.value, creative
+      ? `vs. ${monthWithYear.format(timestamp(priorMonth.date))}`
+      : `vs. prior month (${shortDate.format(timestamp(priorMonth.date))})`);
   }
-  const yearLabel = period === 'week' ? 'vs. same week last year'
+  const yearLabel = creative && priorYear?.date ? `vs. ${monthWithYear.format(timestamp(priorYear.date))}`
+    : period === 'week' ? 'vs. same week last year'
     : period === 'month' ? 'vs. same month last year' : 'vs. same time last year';
   add(priorYear?.value, yearLabel, canColorWith([priorYear?.date]));
   return comparisons;
@@ -292,24 +308,28 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline }) {
 }
 
 function MetricCard({ metric, series, cutoff, today, weeklyBaseline }) {
-  const point = currentReading(metric, series, cutoff);
+  const point = currentReading(metric, series, cutoff, today);
+  const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
   const weeklyGiving = metric.id === 'offering';
   const groupAttendance = metric.id === 'group-attendance';
-  const trendTitle = weeklyGiving ? 'Giving trend' : groupAttendance && 'Group attendance trend';
+  const trendTitle = closedMonth ? 'Monthly trend' : weeklyGiving ? 'Giving trend' : groupAttendance && 'Group attendance trend';
+  const trend = closedMonth ? creativeHistory(series, metric.id, closedMonth)
+    : trendTitle && historyFor(series, metric.id, cutoff).slice(-12);
   return (
-    <article className="scoreboard-card scoreboard-metric">
-      <div className="scoreboard-metric-caption">{weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>
+    <article className={'scoreboard-card scoreboard-metric' + (closedMonth ? ' scoreboard-creative-metric' : '')}>
+      {!closedMonth && <div className="scoreboard-metric-caption">{weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>}
       <h3>{metric.name}</h3>
       <ReportedValue {...{ point, metric, series, cutoff, today, weeklyBaseline }} />
-      {groupAttendance ? <GroupAttendanceReport point={point} series={series} /> : <small><ReadingDate point={point} /></small>}
+      {closedMonth ? <small><time dateTime={closedMonth}>{monthLabel(closedMonth)}</time>{!point && ' · Not reported'}</small>
+        : groupAttendance ? <GroupAttendanceReport point={point} series={series} /> : <small><ReadingDate point={point} /></small>}
       {metric.description && <p className="scoreboard-metric-description">{metric.description}</p>}
-      {trendTitle && (
+      {trendTitle && (!closedMonth || trend.length > 1) && (
         <div className="scoreboard-metric-trend">
           <h4>{trendTitle}</h4>
-          <Trend points={historyFor(series, metric.id, cutoff).slice(-12)} metric={metric} compact />
+          <Trend points={trend} metric={metric} compact />
         </div>
       )}
-      <PeriodDetails metrics={[metric]} series={series} cutoff={cutoff} today={today} />
+      {!closedMonth && <PeriodDetails metrics={[metric]} series={series} cutoff={cutoff} today={today} />}
     </article>
   );
 }
@@ -392,13 +412,20 @@ function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline }) 
   );
 }
 
-function MetricHistory({ metric, series, cutoff }) {
-  const points = historyFor(series, metric.id, cutoff).filter(({ date }) => date.startsWith(cutoff.slice(0, 4)));
+function MetricHistory({ metric, series, cutoff, today }) {
+  const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
+  const points = closedMonth ? creativeHistory(series, metric.id, closedMonth)
+    : historyFor(series, metric.id, cutoff).filter(({ date }) => date.startsWith(cutoff.slice(0, 4)));
   return (
     <section className="scoreboard-card scoreboard-history" aria-label={`${metric.name} history`}>
       <header className="scoreboard-card-header"><h2>{metric.name}</h2><span>{cadenceLabel(metric)}</span></header>
       {metric.description && <p className="scoreboard-metric-description">{metric.description}</p>}
-      <p className="scoreboard-history-scope">{cutoff.slice(0, 4)} reports through {shortDate.format(timestamp(cutoff))}</p>
+      <p className="scoreboard-history-scope">{closedMonth
+        ? `12 months through ${monthLabel(closedMonth)}`
+        : `${cutoff.slice(0, 4)} reports through ${shortDate.format(timestamp(cutoff))}`}</p>
+      {closedMonth && points.at(-1)?.date !== closedMonth && (
+        <p className="scoreboard-history-scope">No report for {monthLabel(closedMonth)}.</p>
+      )}
       {points.length ? (
         <>
           <div className="scoreboard-history-trend"><Trend points={points} metric={metric} /></div>
@@ -417,17 +444,17 @@ function MetricHistory({ metric, series, cutoff }) {
             </table>
           </div>
         </>
-      ) : <p className="scoreboard-empty">No reports for this metric.</p>}
+      ) : <p className="scoreboard-empty">{closedMonth ? 'No monthly history in this period.' : 'No reports for this metric.'}</p>}
     </section>
   );
 }
 
-function CoachBoard({ metrics, series, cutoff }) {
+function CoachBoard({ metrics, series, cutoff, today, creativeSources }) {
   const [selected, setSelected] = useState('');
   const current = metrics.find(({ id }) => id === selected) ?? metrics.find(({ id }) => id === 'total-sunday') ?? metrics[0];
   if (!current) return <p className="scoreboard-card scoreboard-empty">No metrics are configured for this scoreboard.</p>;
   return (
-    <div className="scoreboard-coach">
+    <div className={'scoreboard-coach' + (metrics.some((metric) => isCreativeMetricId(metric.id)) ? ' scoreboard-creative-coach' : '')}>
       <section className="scoreboard-card scoreboard-coach-metrics" aria-label="All metrics">
         <header className="scoreboard-card-header"><h2>All metrics</h2></header>
         <label className="scoreboard-metric-select">
@@ -438,7 +465,7 @@ function CoachBoard({ metrics, series, cutoff }) {
         </label>
         <div className="scoreboard-metric-options" role="group" aria-label="Metric history">
           {metrics.map((metric) => {
-            const point = currentReading(metric, series, cutoff);
+            const point = currentReading(metric, series, cutoff, today);
             return (
               <button key={metric.id} type="button" aria-pressed={metric.id === current.id} onClick={() => setSelected(metric.id)}>
                 <span>{metric.name}<small><ReadingDate point={point} /></small></span>
@@ -448,12 +475,22 @@ function CoachBoard({ metrics, series, cutoff }) {
           })}
         </div>
       </section>
-      <MetricHistory key={current.id} metric={current} series={series} cutoff={cutoff} />
+      <div className="scoreboard-history-column">
+        <MetricHistory key={current.id} {...{ metric: current, series, cutoff, today }} />
+        {creativeSources.length > 0 && (
+          <nav className="scoreboard-source-reports" aria-label="Creative tracker reports">
+            <h3>Creative tracker</h3>
+            <ul>{creativeSources.map(({ title, url }) => (
+              <li key={url}><a href={url} target="_blank" rel="noreferrer">{title}</a></li>
+            ))}</ul>
+          </nav>
+        )}
+      </div>
     </div>
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access }) {
+export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access, creativeSources = [] }) {
   const [selectedBoard, setSelectedBoard] = useState(WHOLE_CHURCH_ID);
   const [view, setView] = useState('player');
   const [weeklyBaseline, setWeeklyBaseline] = useState('year');
@@ -464,6 +501,8 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
   const boards = Array.from(groupedBoards.values()).sort((first, second) => boardOrder(first) - boardOrder(second));
   const board = groupedBoards.get(selectedBoard) ?? boards[0];
   if (!board || !isReportingDate(selectedDate)) return <p className="scoreboard-card scoreboard-empty">No scoreboard data is available.</p>;
+  const creativeMonth = board.id === CREATIVE_BOARD.toLowerCase() && board.metrics.some(({ id }) => isCreativeMetricId(id))
+    && lastClosedMonthEnd(selectedDate, today);
   return (
     <section className="scoreboard" aria-label="Ministry scoreboards">
       <div className="scoreboard-controls">
@@ -475,6 +514,12 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
           <button type="button" aria-pressed={view === 'coach'} onClick={() => setView('coach')}>Coach Mode</button>
         </div>
       </div>
+      {creativeMonth && (
+        <div className="scoreboard-month-scope">
+          <span>Latest completed month</span>
+          <h2><time dateTime={creativeMonth}>{monthLabel(creativeMonth)}</time></h2>
+        </div>
+      )}
       {view === 'player' && board.metrics.some((metric) => metric.featured && metric.cadence === 'weekly' && !isYtd(metric)) && (
         <label className="scoreboard-weekly-baseline">
           <span>Compare weekly values with</span>
@@ -485,7 +530,8 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
           </select>
         </label>
       )}
-      {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} />}
+      {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} today={today}
+        creativeSources={creativeMonth ? creativeSources : []} />}
       {view === 'player' && <PlayerBoard metrics={board.metrics} series={series} cutoff={selectedDate} today={today} board={board.label} weeklyBaseline={weeklyBaseline} />}
     </section>
   );

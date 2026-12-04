@@ -128,6 +128,8 @@ import {
 import admin from "firebase-admin";
 import {syncWorkflowReporting} from "./reporting/pco.js";
 import {syncGroupsReporting} from "./reporting/groups-sync.js";
+import {syncCreativeReporting} from "./reporting/creative-sync.js";
+import {createReportingStore} from "./reporting/store.js";
 import {createReportingHandler} from "./reporting/handler.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
@@ -2184,6 +2186,16 @@ export const centralReportingGroupsSync = onSchedule({
   if (result.status === "synced") {
     console.info("Central Reporting Groups sync", result.date, result.observations);
   }
+});
+
+export const centralReportingCreativeSync = onSchedule({
+  schedule: "15 8 * * *", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
+}, async (event) => {
+  const results = await syncCreativeReporting({
+    store: createReportingStore(firestore), now: new Date(event.scheduleTime),
+  });
+  if (Object.keys(results).length) console.info("Central Reporting Creative sync", results);
 });
 
 export const centralApprovalsApi = onRequest({

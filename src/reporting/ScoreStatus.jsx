@@ -1,9 +1,11 @@
 import React from 'react';
+import { isCreativeNetMetric } from '../../functions/reporting/creative-model.js';
 
 const higherIsBetter = new Set([
   'total-sunday', 'combined-worship', 'children', 'first-service', 'second-service', 'offering', 'baptisms',
   'group-members', 'group-attendance', 'groups-small-members', 'groups-active-adults-90d',
   'groups-small-attendees-90d', 'groups-small-visits-90d',
+  'creative-web-users', 'creative-newsletter-open-rate', 'creative-yt-engagement', 'creative-yt-net',
 ]);
 export const changeDescriptions = {
   good: 'Above comparison range', monitor: 'Within comparison range', bad: 'Below comparison range',
@@ -13,6 +15,7 @@ export const monitorPercent = 5;
 
 export function changeStatus(metric, value, reference) {
   if (!higherIsBetter.has(metric.id) || !Number.isFinite(value) || !Number.isFinite(reference) || reference <= 0) return null;
+  if (isCreativeNetMetric(metric.id) && value < 0) return null;
   // Multiplication avoids rounding the percentage before classifying the reading.
   const actual = value * 100;
   const allowance = Number.EPSILON * Math.max(Math.abs(actual), reference * 100) * 4;

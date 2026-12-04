@@ -11,6 +11,7 @@ import {
 import {
   centralToday,
   exampleClient,
+  exampleToday,
   getAuth,
   preview,
   privateHistory,
@@ -22,7 +23,7 @@ import './workspace.css';
 import './history.css';
 
 function workspaceToday() {
-  return preview ? '2026-12-04' : centralToday();
+  return preview ? exampleToday : centralToday();
 }
 
 function Brand() {
@@ -122,7 +123,7 @@ function Workspace({ client, auth }) {
   const year = date.slice(0, 4);
   const version = useRef(0);
   const currentRequestKey = useRef('');
-  const requestKey = yearsToLoad(page, date).join('/');
+  const requestKey = yearsToLoad(page, date, today).join('/');
   currentRequestKey.current = requestKey;
   const load = useCallback(async () => {
     const id = ++version.current;
@@ -332,12 +333,14 @@ function Workspace({ client, auth }) {
               observations={[...snapshot.previous, ...snapshot.observations]}
               selectedDate={date}
               today={today}
+              creativeSources={snapshot.creativeSources}
               access={snapshot.access}
             />
           </div>
         )}
         {page === 'reporting' && snapshot?.access.reportingView && (
           <Reporting
+            today={today}
             metrics={snapshot.metrics}
             observations={data?.observations || []}
             historyObservations={data ? [...data.previous, ...data.observations] : []}

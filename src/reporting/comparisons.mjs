@@ -79,6 +79,17 @@ export function previousMonthEnd(date) {
   return shiftDays(`${date.slice(0, 7)}-01`, -1);
 }
 
+export function lastClosedMonthEnd(asOf, today) {
+  // A historical month-end can include that whole day. Today's reporting day is still in progress.
+  if (today && asOf >= today) return previousMonthEnd(today);
+  return asOf === lastOfMonth(asOf) ? asOf : previousMonthEnd(asOf);
+}
+
+const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+export function monthLabel(date) {
+  return monthFormat.format(timestamp(date));
+}
+
 function rangeFor(date, period, full) {
   if (period === 'week') return { start: reportingSunday(date), end: date };
   const end = full ? periodEnd(date, period) : date;

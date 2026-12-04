@@ -236,6 +236,23 @@ a:focus-visible {
 .rp-panel-head label {
   max-width: 260px;
 }
+.rp-creative-entry-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 24px;
+  border-top: 1px solid var(--rp-line);
+  padding: 16px 0;
+}
+.rp-creative-entry-controls > div {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+.rp-creative-entry-controls label {
+  min-width: 145px;
+}
 .rp-report small {
   font-size: 12px;
   color: var(--rp-muted);

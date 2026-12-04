@@ -1,3 +1,5 @@
+import { isCreativeMetricId } from '../../functions/reporting/creative-model.js';
+import { creativeTrackerSources } from '../../functions/reporting/creative-sources.js';
 import {
   BUILTIN_METRICS,
   canonicalMetricLabels,
@@ -18,16 +20,8 @@ export const preview =
   (localHosts.includes(location.hostname) &&
     new URLSearchParams(location.search).get('preview') === '1');
 
-export function centralToday(now = new Date()) {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Chicago',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const part = (name) => parts.find((item) => item.type === name).value;
-  return [part('year'), part('month'), part('day')].join('-');
-}
+export { currentReportingDate as centralToday } from '../../functions/reporting/calendar.js';
+export const exampleToday = '2026-12-04';
 
 export function precedingSunday(date) {
   const day = new Date(date + 'T12:00:00Z');
@@ -102,10 +96,17 @@ function exampleData() {
       observations.push({ metricId, date, value, source: 'Illustrative Groups data', revision: 1 });
     }
   }
-  return {
-    metrics,
-    observations,
-  };
+  for (const [date, users, deliveries, opens, views, likes, shares, comments, net] of [
+    ['2026-10-31', 810, 300, 199, 3200, 86, 11, 5, 8],
+    ['2026-11-30', 940, 320, 224, 3570, 94, 14, 9, 12],
+  ]) {
+    for (const [key, value] of Object.entries({
+      'web-users': users, 'newsletter-delivered': deliveries, 'newsletter-opens': opens,
+      'yt-views': views, 'yt-likes': likes, 'yt-shares': shares, 'yt-comments': comments,
+      'yt-net': net,
+    })) observations.push({ metricId: 'creative-' + key, value, date, source: 'Illustrative Creative data', revision: 1 });
+  }
+  return { metrics, observations };
 }
 let memory = null;
 function readSavedExample(saved) {
@@ -115,7 +116,7 @@ function readSavedExample(saved) {
     if (builtin && metric.revision === 0) return { ...builtin, revision: 0 };
     return canonicalMetricLabels(metric);
   });
-  // Older local previews saved a full catalog before Groups was available.
+  // A saved preview can predate a newly added ministry.
   const existing = new Set(data.metrics.map(({ id }) => id));
   for (const metric of BUILTIN_METRICS) {
     if (!existing.has(metric.id)) data.metrics.push({ ...metric, revision: 0 });
@@ -164,6 +165,7 @@ export function exampleClient() {
         metrics,
         observations: [...rows, ...deriveReportingObservations(rows)],
         access: demoAccess,
+        creativeSources: creativeTrackerSources(privateHistory?.creativeTrackerId),
       };
     },
     async write(request) {
@@ -183,6 +185,7 @@ export function exampleClient() {
             !metric ||
             metric.derived ||
             !isMetricDate(metric, date) ||
+            (isCreativeMetricId(metricId) && date.slice(0, 7) >= exampleToday.slice(0, 7)) ||
             !isMetricValue(metric, value)
           ) {
             throw Error(

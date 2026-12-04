@@ -4,10 +4,19 @@ import {
   isFinanceMetric,
   isMetricDate,
   isMetricValue,
-  isReportingDate,
   isReportingSunday,
   reportingMetricAliases,
 } from "../../functions/reporting/model.js";
+
+import {
+  CREATIVE_SHEET_COLUMNS,
+  CREATIVE_SHEET_NAME,
+  currentReportingDate,
+  readCreativeHistoryRows,
+  workbookDate,
+} from "../../functions/reporting/creative-sheet.js";
+
+export {currentReportingDate, workbookDate};
 
 export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
 const MAX_XML_BYTES = 12 * 1024 * 1024;
@@ -22,7 +31,7 @@ const STYLES_PATH = "xl/styles.xml";
 const WORKSHEETS_PATH = /^xl\/worksheets\/[a-z0-9_.-]+\.xml$/i;
 const UTF8 = new TextDecoder("utf-8", {fatal: true});
 const DAY_MS = 86_400_000;
-const REPORT_TIME_ZONE = "America/Chicago";
+const LEGACY_COLUMNS = CREATIVE_SHEET_COLUMNS.slice(0, 26);
 
 const snapshotColumns = [
   ["C", "budget-ytd"],
@@ -37,17 +46,6 @@ const financialMetricIdsByName = new Map(BUILTIN_METRICS.filter(isFinanceMetric)
     .map((name) => [normalText(name), metric.id])));
 const present = (value) => value !== undefined && value !== null && value !== "";
 const observationKey = ({metricId, date}) => `${date}/${metricId}`;
-
-export function currentReportingDate(now = new Date()) {
-  const dateParts = new Intl.DateTimeFormat("en-US", {
-    timeZone: REPORT_TIME_ZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(now);
-  const part = (name) => dateParts.find(({type}) => type === name).value;
-  return `${part("year")}-${part("month")}-${part("day")}`;
-}
 
 function zipDirectory(view) {
   // Sheet XML can use ordinary ZIP records. ZIP64 and split archives are
@@ -177,7 +175,7 @@ function percentageStyles(root) {
   return styles;
 }
 
-function worksheetRows(root, strings, percentStyles) {
+function worksheetRows(root, strings, percentStyles, columns) {
   const rows = [];
   let number = 0;
   const rowNodes = childNamed(root, "sheetData")?.children ?? [];
@@ -187,15 +185,16 @@ function worksheetRows(root, strings, percentStyles) {
     number = Number(row.getAttribute("r")) || number + 1;
     const cells = {};
     const percentColumns = [];
-    let previousColumn = "@";
+    let nextColumnIndex = 0;
     for (const cell of row.children) {
       if (cell.localName !== "c") continue;
       const reference = cell.getAttribute("r");
       const column = reference
         ? /^([A-Z]+)\d+$/.exec(reference)?.[1]
-        : String.fromCharCode(previousColumn.charCodeAt(0) + 1);
-      previousColumn = column?.length === 1 ? column : "Z";
-      if (!column || column.length !== 1 || column < "A" || column > "Z") continue;
+        : columns[nextColumnIndex];
+      const index = columns.indexOf(column);
+      nextColumnIndex = index < 0 ? columns.length : index + 1;
+      if (index < 0) continue;
       const value = cellValue(cell, strings);
       if (!present(value)) continue;
       cells[column] = value;
@@ -239,29 +238,12 @@ export function readReportingWorkbook(input) {
     if (!path) return [];
     const sheetData = xml.get(path);
     if (!sheetData) throw new Error("A worksheet is missing from this workbook.");
-    return [{
-      name: sheet.getAttribute("name") || "Worksheet",
-      rows: worksheetRows(xmlRoot(sheetData, "worksheet"), strings, percentStyles),
-    }];
+    const name = sheet.getAttribute("name") || "Worksheet";
+    const columns = name === CREATIVE_SHEET_NAME ? CREATIVE_SHEET_COLUMNS : LEGACY_COLUMNS;
+    return [{name, rows: worksheetRows(xmlRoot(sheetData, "worksheet"), strings, percentStyles, columns)}];
   });
   const epoch = childNamed(workbook, "workbookPr")?.getAttribute("date1904");
   return {sheets, date1904: epoch === "1" || epoch === "true"};
-}
-
-export function workbookDate(value, date1904 = false) {
-  if (typeof value === "number" && Number.isFinite(value)) {
-    const days = Math.floor(value);
-    if (days < (date1904 ? 0 : 1) || (!date1904 && days === 60) || days > 2_958_465) return undefined;
-    const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, days < 60 ? 31 : 30);
-    const iso = new Date(epoch + days * DAY_MS).toISOString().slice(0, 10);
-    return isReportingDate(iso) ? iso : undefined;
-  }
-  if (typeof value !== "string") return undefined;
-  const text = value.trim();
-  const iso = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}.*)?$/.exec(text)?.[1];
-  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
-  const date = iso ?? (us && `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`);
-  return isReportingDate(date) ? date : undefined;
 }
 
 function minuteOfDay(value) {
@@ -385,7 +367,7 @@ function readMetricRows(rows, columns, date1904, today, result) {
 
 export function extractWorkbookObservations(workbook, today = currentReportingDate()) {
   const result = {dated: [], weekly: [], invalid: 0, recognized: 0, correctedYears: []};
-  for (const {rows} of workbook.sheets) {
+  for (const {name, rows} of workbook.sheets) {
     const heading = rows.find(({number}) => number === 1)?.cells ?? {};
     const labels = rows.find(({number}) => number === 2)?.cells ?? {};
     const fields = Object.fromEntries(Object.entries(heading).map(([column, value]) => [normalText(value), column]));
@@ -401,6 +383,10 @@ export function extractWorkbookObservations(workbook, today = currentReportingDa
       readWeeklyRows(rows, result);
     } else if (fields.date && fields.metric && fields.value) {
       readMetricRows(rows, fields, workbook.date1904, today, result);
+    } else if (name === CREATIVE_SHEET_NAME) {
+      const creative = readCreativeHistoryRows(rows, {date1904: workbook.date1904, today});
+      for (const entry of creative.dated) result.dated.push(entry);
+      result.invalid += creative.invalid;
     } else {
       continue;
     }

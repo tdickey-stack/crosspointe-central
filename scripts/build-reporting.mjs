@@ -82,6 +82,8 @@ if (output) {
       });
     }
     const safe = JSON.stringify({
+      ...(data.creativeTrackerId && /^[\w-]{1,256}$/.test(data.creativeTrackerId)
+        ? { creativeTrackerId: data.creativeTrackerId } : {}),
       coverage: data.coverage,
       sources,
       observations,

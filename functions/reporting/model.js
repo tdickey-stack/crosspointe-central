@@ -1,5 +1,14 @@
 /* eslint-disable require-jsdoc */
 
+import {
+  CREATIVE_METRICS,
+  deriveCreativeObservations,
+  isCreativeEngagementMetric,
+  isCreativeMetricId,
+  isCreativeNetMetric,
+} from "./creative-model.js";
+
+export {CREATIVE_BOARD} from "./creative-model.js";
 export const WHOLE_CHURCH_BOARD = "Whole Church";
 export const GROUPS_BOARD = "Groups";
 export const STEWARDSHIP_BOARD = "Stewardship";
@@ -112,6 +121,7 @@ export const BUILTIN_METRICS = [
   {id: "baptisms", name: "Baptisms YTD", ministry: baptisms,
     cadence: "annual", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, baptisms]},
+  ...CREATIVE_METRICS,
 ];
 
 export function reportingMetricAliases(metric) {
@@ -145,6 +155,13 @@ export function isReportingSunday(date) {
     new Date(date + "T00:00:00.000Z").getUTCDay() === 0;
 }
 
+export function isReportingMonthEnd(date) {
+  if (!isReportingDate(date)) return false;
+  const next = new Date(date + "T00:00:00.000Z");
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.getUTCDate() === 1;
+}
+
 const sundayMetricIds = new Set(BUILTIN_METRICS
     .filter((metric) => metric.cadence === "weekly" &&
       metric.ministry !== GROUPS_BOARD)
@@ -157,6 +174,7 @@ export function isYearEndSnapshotDate(metric, date) {
 }
 
 export function isMetricDate(metric, date) {
+  if (isCreativeMetricId(metric.id)) return isReportingMonthEnd(date);
   if (!isReportingDate(date)) return false;
   if (!sundayMetricIds.has(metric.id) || isReportingSunday(date)) return true;
   return isYearEndSnapshotDate(metric, date);
@@ -164,9 +182,14 @@ export function isMetricDate(metric, date) {
 
 export function isMetricValue(metric, value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return false;
-  if (metric.unit === "count") return Number.isSafeInteger(value) && value >= 0;
+  if (metric.unit === "count") {
+    return Number.isSafeInteger(value) &&
+      (value >= 0 || isCreativeNetMetric(metric.id));
+  }
   if (metric.unit === "percent") {
-    return value >= 0 && (value <= 100 || metric.id === "groups-worship-ratio");
+    return value >= 0 && (value <= 100 ||
+      metric.id === "groups-worship-ratio" ||
+      isCreativeEngagementMetric(metric.id));
   }
   return metric.unit === "currency" &&
     Math.abs(value) <= Number.MAX_SAFE_INTEGER / 100 &&
@@ -186,7 +209,11 @@ const attendanceInputs = new Set([
 
 export function deriveReportingObservations(observations) {
   const byDate = new Map();
+  const creativeRows = [];
   for (const row of observations) {
+    if (isCreativeMetricId(row.metricId) && isReportingMonthEnd(row.date)) {
+      creativeRows.push(row);
+    }
     if (!attendanceInputs.has(row.metricId)) continue;
     if (!byDate.has(row.date)) byDate.set(row.date, new Map());
     byDate.get(row.date).set(row.metricId, row);
@@ -232,5 +259,5 @@ export function deriveReportingObservations(observations) {
           `average worship attendance (${readings.length} Sundays)`});
     }
   }
-  return derived;
+  return derived.concat(deriveCreativeObservations(creativeRows));
 }

@@ -1,5 +1,6 @@
 /* eslint-disable require-jsdoc */
 
+import {creativeTrackerSources} from "./creative-sources.js";
 import {ReportingError, createReportingStore} from "./store.js";
 
 const viewLevels = ["view", "propose", "edit", "approve", "admin"];
@@ -91,7 +92,13 @@ export function createReportingHandler({firestore, auth}) {
       requireAccess(access, "view");
       if (request.method === "GET") {
         const year = request.query && request.query.year;
-        response.status(200).json(await store.list(year, access));
+        const report = await store.list(year, access);
+        if (access.scoreboardView) {
+          report.creativeSources = creativeTrackerSources(
+              process.env.REPORTING_CREATIVE_SHEET_ID,
+          );
+        }
+        response.status(200).json(report);
         return;
       }
 

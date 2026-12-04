@@ -1,6 +1,4 @@
 import { isReportingDate } from '../../functions/reporting/model.js';
-import { reportingSunday } from './comparisons.mjs';
-import { shiftReportingDays } from './weeks.mjs';
 
 // Local HTML copies can change their fragment without reloading the document.
 export function readWorkspaceRoute(url, standalone, today) {
@@ -23,18 +21,24 @@ export function workspaceUrl(current, { page, date }, standalone) {
   return url;
 }
 
-export function yearsToLoad(page, date) {
+export function yearsToLoad(page, date, today = date) {
   const year = Number(date.slice(0, 4));
   const years = [String(year)];
-  // Reporting shows four weeks. Early January can include dates in December.
-  const historyStart = shiftReportingDays(reportingSunday(date), -21);
-  if (year > 1000 && (page === 'scoreboard' || historyStart < year + '-01-01')) {
+  // January also needs December for the last closed month on Creative.
+  const january = date.slice(5, 7) === '01';
+  if (year > 1000 && (page === 'scoreboard' || january)) {
     years.push(String(year - 1));
   }
   // An early January reporting week can belong to December of last year,
   // making the year before that necessary for the scoreboard's annual comparisons.
-  if (year > 1001 && page === 'scoreboard' && date.slice(5, 7) === '01') {
+  if (year > 1001 && page === 'scoreboard' && january) {
     years.push(String(year - 2));
+  }
+  if (date > today) {
+    const closedYear = Number(today.slice(0, 4)) - (today.slice(5, 7) === '01' ? 1 : 0);
+    for (const required of page === 'scoreboard' ? [closedYear, closedYear - 1] : [closedYear]) {
+      if (required >= 1000 && !years.includes(String(required))) years.push(String(required));
+    }
   }
   return years;
 }

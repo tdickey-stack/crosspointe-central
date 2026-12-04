@@ -1,11 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
+  creativeMetricChannel, isCreativeEngagementMetric, isCreativeMetricId, isCreativeNetMetric,
+} from '../../functions/reporting/creative-model.js';
+import {
   isFinanceMetric,
   isMetricDate,
   isMetricValue,
+  isReportingDate,
   isYearEndSnapshotDate,
 } from '../../functions/reporting/model.js';
 import { precedingSunday } from './client.mjs';
+import { lastClosedMonthEnd, monthLabel } from './comparisons.mjs';
 import { canEditReportMetric, canViewReportMetric, formatReportValue, reportGroup } from './history.mjs';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
@@ -15,12 +20,12 @@ const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
 const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 const unique = (values) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
-const metricDate = (metric, date) =>
-  attendance.has(metric.id) ||
-  metric.ministry === 'Historical attendance' ||
-  (money.has(metric.id) && !isYearEndSnapshotDate(metric, date))
-    ? precedingSunday(date)
-    : date;
+function metricDate(metric, date, closedMonth) {
+  if (isCreativeMetricId(metric.id)) return closedMonth;
+  if (attendance.has(metric.id) || metric.ministry === 'Historical attendance' ||
+      (money.has(metric.id) && !isYearEndSnapshotDate(metric, date))) return precedingSunday(date);
+  return date;
+}
 const boardsFor = (text) => [
   ...new Set(
     text
@@ -46,11 +51,15 @@ function EntryForm({
   observations,
   historyObservations,
   selectedDate,
+  closedMonth,
   selectedGroup,
   groupPicker,
+  channel,
+  onChannelChange,
   correction,
   onOpenEntry,
   onCloseEntry,
+  onDateChange,
   onSave,
   access,
   loadedYear,
@@ -65,8 +74,16 @@ function EntryForm({
   const rows = entryMetrics.filter((metric) => correction
     ? metric.id === correction.metricId
     : reportGroup(metric) === selectedGroup);
-  const entryDate = (metric) => correction?.date ?? metricDate(metric, selectedDate);
-  const isEditable = (metric, date) => canEditReportMetric(metric, access) && isMetricDate(metric, date);
+  const showChannels = !correction && rows.some(({ id }) => isCreativeMetricId(id));
+  const channelFor = (metric) => creativeMetricChannel(metric.id) || 'Other measures';
+  const channels = showChannels ? [...new Set(rows.map(channelFor))] : [];
+  const selectedChannel = channels.includes(channel) ? channel : channels[0];
+  const displayedRows = showChannels ? rows.filter((metric) => channelFor(metric) === selectedChannel) : rows;
+  const showMonth = showChannels && displayedRows.some(({ id }) => isCreativeMetricId(id));
+  const priorYearMonth = isReportingDate(closedMonth) && ready && !closedMonth.startsWith(loadedYear + '-');
+  const entryDate = (metric) => correction?.date ?? metricDate(metric, selectedDate, closedMonth);
+  const isEditable = (metric, date) => canEditReportMetric(metric, access) && isMetricDate(metric, date) &&
+    (!isCreativeMetricId(metric.id) || date <= closedMonth);
   const entries = rows
     .filter((m) => Object.hasOwn(changes, m.id) && changes[m.id].raw !== '' &&
       isEditable(m, entryDate(m)) && entryDate(m).startsWith(loadedYear + '-'))
@@ -87,19 +104,13 @@ function EntryForm({
     setNotice('');
     setBusy(true);
     try {
-      const invalid = entries.find(
-        (e) =>
-          !isMetricValue(
-            metrics.find((m) => m.id === e.metricId),
-            e.value,
-          ),
-      );
-      if (invalid)
-        throw Error(
-          'Enter a valid value for ' +
-            metrics.find((m) => m.id === invalid.metricId).name +
-            '.',
-        );
+      for (const entry of entries) {
+        const metric = metrics.find((m) => m.id === entry.metricId);
+        if (!isMetricValue(metric, entry.value)) {
+          if (showChannels) onChannelChange(channelFor(metric));
+          throw Error(`Enter a valid value for ${metric.name}.`);
+        }
+      }
       const result = await onSave(entries);
       setChanges((old) =>
         Object.fromEntries(
@@ -143,9 +154,27 @@ function EntryForm({
           }} />
         )}
       </div>
+      {showChannels && (
+        <div className="rp-creative-entry-controls">
+          {showMonth && <div>
+            <small>Latest completed month</small>
+            <strong><time dateTime={closedMonth}>{monthLabel(closedMonth)}</time></strong>
+            {priorYearMonth && access.edit && onDateChange && (
+              <button className="rp-history-action" type="button" disabled={busy}
+                onClick={() => onDateChange(closedMonth)}>Enter {monthLabel(closedMonth)} figures</button>
+            )}
+          </div>}
+          <label>
+            Channel
+            <select value={selectedChannel} disabled={busy} onChange={(event) => onChannelChange(event.target.value)}>
+              {channels.map((name) => <option key={name}>{name}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {!ready && !loadError && <p role="status">Loading figures…</p>}
       <form onSubmit={submit}>
-        {rows.map((m) => {
+        {displayedRows.map((m) => {
           const date = entryDate(m);
           const yearEnd = isYearEndSnapshotDate(m, date);
           const period = yearEnd ? 'Year-end snapshot' :
@@ -170,7 +199,7 @@ function EntryForm({
                   </>
                 ) : ready && <small>Awaiting report</small>}
               </div>
-              {edit && ready && !inLoadedYear && onOpenEntry && (
+              {edit && ready && !inLoadedYear && onOpenEntry && !(showChannels && isCreativeMetricId(m.id)) && (
                 <button
                   className="rp-history-action"
                   type="button"
@@ -194,8 +223,8 @@ function EntryForm({
                         ? '0.01'
                         : 'any'
                   }
-                  min={m.unit === 'currency' ? undefined : 0}
-                  max={m.unit === 'percent' ? 100 : undefined}
+                  min={m.unit === 'currency' || isCreativeNetMetric(m.id) ? undefined : 0}
+                  max={m.unit === 'percent' && !isCreativeEngagementMetric(m.id) ? 100 : undefined}
                   value={changes[m.id]?.raw ?? ''}
                   placeholder={row ? 'Correction' : 'Enter value'}
                   onChange={(e) => {
@@ -221,7 +250,8 @@ function EntryForm({
               className="reporting-primary"
               disabled={!ready || busy || !entries.length}
             >
-              {busy ? 'Saving…' : 'Save entries'}
+              {busy ? 'Saving…' : showChannels && entries.length
+                ? `Save ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'Save entries'}
             </button>
           </div>
         )}
@@ -423,6 +453,7 @@ function MetricManager({ metrics, onWrite, access }) {
 export default function Reporting(props) {
   const [tab, setTab] = useState('Enter figures');
   const [group, setGroup] = useState('');
+  const [channel, setChannel] = useState('');
   const [correction, setCorrection] = useState(null);
   const {
     access,
@@ -444,6 +475,7 @@ export default function Reporting(props) {
   const selectedGroup = groups.includes(group) ? group : groups[0] || '';
   const groupPicker = { groups, selected: selectedGroup, onChange: setGroup };
   const scopedEntry = correction?.date === selectedDate ? correction : null;
+  const closedMonth = lastClosedMonthEnd(selectedDate, props.today ?? selectedDate);
   useEffect(() => {
     setCorrection((entry) => entry?.date === selectedDate ? entry : null);
   }, [selectedDate]);
@@ -477,7 +509,10 @@ export default function Reporting(props) {
           {...props}
           metrics={visibleMetrics}
           historyObservations={historyObservations}
+          closedMonth={closedMonth}
           groupPicker={groupPicker}
+          channel={channel}
+          onChannelChange={setChannel}
           selectedGroup={selectedGroup}
           correction={scopedEntry}
           onOpenEntry={onDateChange && openEntry}
@@ -488,7 +523,7 @@ export default function Reporting(props) {
         <WeeklyHistory
           {...{ access, selectedDate, selectedGroup, onOpenScoreboard }}
           metrics={visibleMetrics}
-          observations={historyObservations}
+          observations={historyObservations.filter((row) => !isCreativeMetricId(row.metricId) || row.date <= closedMonth)}
           groupPicker={<GroupPicker {...groupPicker} />}
           ready={props.ready}
           loadError={props.loadError}

@@ -15,6 +15,18 @@ import {
   reportingMetricAliases,
 } from "./model.js";
 
+import {currentReportingDate} from "./calendar.js";
+import {isCreativeMetricId} from "./creative-model.js";
+
+const creativeSources = {
+  sheet: {label: "Communications KPI Tracker"},
+  ga4: {label: "Google Analytics 4", prefixes: ["web-", "central-"]},
+  youtube: {label: "YouTube Analytics", prefixes: ["yt-"]},
+  facebook: {label: "Facebook Insights", prefixes: ["fb-"]},
+  instagram: {label: "Instagram Insights", prefixes: ["ig-"]},
+  clearstream: {label: "Clearstream", prefixes: ["sms-"]},
+};
+
 const metricsCollection = "centralReportingMetrics";
 const observationsCollection = "centralReportingObservations";
 const builtinMetrics = new Map(BUILTIN_METRICS.map((metric) =>
@@ -168,7 +180,9 @@ function validateMeasurement(entry, metric, access) {
     throw financeForbidden();
   }
   if (!isMetricDate(metric, entry.date)) {
-    throw invalid(metric.name + " must be entered for a Sunday.");
+    const required = isCreativeMetricId(metric.id) ?
+      "the last day of the reporting month" : "a Sunday";
+    throw invalid(metric.name + " must be entered for " + required + ".");
   }
   if (!isMetricValue(metric, entry.value)) {
     throw invalid("Enter a valid " + metric.unit + " for " + metric.name +
@@ -209,7 +223,7 @@ function validateGroupsMetric(metric) {
   return metric;
 }
 
-export function createReportingStore(firestore) {
+export function createReportingStore(firestore, today = currentReportingDate) {
   const metrics = firestore.collection(metricsCollection);
   const observations = firestore.collection(observationsCollection);
 
@@ -246,6 +260,11 @@ export function createReportingStore(firestore) {
 
   async function save(entries, actor, getWriteAccess) {
     const changes = validateEntries(entries);
+    const openMonth = today().slice(0, 7);
+    if (changes.some(({metricId, date}) => isCreativeMetricId(metricId) &&
+        date.slice(0, 7) >= openMonth)) {
+      throw invalid("Choose a completed calendar month for Creative figures.");
+    }
     const metricIds = [...new Set(changes.map((entry) => entry.metricId))];
     const metricRefs = metricIds.map((id) => metrics.doc(id));
     const rowRefs = changes.map((entry) => observations.doc(entry.key));
@@ -387,6 +406,39 @@ export function createReportingStore(firestore) {
       ({metricId, status: statuses[index]}));
   }
 
+  async function saveCreativeSnapshot(provider, account, {date, values}) {
+    if (!Object.hasOwn(creativeSources, provider) ||
+        typeof account !== "string" || !account.trim() ||
+        !values || typeof values !== "object" || Array.isArray(values)) {
+      throw invalid("Choose a Creative source, account and monthly figures.");
+    }
+    const {label, prefixes} = creativeSources[provider];
+    const scope = createHash("sha256").update(account).digest("hex");
+    const entries = Object.entries(values).map(([metricId, value]) => ({
+      metricId, value, date, source: label,
+    }));
+    const statuses = await saveSyncedEntries(entries, {
+      sourceKey: "creative-" + provider + ":" + scope,
+      actorUid: "system:reporting-creative-" + provider,
+      // The tracker can fill gaps. A native report can replace that baseline.
+      // A staff edit or confirmed Excel import retains ownership of its cell.
+      preserveFinance: true,
+      canReplaceSource: (key) => provider !== "sheet" &&
+        typeof key === "string" && key.startsWith("creative-sheet:"),
+    }, (metric) => {
+      if (!metric || !isCreativeMetricId(metric.id) || metric.derived ||
+          (prefixes && !prefixes.some((prefix) =>
+            metric.id.startsWith("creative-" + prefix)))) {
+        throw invalid("Choose an editable measure for this Creative source.");
+      }
+      return metric;
+    });
+    return statuses.reduce((counts, status) => {
+      counts[status] = (counts[status] || 0) + 1;
+      return counts;
+    }, {});
+  }
+
   async function saveSyncedEntries(inputs, integration, validateMetric) {
     const changes = validateEntries(inputs.map((input) =>
       ({...input, expectedRevision: 0})));
@@ -413,10 +465,17 @@ export function createReportingStore(firestore) {
       return changes.map((entry, index) => {
         const metric = validateMetric(
             readMetric(entry.metricId, snapshots[index]));
+        if (integration.preserveFinance && isFinanceMetric(metric)) {
+          return "preserved";
+        }
         validateMeasurement(entry, metric, {financeEdit: false});
         const previous = previousRows[index];
-        if (previous && previous.sourceKey !== sourceKey) return "preserved";
-        if (previous && previous.value === entry.value) return "skipped";
+        if (previous && previous.sourceKey !== sourceKey &&
+            !integration.canReplaceSource?.(previous.sourceKey)) {
+          return "preserved";
+        }
+        if (previous && previous.sourceKey === sourceKey &&
+            previous.value === entry.value) return "skipped";
 
         writeObservation(transaction, rowRefs[index], entry,
             previous ? previous.revision : 0, {
@@ -430,6 +489,6 @@ export function createReportingStore(firestore) {
 
   return {
     list, save, createMetric, updatePlacement, requireSyncMetric,
-    saveSyncedObservation, saveGroupsSnapshot,
+    saveSyncedObservation, saveGroupsSnapshot, saveCreativeSnapshot,
   };
 }

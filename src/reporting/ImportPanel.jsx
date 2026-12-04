@@ -129,7 +129,7 @@ export default function ImportPanel({
       const contents = readReportingWorkbook(await file.arrayBuffer());
       const imported = extractWorkbookObservations(contents, today);
       if (!imported.recognized) {
-        throw new Error("This workbook doesn’t match a supported attendance, budget, or metric worksheet.");
+        throw new Error("This workbook doesn’t match a supported attendance, budget, Creative, or metric worksheet.");
       }
       setWorkbook(imported);
       setFileName(file.name);
@@ -222,7 +222,7 @@ export default function ImportPanel({
           </label>
         )}
       </div>
-      {!workbook && !reading && <p>Choose a weekly attendance report, an annual budget and attendance workbook, or a worksheet with Date, Metric, and Value in the first row. Use a metric’s name or ID. For percentages, enter an Excel percentage or a number from 0 to 100.</p>}
+      {!workbook && !reading && <p>Choose a weekly attendance report, an annual budget and attendance workbook, the Creative tracker, or a worksheet with Date, Metric, and Value in the first row. Creative imports use completed months from the Monthly history tab. Use a metric’s name or ID. For percentages, enter an Excel percentage or a number from 0 to 100.</p>}
       {reading && <p role="status">Reading workbook…</p>}
       {!!workbook?.correctedYears?.length && <p>Dates use the budget year in the workbook header. The month and day sequence was verified against that year's Sundays.</p>}
       {!!fileName && <p>Previewing <strong>{fileName}</strong></p>}

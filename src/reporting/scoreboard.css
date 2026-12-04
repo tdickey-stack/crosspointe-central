@@ -30,6 +30,62 @@
   min-width: 0;
 }
 
+.scoreboard-month-scope > span {
+  color: var(--score-muted);
+  font-size: 0.77rem;
+  font-weight: 650;
+}
+
+.scoreboard-month-scope h2 {
+  font-size: clamp(1.35rem, 3vw, 1.75rem);
+  letter-spacing: -0.035em;
+  margin: 2px 0 0;
+}
+
+.scoreboard-creative-metric .scoreboard-reading-changes {
+  display: flex;
+  margin: 2px 0 7px;
+  max-width: 100%;
+}
+
+.scoreboard-creative-coach .scoreboard-metric-options {
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.scoreboard-creative-coach .scoreboard-metric-options strong {
+  color: var(--score-ink);
+}
+
+.scoreboard-history-column {
+  min-width: 0;
+}
+
+.scoreboard-source-reports {
+  margin-top: 16px;
+}
+
+.scoreboard-source-reports h3 {
+  color: var(--score-muted);
+  font-size: 0.79rem;
+  margin: 0 0 6px;
+}
+
+.scoreboard-source-reports ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.scoreboard-source-reports a {
+  color: var(--score-ink);
+  font-size: 0.79rem;
+  text-underline-offset: 3px;
+}
+
 .scoreboard-controls {
   align-items: center;
   grid-template-columns: minmax(0, 1fr) auto;

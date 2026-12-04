@@ -14,11 +14,36 @@ In Reporting, **Weekly history** shows the selected report group for four weeks 
 
 ## Enter and import figures
 
-Select a date and enter a value or a correction. Attendance and weekly financial entries use the Sunday starting that week. Baptisms are a dated year-to-date total, so enter 53 as of December 4, 2026 to establish the confirmed starting point. The scoreboard uses the latest baptism report through the selected date in that year.
+For the latest Sunday, select **Reporting → Enter figures**, choose **This week** and select **Sunday attendance**. Enter First Service Attendance, Second Service Attendance and Children’s Ministry Attendance, then select **Save entries**. Central calculates Combined Worship and Total Sunday. To enter an earlier Sunday, choose its week first. Both attendance and weekly financial entries use the Sunday that starts the selected week. Baptisms are a dated year-to-date total, so enter 53 as of December 4, 2026 to establish the confirmed starting point. The scoreboard uses the latest baptism report through the selected date in that year.
 
 Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains Don’s weekly offering as **Weekly Giving**, along with the reported year-to-date offering and budget. A blank weekly offering stays blank. An explicit zero counts as a report. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale.
 
 Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the import preview. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
+
+## Creative
+
+Choose **Creative** on Scoreboard to see the last completed calendar month through the selected date. Player features website active users, newsletter open rate, YouTube engagement and net subscriber growth. Coach Mode includes all 34 monthly measures, the source of each report and links to the tracker’s annual audience totals, ranked content and SMS keywords when configured. Month-over-month and same-month-last-year changes use the exact comparison month. Monthly active users can include the same person in different months. Use the tracker’s period report for annual unique audiences.
+
+In **Reporting → Enter figures → Creative**, choose a channel to enter or correct its month-end inputs. The four engagement rates, newsletter open rate and YouTube interaction total are calculated. A missing denominator or an incomplete set of inputs leaves the result empty. Newsletter opens count each opener once per issue. Clearstream opt-ins are per list, so adding a new list can increase that count. Signed YouTube and TikTok net growth can be reported even when historical gross counts are unavailable.
+
+To backfill history, export the Communications KPI Tracker as Excel and open it in **Reporting → Import Excel**. The importer reads the **Monthly history** tab, maps its first-of-month dates to month-end, and previews the available inputs by year. Empty cells stay empty. Confirmed Excel entries and staff corrections take precedence over scheduled updates.
+
+### Creative automation
+
+The optional `centralReportingCreativeSync` function runs at 8:15 a.m. Chicago time. Each configured source runs independently. Native figures can take over a cell seeded by the scheduled sheet reader. Retries preserve staff corrections and identical native readings. Metrics placed on Stewardship keep their existing protection. Source collection reads only aggregate analytics, and no staff login or platform token is sent to the browser.
+
+| Source | Monthly figures | Configuration |
+| --- | --- | --- |
+| Communications KPI Tracker | Available inputs for the two most recently completed months, including newsletter deliveries and unique opens, per-list SMS opt-ins, and TikTok | Enable Google Sheets API, share the tracker with the function service account as Viewer and set `REPORTING_CREATIVE_SHEET_ID`. Use Excel import for older months. |
+| Google Analytics 4 | Website active users, sessions and views, plus Central active users and views | Enable Analytics Data API. Grant the function service account Viewer on both properties. Set `REPORTING_GA4_WEBSITE_PROPERTY_ID=527672086` and `REPORTING_GA4_CENTRAL_PROPERTY_ID=545111768`. |
+| YouTube Analytics | Channel views, likes, shares, comments, subscribers gained, lost and net | Enable YouTube Analytics API. Set `REPORTING_YOUTUBE_CHANNEL_ID` to the church channel and `REPORTING_YOUTUBE_CLIENT_ID` to its OAuth client ID. Use an offline channel-owner grant for `youtube.readonly` and `yt-analytics.readonly`. |
+| Facebook | Page views across all daily reporting buckets | Set `REPORTING_FACEBOOK_PAGE_ID`. Use a Page token with `read_insights`, `pages_read_engagement` and the Page’s ANALYZE task. The tracker supplies interactions and new follows. |
+| Instagram | Account content interactions and gross new follows when Meta returns the complete follow bucket | Set `REPORTING_INSTAGRAM_ACCOUNT_ID` and `REPORTING_INSTAGRAM_TIME_ZONE` to the source’s reporting timezone. Use an Instagram Login token for the professional account with `instagram_business_basic` and `instagram_business_manage_insights`. The tracker supplies views, including its treatment of cross-posted content. |
+| Clearstream | All SMS keyword uses, including repeat uses | Set `REPORTING_CLEARSTREAM_ACCOUNT_ID` and `REPORTING_CLEARSTREAM_TIME_ZONE` to match the account report. The tracker supplies the newsletter and list subscription figures. |
+
+Store provider credentials in the Firebase project’s Secret Manager under `REPORTING_YOUTUBE_CLIENT_SECRET`, `REPORTING_YOUTUBE_REFRESH_TOKEN`, `REPORTING_FACEBOOK_PAGE_ACCESS_TOKEN`, `REPORTING_INSTAGRAM_ACCESS_TOKEN` and `REPORTING_CLEARSTREAM_API_KEY` for the sources you enable. Grant the function service identity Secret Accessor on those individual secrets. The Sheets and GA4 readers use the runtime service identity with read-only scopes. Leave a source’s ID empty to disable it. Compare the first complete month with the source tracker before enabling that source for staff reporting.
+
+Provider references are available in the [Google Sheets API](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get), [GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport), [YouTube channel reports](https://developers.google.com/youtube/analytics/channel_reports), [Facebook Page Insights](https://developers.facebook.com/docs/graph-api/reference/insights/), [Instagram account insights](https://developers.facebook.com/documentation/instagram-platform/api-reference/instagram-user/insights) and [Clearstream API](https://api-docs.clearstream.io/).
 
 ## Groups
 

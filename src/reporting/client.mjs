@@ -1,9 +1,12 @@
 import {
   BUILTIN_METRICS,
+  canonicalMetricLabels,
   deriveReportingObservations,
+  isFinanceMetric,
   isMetricDate,
   isMetricValue,
   MAX_SAVE_ENTRIES,
+  reportingMetricAliases,
 } from '../../functions/reporting/model.js';
 
 const localHosts = ['localhost', '127.0.0.1', '[::1]'];
@@ -40,6 +43,7 @@ export const privateHistory = historyElement
   ? JSON.parse(historyElement.textContent)
   : null;
 const exampleKey = 'central-reporting-local-model-v1';
+const exampleDefaults = new Map(BUILTIN_METRICS.map((metric) => [metric.id, metric]));
 function exampleData() {
   const metrics = BUILTIN_METRICS.map((metric) => ({ revision: 0, ...metric }));
   if (privateHistory)
@@ -48,19 +52,21 @@ function exampleData() {
       observations: privateHistory.observations.map((row) => ({ ...row })),
     };
   const weeks = [
-    ['2026-11-22', 207, 217, 71],
-    ['2026-11-29', 211, 225, 75],
+    ['2025-11-30', 196, 211, 65, 17250],
+    ['2026-11-22', 207, 217, 71, 17400],
+    ['2026-11-29', 211, 225, 75, 18000],
   ];
-  const observations = weeks.flatMap(([date, first, second, children]) =>
+  const observations = weeks.flatMap(([date, first, second, children, giving]) =>
     [
       ['first-service', first],
       ['second-service', second],
       ['children', children],
+      ['offering', giving],
     ].map(([metricId, value]) => ({
       metricId,
       date,
       value,
-      source: 'Preview',
+      source: metricId === 'offering' ? 'Example giving data' : 'Preview',
       revision: 1,
     })),
   );
@@ -72,7 +78,6 @@ function exampleData() {
     revision: 1,
   });
   for (const [metricId, value] of [
-    ['offering', 18000],
     ['offering-ytd', 950000],
     ['budget-ytd', 1000000],
   ]) {
@@ -90,8 +95,17 @@ function exampleData() {
   };
 }
 let memory = null;
+function readSavedExample(saved) {
+  const data = JSON.parse(saved);
+  data.metrics = data.metrics.map((metric) => {
+    const builtin = exampleDefaults.get(metric.id);
+    if (builtin && metric.revision === 0) return { ...builtin, revision: 0 };
+    return canonicalMetricLabels(metric);
+  });
+  return data;
+}
 function readExample() {
-  if (memory !== null) return JSON.parse(memory);
+  if (memory !== null) return readSavedExample(memory);
   if (privateHistory) return exampleData();
   let saved;
   try {
@@ -99,7 +113,7 @@ function readExample() {
   } catch {
     /* Storage is optional for a practice session. */
   }
-  return saved ? JSON.parse(saved) : exampleData();
+  return saved ? readSavedExample(saved) : exampleData();
 }
 function saveExample(data) {
   memory = JSON.stringify(data);
@@ -187,12 +201,17 @@ export function exampleClient() {
           }
         }
       } else if (request.action === 'metric') {
-        const m = request.metric;
+        const m = canonicalMetricLabels(request.metric);
         const id = ('custom-' + m.ministry + '-' + m.name)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/-$/, '');
-        if (data.metrics.some((item) => item.id === id))
+        if (data.metrics.some((item) => item.id === id || (
+          item.ministry.toLowerCase() === m.ministry.toLowerCase() &&
+          [item.name, ...reportingMetricAliases(item)].some(
+            (name) => name.toLowerCase() === m.name.toLowerCase(),
+          )
+        )))
           throw Error('This ministry already has a measure with that name.');
         const metric = { ...m, id, revision: 1 };
         data.metrics.push(metric);
@@ -204,11 +223,14 @@ export function exampleClient() {
             Error('This measure changed. Review the latest placement.'),
             { status: 409 },
           );
-        Object.assign(metric, {
+        const next = canonicalMetricLabels({
+          ...metric,
           boards: request.boards,
           featured: request.featured,
           revision: (metric.revision || 0) + 1,
         });
+        if (isFinanceMetric(metric) || isFinanceMetric(next)) next.finance = true;
+        Object.assign(metric, next);
         result = { metric };
       } else throw Error('Unknown reporting action.');
       saveExample(data);

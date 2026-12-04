@@ -1,160 +1,140 @@
-import React, { useId, useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  comparePeriods, formatValue, periodEnd, previousMonthEnd, supportsComparison, timestamp,
+  comparePeriods, formatValue, isSnapshotMetric, periodEnd, previousMonthEnd, reportingSunday, supportsComparison, timestamp,
 } from './comparisons.mjs';
 import './comparisons.css';
 
-const periods = [['week', 'Week'], ['month', 'Month'], ['year', 'Year']];
 const dates = new Intl.DateTimeFormat('en-US', {
   month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
 });
 const months = new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-const dateLabel = (date) => dates.format(timestamp(date));
 
-function ComparisonDate({ date }) {
-  return <time dateTime={date}>{dateLabel(date)}</time>;
+function ReadDate({ date }) {
+  return <time dateTime={date}>{dates.format(timestamp(date))}</time>;
 }
 
 function Scope({ start, end }) {
-  if (start === end) return <ComparisonDate date={start} />;
-  return <><ComparisonDate date={start} /> – <ComparisonDate date={end} /></>;
+  if (start === end) return <ReadDate date={start} />;
+  return <><ReadDate date={start} /> – <ReadDate date={end} /></>;
 }
 
-function ComparisonCoverage({ data, kind, cadence }) {
+function Coverage({ data, kind, cadence }) {
   if (!data) return 'No matching Sunday';
   if (!data.expected) return 'No reporting Sundays in this period';
   if (kind === 'snapshot') {
-    return data.date ? <>Reported <ComparisonDate date={data.date} /></> : 'No snapshot reported';
+    return data.date ? <>Reported <ReadDate date={data.date} /></> : 'No snapshot reported';
   }
   if (kind === 'snapshot-change') {
     if (data.value == null) return `${data.reported} of ${data.expected} snapshots reported`;
-    if (data.startsYear) return <>Year opening through <ComparisonDate date={data.date} /></>;
+    if (data.startsYear) return <>Year opening through <ReadDate date={data.date} /></>;
     return <>Snapshots <Scope start={data.firstSnapshot} end={data.date} /></>;
   }
-  if (kind === 'reading' && data.date) return <>Reported <ComparisonDate date={data.date} /></>;
-  const unit = cadence === 'weekly' ? 'weeks' : cadence === 'monthly' ? 'months' : 'periods';
-  return kind === 'average' ? `${data.reported} of ${data.expected} ${unit} reported` : 'No report';
+  if (kind === 'reading') return data.date ? <>Reported <ReadDate date={data.date} /></> : 'No report';
+  const unit = cadence === 'weekly' ? 'weeks' : 'months';
+  return `${data.reported} of ${data.expected} ${unit} reported`;
 }
 
-function differenceLabel(value, baseline, unit) {
-  if (value == null || baseline == null) return null;
-  const difference = Number((value - baseline).toFixed(2));
-  if (!difference) return 'No change';
-  const sign = difference > 0 ? '+' : '−';
+export function ReadingDelta({ value, prior, unit, comparison, includePercent = false }) {
+  if (value == null || prior == null) return null;
+  const difference = Number((value - prior).toFixed(2));
+  const sign = difference < 0 ? '−' : '+';
   const amount = formatValue(Math.abs(difference), unit === 'percent' ? 'count' : unit);
-  const change = sign + amount;
-  if (unit === 'percent') return change + (Math.abs(difference) === 1 ? ' percentage point' : ' percentage points');
-  if (baseline <= 0) return change;
-  const percent = Math.abs((value - baseline) / baseline * 100).toLocaleString('en-US', {maximumFractionDigits: 1});
-  return change + ' (' + sign + percent + '%)';
+  const points = Math.abs(difference) === 1 ? ' percentage point' : ' percentage points';
+  const percent = prior > 0 && unit !== 'percent' && includePercent
+    ? Number((Math.abs((value - prior) / prior) * 100).toFixed(1)) : 0;
+  return (
+    <small className="scoreboard-delta">
+      <b>{difference ? sign + amount + (unit === 'percent' ? points : '') : 'Flat'}</b>
+      {percent > 0 && <> ({sign}{formatValue(percent, 'percent')})</>} {comparison}
+    </small>
+  );
 }
 
-function ComparisonBar({ value, low, high, current }) {
-  if (value == null) return null;
-  const scale = (difference) => high === low ? 0 : difference / (high - low) * 100;
-  const zero = scale(-low);
+function PeriodMetric({ metric, comparison, period, showName }) {
+  const { kind, current, priorYear } = comparison;
+  const summary = kind === 'average' ? (metric.cadence === 'weekly' ? 'Weekly average' : 'Monthly average')
+    : kind === 'snapshot-change' ? 'Change in year-to-date total'
+      : kind === 'snapshot' ? 'Year-to-date total'
+        : period === 'year' ? 'Annual report' : 'Monthly report';
   return (
-    <div className="scoreboard-comparison-bar" aria-hidden="true">
-      {low < 0 && high > 0 && <span className="scoreboard-comparison-zero" style={{ left: `${zero}%` }} />}
-      {value !== 0 && <span className={current ? 'scoreboard-comparison-fill is-current' : 'scoreboard-comparison-fill'}
-        style={{ left: `${scale(Math.min(0, value) - low)}%`, width: `${scale(Math.abs(value))}%` }} />}
+    <div className="scoreboard-period-metric">
+      {showName && <p className="scoreboard-period-name">{metric.name}</p>}
+      <p className="scoreboard-period-label">{summary}</p>
+      <div className="scoreboard-period-reading">
+        <strong>{current.value != null ? formatValue(current.value, metric.unit) : '—'}</strong>
+        <ReadingDelta value={current.value} prior={priorYear?.value} unit={metric.unit}
+          comparison="vs. same period last year" includePercent />
+      </div>
+      <p className="scoreboard-period-coverage">
+        <Scope start={current.start} end={current.end} /> · <Coverage data={current} kind={kind} cadence={metric.cadence} />
+      </p>
+      <div className="scoreboard-period-prior">
+        <p>Last year <b>{priorYear?.value != null ? formatValue(priorYear.value, metric.unit) : '—'}</b></p>
+        <p className="scoreboard-period-coverage">
+          {priorYear && <><Scope start={priorYear.start} end={priorYear.end} /> · </>}
+          <Coverage data={priorYear} kind={kind} cadence={metric.cadence} />
+        </p>
+      </div>
     </div>
   );
 }
 
-function ComparisonMetric({ metric, comparison, period }) {
-  const { kind, current, priorWeek, priorYear } = comparison;
-  const entries = [[period === 'week' ? 'Selected week' : 'Selected period', current]];
-  if (period === 'week') entries.push(['Previous week', priorWeek]);
-  entries.push(['Same period last year', priorYear]);
-  const reportedValues = entries.map(([, data]) => data?.value).filter((value) => value != null);
-  const low = Math.min(0, ...reportedValues);
-  const high = Math.max(0, ...reportedValues);
-  const summary = kind === 'average' ? (metric.cadence === 'weekly' ? 'Weekly average' : 'Monthly average')
-    : kind === 'snapshot-change' ? 'Change in year-to-date total'
-      : kind === 'snapshot' ? 'Year-to-date total'
-        : period === 'year' ? 'Annual report' : period === 'month' ? 'Monthly report' : 'Weekly report';
-  return (
-    <article className="scoreboard-comparison-metric">
-      <header>
-        <h3>{metric.name}</h3>
-        <p>{summary}</p>
-      </header>
-      <dl>
-        {entries.map(([label, data], index) => {
-          const delta = index > 0 ? differenceLabel(current.value, data?.value, metric.unit) : null;
-          return (
-            <div className="scoreboard-comparison-row" key={label}>
-              <dt>{label}{data && <small><Scope start={data.start} end={data.end} /></small>}</dt>
-              <dd>
-                <strong>{data?.value != null ? formatValue(data.value, metric.unit) : '—'}</strong>
-                <ComparisonBar value={data?.value} low={low} high={high} current={index === 0} />
-                <small><ComparisonCoverage data={data} kind={kind} cadence={metric.cadence} /></small>
-                {delta && <small className="scoreboard-comparison-delta">{delta === 'No change' ? delta : 'Change ' + delta}</small>}
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-    </article>
-  );
-}
-
-export default function PeriodComparisons({ metrics, series, cutoff, today }) {
-  const titleId = useId();
-  const [period, setPeriod] = useState('week');
+export default function PeriodDetails({ metrics, series, cutoff, today }) {
+  const hasMonth = metrics.some((metric) => supportsComparison(metric, 'month'));
+  const [selectedPeriod, setSelectedPeriod] = useState('month');
   const [full, setFull] = useState(false);
-  const [previousMonth, setPreviousMonth] = useState(false);
-  const date = period === 'month' && previousMonth ? previousMonthEnd(cutoff) : cutoff;
+  const [previousMonth, setPreviousMonth] = useState(null);
+  const [open, setOpen] = useState(false);
+  const period = hasMonth ? selectedPeriod : 'year';
+  const monthView = period === 'month';
+  const beforeFirstSunday = reportingSunday(cutoff).slice(0, 7) !== cutoff.slice(0, 7);
+  const usePreviousMonth = previousMonth ?? (beforeFirstSunday && metrics.some((metric) => metric.cadence === 'weekly'));
+  const date = monthView && usePreviousMonth ? previousMonthEnd(cutoff) : cutoff;
   const completeDate = periodEnd(date, period);
-  const canShowFull = period !== 'week' && date < completeDate && completeDate <= today;
-  const useFull = canShowFull && full;
-  const rows = useMemo(() => date <= today ? metrics
+  const canShowFull = date < completeDate && completeDate <= today;
+  const label = !hasMonth ? 'Yearly comparison'
+    : metrics.every((metric) => metric.cadence === 'weekly' && !isSnapshotMetric(metric))
+      ? 'Monthly and yearly averages' : 'Monthly and yearly comparisons';
+  const rows = open && date <= today ? metrics
     .filter((metric) => supportsComparison(metric, period))
     .map((metric) => ({
       metric,
-      comparison: comparePeriods(metric, series.get(metric.id) ?? [], date, period, useFull),
-    })) : [], [metrics, series, date, today, period, useFull]);
-  const monthLabel = months.format(timestamp(date));
-  const noReportingSundays = period === 'month' && rows.some(({ metric, comparison }) =>
-    metric.cadence === 'weekly' && comparison.current.expected === 0);
-  const note = period === 'week'
-    ? 'Reporting weeks start on Sunday. Last year uses the same numbered reporting Sunday.'
-    : 'Partial periods match elapsed Sundays for weekly reports and calendar dates for other reports. Averages use available reports.';
+      comparison: comparePeriods(metric, series.get(metric.id) ?? [], date, period, canShowFull && full),
+    })) : [];
   return (
-    <section className="scoreboard-card scoreboard-comparisons" aria-labelledby={titleId}>
-      <header className="scoreboard-comparison-header">
-        <div>
-          <h2 id={titleId}>Period comparisons</h2>
-          <p>{note}</p>
-          {period === 'month' && <p className="scoreboard-comparison-date" aria-live="polite">
-            {monthLabel}{noReportingSundays && <> · No reporting Sundays through <ComparisonDate date={date} /></>}
-          </p>}
-        </div>
-        <div className="scoreboard-comparison-controls">
-          <div className="scoreboard-modes" role="group" aria-label="Comparison period">
-            {periods.map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={period === id} onClick={() => {
-                setPeriod(id);
-                setFull(false);
-              }}>{label}</button>
-            ))}
+    <details className="scoreboard-periods" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{label}</summary>
+      {open && (
+        <div className="scoreboard-period-body">
+          <div className="scoreboard-period-controls">
+            {hasMonth && (
+              <div className="scoreboard-modes" role="group" aria-label="Comparison period">
+                {['month', 'year'].map((id) => (
+                  <button key={id} type="button" aria-pressed={period === id} onClick={() => {
+                    setSelectedPeriod(id);
+                    setFull(false);
+                  }}>{id === 'month' ? 'Month' : 'Year'}</button>
+                ))}
+              </div>
+            )}
+            {monthView && <button className="scoreboard-period-option" type="button"
+              aria-pressed={usePreviousMonth} onClick={() => setPreviousMonth(!usePreviousMonth)}>Previous month</button>}
+            {canShowFull && <label className="scoreboard-period-option">
+              <input type="checkbox" checked={full} onChange={(event) => setFull(event.target.checked)} />
+              Show full {period}
+            </label>}
           </div>
-          {period === 'month' && <button className="scoreboard-comparison-month" type="button"
-            aria-pressed={previousMonth} onClick={() => setPreviousMonth(!previousMonth)}>
-            Previous month
-          </button>}
-          {canShowFull && <label className="scoreboard-comparison-full">
-            <input type="checkbox" checked={useFull} onChange={(event) => setFull(event.target.checked)} />
-            Show full {period}
-          </label>}
+          <p className="scoreboard-period-scope" aria-live="polite">
+            {monthView ? months.format(timestamp(date)) : date.slice(0, 4)}
+          </p>
+          {date > today ? <p className="scoreboard-period-coverage">Select today or an earlier date to compare reports.</p>
+            : <div className="scoreboard-period-grid">
+              {rows.map(({ metric, comparison }) => (
+                <PeriodMetric key={metric.id} metric={metric} comparison={comparison} period={period} showName={metrics.length > 1} />
+              ))}
+            </div>}
         </div>
-      </header>
-      {date > today ? <p className="scoreboard-empty">Select today or an earlier date to compare reports.</p>
-        : rows.length === 0 ? <p className="scoreboard-empty">This ministry has no measures reported for this period.</p>
-          : <div className="scoreboard-comparison-grid">
-            {rows.map(({ metric, comparison }) => <ComparisonMetric key={metric.id} {...{ metric, comparison, period }} />)}
-          </div>}
-    </section>
+      )}
+    </details>
   );
 }

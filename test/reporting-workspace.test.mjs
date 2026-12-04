@@ -1,5 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {buildSync} from 'esbuild';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {BUILTIN_METRICS} from '../functions/reporting/model.js';
 
 test('the standalone workspace shares manual corrections, derived totals and new measures without shared services', async () => {
   // Exercise the standalone practice path with unavailable browser storage.
@@ -19,6 +24,16 @@ test('the standalone workspace shares manual corrections, derived totals and new
   const duplicate = await reporting.write({action:'save',entries:[{...correction,source:'excel'}]});
   assert.equal(duplicate.skipped, 1);
   await assert.rejects(reporting.write({action:'save', entries:[{...correction, value:80}]}), error => error.status === 409);
+  const offering = find(current, 'offering');
+  const weeklyGiving = current.metrics.find(m => m.id === 'offering');
+  assert.equal(weeklyGiving.name, 'Weekly Giving');
+  assert.ok(weeklyGiving.featured);
+  assert.deepEqual(new Set(weeklyGiving.boards), new Set(['Whole Church', 'Stewardship']));
+  const weeklyUpdate = {metricId: 'offering', date, value: 12345.67, source: 'manual', expectedRevision: offering.revision};
+  await reporting.write({action: 'save', entries: [weeklyUpdate]});
+  const updated = await scoreboard.load('2026');
+  assert.equal(find(updated, 'offering').value, weeklyUpdate.value);
+  assert.equal(find(updated, 'offering-ytd').value, find(current, 'offering-ytd').value);
   const {metric} = await reporting.write({action:'metric',metric:{
     name:'Group follow-ups', ministry:'Pointe Groups', unit:'count', cadence:'weekly', boards:['Pointe Groups'], featured:true,
   }});
@@ -26,5 +41,37 @@ test('the standalone workspace shares manual corrections, derived totals and new
   const after = await scoreboard.load('2026');
   assert.equal(find(after, metric.id).value, 0);
   assert.deepEqual(after.metrics.find(item => item.id === metric.id).boards, ['Pointe Groups']);
-  assert.deepEqual((await scoreboard.load('2025')).observations, []);
+  const previousYear = await scoreboard.load('2025');
+  assert.ok(find(previousYear, 'offering', '2025-11-30'));
+  assert.deepEqual((await scoreboard.load('2024')).observations, []);
+});
+
+test('Reporting exposes the December 31 corrections and keeps weekly giving on Sunday', () => {
+  globalThis.location = new URL('file:///reporting-preview.html');
+  const {outputFiles} = buildSync({
+    entryPoints: ['src/reporting/Reporting.jsx'],
+    bundle: true, format: 'cjs', platform: 'node', external: ['react'], write: false,
+  });
+  const reporting = {exports: {}};
+  new Function('require', 'module', 'exports', outputFiles[0].text)(
+    createRequire(import.meta.url), reporting, reporting.exports,
+  );
+  const selectedDate = '2025-12-31';
+  const sunday = '2025-12-28';
+  const metrics = BUILTIN_METRICS.filter(({ministry}) => ministry === 'Stewardship');
+  const observations = [
+    {metricId: 'offering', date: sunday, value: 100, revision: 1},
+    {metricId: 'offering-ytd', date: sunday, value: 1000, revision: 1},
+    {metricId: 'offering-ytd', date: selectedDate, value: 1030, revision: 3},
+    {metricId: 'budget-ytd', date: selectedDate, value: 1025, revision: 2},
+  ];
+  const markup = renderToStaticMarkup(React.createElement(reporting.exports.default, {
+    metrics, observations, selectedDate, loadedYear: '2025', ready: true,
+    access: {edit: true, financeEdit: true},
+  }));
+  assert.match(markup, /Weekly Giving<\/label><small>2025-12-28 · Weekly<\/small><\/div><div[^>]*><strong>\$100\.00/);
+  assert.match(markup, /Offering YTD<\/label><small>2025-12-31 · Year-end snapshot<\/small><\/div><div[^>]*><strong>\$1,030\.00/);
+  assert.match(markup, /Budget YTD<\/label><small>2025-12-31 · Year-end snapshot<\/small><\/div><div[^>]*><strong>\$1,025\.00/);
+  assert.equal((markup.match(/placeholder="Correction"/g) || []).length, 3);
+  assert.doesNotMatch(markup, /\$1,000\.00/);
 });

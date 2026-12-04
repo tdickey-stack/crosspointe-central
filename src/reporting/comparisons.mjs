@@ -143,6 +143,13 @@ function periodReading(points, cadence, range) {
   };
 }
 
+export function weeklyAverage(points, cutoff, period, today = cutoff) {
+  // A report dated just after a month or year ends may still belong to its final Sunday.
+  const { start } = rangeFor(reportingSunday(cutoff), period, false);
+  const end = cutoff < today ? cutoff : today;
+  return periodReading(points, 'weekly', { start, end });
+}
+
 function latestSnapshot(points, range) {
   if (range.noReportingWeeks) return null;
   return points.reduce((latest, point) => point.date >= range.start && point.date <= range.end

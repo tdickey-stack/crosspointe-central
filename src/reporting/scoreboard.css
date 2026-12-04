@@ -154,7 +154,7 @@
 
 .scoreboard-total > strong,
 .scoreboard-metric > strong,
-.scoreboard-attendance-details dd {
+.scoreboard-attendance-details dd:not(.scoreboard-reading-changes) {
   font-variant-numeric: tabular-nums;
   font-weight: 750;
   letter-spacing: -0.055em;
@@ -163,9 +163,10 @@
 
 .scoreboard-total > strong {
   color: var(--score-ink);
-  display: block;
+  display: inline-block;
   font-size: clamp(3rem, 7vw, 5.3rem);
   margin: 4px 0 6px;
+  vertical-align: middle;
 }
 
 .scoreboard-total > small,
@@ -210,10 +211,12 @@
   color: var(--score-muted);
 }
 
-.scoreboard-attendance-details dd {
+.scoreboard-attendance-details dd:not(.scoreboard-reading-changes) {
   color: var(--score-ink);
+  display: inline-block;
   font-size: clamp(1.6rem, 3vw, 2.15rem);
   margin: 5px 0 0;
+  vertical-align: middle;
 }
 
 .scoreboard-missing {
@@ -223,6 +226,7 @@
 }
 
 .scoreboard-metrics {
+  align-items: start;
   display: grid;
   gap: 12px;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 215px), 1fr));
@@ -238,10 +242,24 @@
 }
 
 .scoreboard-metric > strong {
-  display: block;
+  display: inline-block;
   font-size: clamp(1.48rem, 3vw, 2.05rem);
   margin: 7px 0;
   overflow-wrap: anywhere;
+  vertical-align: middle;
+}
+
+.scoreboard-weekly-giving-trend {
+  background: var(--score-raised);
+  border: 1px solid var(--score-line);
+  border-radius: 9px;
+  margin-top: 10px;
+  padding: 8px 10px;
+}
+
+.scoreboard-weekly-giving-trend h4 {
+  font-size: 0.76rem;
+  margin: 0 0 5px;
 }
 
 .scoreboard-giving-detail {
@@ -354,7 +372,8 @@
   width: 100%;
 }
 
-.scoreboard-attendance-trend svg {
+.scoreboard-attendance-trend svg,
+.scoreboard-weekly-giving-trend svg {
   height: 56px;
 }
 

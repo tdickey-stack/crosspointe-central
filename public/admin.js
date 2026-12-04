@@ -28893,7 +28893,7 @@
       {key: "approvals", label: "Central Approvals"},
       {key: "reporting", label: "Central Reporting"},
       {key: "scoreboard", label: "Central Scoreboard"},
-      {key: "reportingFinance", label: "Reporting finance"},
+      {key: "reportingFinance", label: "Reporting stewardship"},
       {key: "settings", label: "Settings"},
       {key: "integrations", label: "Integrations"},
       {key: "wayfinder", label: "Wayfinder"},

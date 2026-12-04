@@ -1,11 +1,7 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import test from 'node:test';
-import { buildSync } from 'esbuild';
-import React from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
 import { BUILTIN_METRICS } from '../functions/reporting/model.js';
-import { comparePeriods, periodEnd, previousMonthEnd, supportsComparison } from '../src/reporting/comparisons.mjs';
+import { comparePeriods, periodEnd, previousMonthEnd, supportsComparison, weeklyAverage } from '../src/reporting/comparisons.mjs';
 
 const metric = (id) => BUILTIN_METRICS.find((item) => item.id === id);
 const points = (...pairs) => pairs.map(([date, value]) => ({ date, value }));
@@ -55,6 +51,30 @@ test('partial month averages use elapsed Sundays and retain recorded zeros witho
   assert.equal(comparison.priorYear.reported, 3);
   assert.equal(comparison.priorYear.expected, 3);
   assert.equal(comparison.priorYear.end, '2025-11-20');
+});
+
+test('the monthly weekly baseline uses the selected Sunday’s month and includes a recorded zero', () => {
+  const data = points(
+    ['2026-10-25', 900], ['2026-11-01', 0], ['2026-11-22', 18], ['2026-11-29', 20],
+    ['2026-12-03', 24], ['2026-12-05', 400], ['2026-12-06', 800],
+  );
+  const average = weeklyAverage(data, '2026-12-04', 'month');
+  assert.equal(average.start, '2026-11-01');
+  assert.equal(average.reported, 3);
+  assert.equal(average.expected, 5);
+  assert.equal(average.value, 14);
+});
+
+test('the yearly weekly baseline uses the Sunday’s year and excludes reports after today', () => {
+  const data = points(
+    ['2025-12-28', 900], ['2026-01-04', 100], ['2026-12-27', 200],
+    ['2027-01-02', 500], ['2027-01-03', 800],
+  );
+  const average = weeklyAverage(data, '2027-01-02', 'year', '2027-01-01');
+  assert.equal(average.start, '2026-01-01');
+  assert.equal(average.reported, 2);
+  assert.equal(average.value, 150);
+  assert.equal(weeklyAverage([], '2027-01-02', 'year').value, null);
 });
 
 test('a month before its first Sunday compares no weekly readings on either side', () => {
@@ -219,31 +239,4 @@ test('baptisms uses in-year snapshot dates and leaves year-end-only prior data o
   assert.equal(through.priorYear.end, '2025-12-04');
   const full = comparePeriods(metric('baptisms'), data, '2026-12-05', 'year', true);
   assert.equal(full.priorYear.value, 60);
-});
-
-test('comparison view presents dated values and change in text alongside decorative bars', () => {
-  const bundle = buildSync({
-    entryPoints: ['src/reporting/PeriodComparisons.jsx'],
-    bundle: true,
-    format: 'cjs',
-    platform: 'node',
-    external: ['react'],
-    loader: { '.css': 'empty' },
-    write: false,
-  });
-  const component = { exports: {} };
-  new Function('require', 'module', 'exports', bundle.outputFiles[0].text)(
-    createRequire(import.meta.url), component, component.exports,
-  );
-  const markup = renderToStaticMarkup(React.createElement(component.exports.default, {
-    metrics: [metric('total-sunday')],
-    series: new Map([['total-sunday', points(['2026-11-29', 504], ['2026-11-22', 501], ['2025-11-30', 450])]]),
-    cutoff: '2026-12-04',
-    today: '2026-12-04',
-  }));
-  assert.match(markup, /aria-label="Comparison period"/);
-  assert.match(markup, /aria-pressed="true">Week<\/button>/);
-  assert.match(markup, /Previous week.*501.*Change \+3/);
-  assert.match(markup, /Same period last year.*datetime="2025-11-30".*450.*Change \+54 \(\+12%\)/i);
-  assert.match(markup, /class="scoreboard-comparison-bar" aria-hidden="true"/);
 });

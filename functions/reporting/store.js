@@ -4,11 +4,15 @@ import {createHash} from "node:crypto";
 import {
   BUILTIN_METRICS,
   MAX_SAVE_ENTRIES,
+  STEWARDSHIP_BOARD,
+  canonicalMetricLabels,
+  canonicalReportingTag,
   deriveReportingObservations,
   isFinanceMetric,
   isMetricDate,
   isMetricValue,
   isReportingDate,
+  reportingMetricAliases,
 } from "./model.js";
 
 const metricsCollection = "centralReportingMetrics";
@@ -34,7 +38,7 @@ function invalid(message) {
 
 function financeForbidden() {
   return new ReportingError(403, "reporting-finance-required",
-      "Finance editing access is required to save these metrics.");
+      "Stewardship editing access is required to save these metrics.");
 }
 
 function foldLabel(value) {
@@ -58,15 +62,21 @@ function validatePlacement(input) {
   }
   const boards = new Map();
   for (const board of input.boards) {
-    const label = validateLabel(board, "Board name");
+    const label = canonicalReportingTag(validateLabel(board, "Board name"));
     const key = foldLabel(label);
     if (!boards.has(key)) boards.set(key, builtinBoardNames.get(key) || label);
   }
   return {featured: input.featured, boards: [...boards.values()]};
 }
 
-function metricIdentity(metric) {
-  return JSON.stringify([foldLabel(metric.ministry), foldLabel(metric.name)]);
+function metricIdentity(ministry, name) {
+  return JSON.stringify([foldLabel(ministry), foldLabel(name)]);
+}
+
+function customMetricId(ministry, name) {
+  const digest = createHash("sha256")
+      .update(metricIdentity(ministry, name)).digest("hex");
+  return "custom-" + digest.slice(0, 32);
 }
 
 function validateCustomMetric(input) {
@@ -76,15 +86,15 @@ function validateCustomMetric(input) {
   }
   const metric = {
     name: validateLabel(input.name, "Metric name"),
-    ministry: validateLabel(input.ministry, "Ministry name"),
+    ministry: canonicalReportingTag(
+        validateLabel(input.ministry, "Ministry name"),
+    ),
     unit: input.unit,
     cadence: input.cadence,
     ...validatePlacement(input),
     revision: 1,
   };
-  const identity = metricIdentity(metric);
-  const digest = createHash("sha256").update(identity).digest("hex");
-  return {id: "custom-" + digest.slice(0, 32), ...metric};
+  return {id: customMetricId(metric.ministry, metric.name), ...metric};
 }
 
 function validateMetricId(value) {
@@ -135,11 +145,11 @@ function readMetric(id, snapshot) {
   if (!stored) return builtin;
   const {name, ministry, cadence, unit, featured, boards, revision} =
     {...builtin, ...stored};
-  return {
+  return canonicalMetricLabels({
     id, name, ministry, cadence, unit, featured, boards, revision,
     ...(builtin && builtin.derived ? {derived: true} : {}),
     ...(stored.finance === true ? {finance: true} : {}),
-  };
+  });
 }
 
 function readObservation(snapshot) {
@@ -266,13 +276,23 @@ export function createReportingStore(firestore) {
     return firestore.runTransaction(async (transaction) => {
       const access = await getManageAccess(transaction);
       if (finance && !access.financeEdit) throw financeForbidden();
-      const existing = readMetric(definition.id, await transaction.get(ref));
+      const ids = [definition.id];
+      if (definition.ministry === STEWARDSHIP_BOARD) {
+        // A metric created before the rename retains its original document ID.
+        ids.push(customMetricId("Finance", definition.name));
+      }
+      const snapshots = await transaction.getAll(
+          ...ids.map((id) => metrics.doc(id)),
+      );
+      const existing = snapshots.map((snapshot, index) =>
+        readMetric(ids[index], snapshot)).find(Boolean);
       if (existing && isFinanceMetric(existing) && !access.financeEdit) {
         throw financeForbidden();
       }
-      const identity = metricIdentity(definition);
+      const identity = metricIdentity(definition.ministry, definition.name);
       if (existing || BUILTIN_METRICS.some((builtin) =>
-        metricIdentity(builtin) === identity)) {
+        [builtin.name, ...reportingMetricAliases(builtin)].some((name) =>
+          metricIdentity(builtin.ministry, name) === identity))) {
         throw new ReportingError(409, "reporting-metric-exists",
             "A metric with this name already exists in this ministry.");
       }

@@ -188,6 +188,45 @@ test("generic rows resolve names and IDs, preserve zeros, and block derived or i
   assert.equal(result.invalid, 2);
 });
 
+test("historical and current weekly giving names import into the same permissioned series", () => {
+  const imported = extractWorkbookObservations({sheets: [{name: "Gifts", rows: [
+    row(1, {A: "Date", B: "Metric", C: "Value"}),
+    row(2, {A: "2026-11-15", B: "Weekly Offering", C: 125.50}),
+    row(3, {A: "2026-11-22", B: "Weekly Giving", C: 0}),
+    row(4, {A: sunday, B: "offering", C: 290.75}),
+  ]}]}, today);
+  const {entries} = eligibleWorkbookObservations(imported, {metrics: BUILTIN_METRICS, financeEdit: true});
+  assert.deepEqual(entries.map(({date, metricId, values}) => [date, metricId, values[0]]), [
+    ["2026-11-15", "offering", 125.50], ["2026-11-22", "offering", 0], [sunday, "offering", 290.75],
+  ]);
+  assert.deepEqual(eligibleWorkbookObservations(imported, {metrics: BUILTIN_METRICS, financeEdit: false}).entries, []);
+});
+
+test("reserved financial names and IDs cannot fall through to custom measures", () => {
+  const labels = ["Weekly Giving", "Weekly Offering", "Offering", "Offering YTD",
+    "offering-ytd", "Budget YTD", "budget-ytd"];
+  const metrics = labels.map((name, index) => ({
+    id: `custom-count-${index}`, name, ministry: "Groups", unit: "count",
+    boards: ["Groups"], cadence: "weekly",
+  }));
+  const imported = extractWorkbookObservations({sheets: [{name: "Measures", rows: [
+    row(1, {A: "Date", B: "Metric", C: "Value"}),
+    ...labels.map((name, index) => row(index + 2, {A: sunday, B: name, C: 12000})),
+    row(labels.length + 2, {A: sunday, B: metrics[0].id, C: 21}),
+  ]}]}, today);
+
+  const restricted = eligibleWorkbookObservations(imported, {metrics});
+  assert.deepEqual(asValues(restricted), {"custom-count-0": 21});
+  assert.equal(restricted.unavailable, labels.length);
+  const authorized = eligibleWorkbookObservations(imported, {
+    metrics: [...BUILTIN_METRICS, ...metrics], financeEdit: true,
+  });
+  assert.deepEqual(asValues(authorized), {
+    "custom-count-0": 21, offering: 12000, "offering-ytd": 12000, "budget-ytd": 12000,
+  });
+  assert.equal(authorized.unavailable, 0);
+});
+
 test("Excel percentage-formatted cells convert fractions to percentage points", () => {
   assert.equal(isPercentNumberFormat(9), true);
   assert.equal(isPercentNumberFormat(10), true);

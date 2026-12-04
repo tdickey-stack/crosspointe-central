@@ -1,13 +1,15 @@
 /* eslint-disable require-jsdoc, max-len */
 
 import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
 import test from "node:test";
 
 import {createReportingHandler} from "./handler.js";
-import {MAX_SAVE_ENTRIES, WHOLE_CHURCH_BOARD} from "./model.js";
+import {MAX_SAVE_ENTRIES, STEWARDSHIP_BOARD, WHOLE_CHURCH_BOARD} from "./model.js";
 import {MemoryReportingFirestore} from "./testing/memory-firestore.js";
 
 const profilePath = "centralAdmin/root/users/";
+const metricPath = "centralReportingMetrics/";
 const observationPath = "centralReportingObservations/";
 const sunday = "2026-11-29";
 
@@ -144,13 +146,62 @@ test("enforces finance read and write grants on definitions and observations", a
   assert.equal((await save("admin", money, row("offering", -12.4))).status, 200);
 
   const viewer = (await request("viewer")).body;
-  assert.equal(viewer.metrics.some((metric) => metric.boards.includes("Finance")), false);
+  assert.equal(viewer.metrics.some((metric) => metric.boards.includes(STEWARDSHIP_BOARD)), false);
   assert.deepEqual(viewer.observations, []);
   const editor = (await request("editor")).body;
   assert.equal(editor.access.finance, true);
   assert.equal(editor.access.financeEdit, false);
   assert.equal(editor.observations.find((record) => record.metricId === "offering-ytd").value, 892.31);
   assert.equal(editor.observations.find((record) => record.metricId === "offering").value, -12.4);
+  const offering = editor.metrics.find(({id}) => id === "offering");
+  assert.equal(offering.name, "Weekly Giving");
+  assert.equal(offering.featured, true);
+  assert.deepEqual(offering.boards, [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]);
+});
+
+test("promotes legacy board labels without changing stored metric placements or readings", async () => {
+  const {request, post, save, firestore} = fixture();
+  const legacyOffering = {
+    name: "Weekly Offering", ministry: "Finance", boards: ["Finance"],
+    featured: false, revision: 3,
+  };
+  firestore.records.set(metricPath + "offering", legacyOffering);
+  assert.equal((await save("admin", row("offering", 16, {source: "Prior report"}))).status, 200);
+
+  const name = "Donor visits";
+  const digest = createHash("sha256").update(JSON.stringify(["finance", name.toLowerCase()])).digest("hex");
+  const id = "custom-" + digest.slice(0, 32);
+  firestore.records.set(metricPath + id, {
+    ...customMetric, id, name, ministry: "Finance",
+    boards: ["Finance", "Stewardship", WHOLE_CHURCH_BOARD], revision: 1,
+  });
+  assert.equal((await save("admin", row(id, 3))).status, 200);
+
+  const viewer = (await request("viewer")).body;
+  assert.equal(viewer.metrics.some((metric) => metric.id === id), false);
+  assert.deepEqual(viewer.observations, []);
+  const {metrics, observations} = (await request("editor")).body;
+  assert.deepEqual(metrics.find(({id}) => id === "offering"), {
+    ...legacyOffering, id: "offering", name: "Weekly Giving",
+    ministry: STEWARDSHIP_BOARD, boards: [STEWARDSHIP_BOARD],
+    cadence: "weekly", unit: "currency",
+  });
+  const legacyCustom = metrics.find((metric) => metric.id === id);
+  assert.equal(legacyCustom.ministry, STEWARDSHIP_BOARD);
+  assert.deepEqual(legacyCustom.boards, [STEWARDSHIP_BOARD, WHOLE_CHURCH_BOARD]);
+  assert.equal(observations.find(({metricId}) => metricId === id).value, 3);
+  assert.deepEqual(observations.find(({metricId}) => metricId === "offering"), {
+    metricId: "offering", date: sunday, value: 16, source: "Prior report", revision: 1,
+  });
+  assert.deepEqual(firestore.records.get(metricPath + "offering"), legacyOffering);
+
+  for (const duplicateName of [name, "Weekly Offering", "Weekly Giving"]) {
+    const response = await post("admin", {
+      action: "metric",
+      metric: {...customMetric, ministry: STEWARDSHIP_BOARD, name: duplicateName},
+    });
+    assert.equal(response.status, 409);
+  }
 });
 
 test("keeps idempotent source history and atomically rejects stale corrections", async () => {
@@ -236,12 +287,13 @@ test("uses deterministic custom metric identity and manages board placement by r
   assert.deepEqual(items.find((item) => item.id === "first-service").boards, ["Worship"]);
 });
 
-test("retains finance protection after a metric is removed from the Finance board", async () => {
+test("retains finance protection after a metric is removed from the Stewardship board", async () => {
   const {request, post, save} = fixture();
   const create = await post("admin", {
     action: "metric", metric: {...customMetric, boards: ["finance"]},
   });
   assert.equal(create.status, 200);
+  assert.deepEqual(create.body.metric.boards, [STEWARDSHIP_BOARD]);
   const {id} = create.body.metric;
   assert.equal((await save("admin", row(id, 5))).status, 200);
   const moved = await post("admin", {

@@ -2,20 +2,20 @@ import React, { useState } from 'react';
 import {
   isFinanceMetric,
   isMetricValue,
+  isYearEndSnapshotDate,
 } from '../../functions/reporting/model.js';
 import { precedingSunday } from './client.mjs';
 import ImportPanel from './ImportPanel.jsx';
 
 const attendance = new Set(['first-service', 'second-service', 'children']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
+const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 const unique = (values) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
 const group = (metric) =>
   attendance.has(metric.id)
     ? 'Sunday attendance'
-    : money.has(metric.id)
-      ? 'Giving'
-      : metric.ministry;
+    : metric.ministry;
 const formatValue = (value, unit) =>
   new Intl.NumberFormat(
     'en-US',
@@ -26,7 +26,7 @@ const formatValue = (value, unit) =>
 const metricDate = (metric, date) =>
   attendance.has(metric.id) ||
   metric.ministry === 'Historical attendance' ||
-  money.has(metric.id)
+  (money.has(metric.id) && !isYearEndSnapshotDate(metric, date))
     ? precedingSunday(date)
     : date;
 const boardsFor = (text) => [
@@ -138,6 +138,9 @@ function EntryForm({
       <form onSubmit={submit}>
         {rows.map((m) => {
           const date = metricDate(m, selectedDate);
+          const yearEnd = isYearEndSnapshotDate(m, date);
+          const period = yearEnd ? 'Year-end snapshot' :
+            m.id === 'baptisms' ? 'Year to date' : cadenceLabels[m.cadence];
           const row = observations.find(
             (r) => r.metricId === m.id && r.date === date,
           );
@@ -150,14 +153,7 @@ function EntryForm({
               <div>
                 <label htmlFor={'v-' + m.id}>{m.name}</label>
                 <small>
-                  {date} ·{' '}
-                  {m.cadence === 'annual'
-                    ? m.id === 'baptisms'
-                      ? 'Year to date'
-                      : 'Annual'
-                    : m.cadence === 'monthly'
-                      ? 'Monthly'
-                      : 'Weekly'}
+                  {date} · {period}
                 </small>
               </div>
               <div className="rp-entry-value">

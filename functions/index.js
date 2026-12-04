@@ -717,7 +717,7 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "approvals", label: "Central Approvals"},
   {key: "scoreboard", label: "Central Scoreboard"},
   {key: "reporting", label: "Central Reporting"},
-  {key: "reportingFinance", label: "Reporting finance"},
+  {key: "reportingFinance", label: "Reporting stewardship"},
   {key: "settings", label: "Settings"},
   {key: "integrations", label: "Integrations"},
   {key: "wayfinder", label: "Wayfinder"},

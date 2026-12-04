@@ -1,10 +1,12 @@
 import {Inflate} from "fflate";
 import {
+  BUILTIN_METRICS,
   isFinanceMetric,
   isMetricDate,
   isMetricValue,
   isReportingDate,
   isReportingSunday,
+  reportingMetricAliases,
 } from "../../functions/reporting/model.js";
 
 export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
@@ -30,6 +32,9 @@ const snapshotColumns = [
 const normalText = (value) => typeof value === "string"
   ? value.trim().replace(/\s+/g, " ").toLowerCase()
   : "";
+const financialMetricIdsByName = new Map(BUILTIN_METRICS.filter(isFinanceMetric)
+  .flatMap((metric) => [metric.id, metric.name, ...reportingMetricAliases(metric)]
+    .map((name) => [normalText(name), metric.id])));
 const present = (value) => value !== undefined && value !== null && value !== "";
 const observationKey = ({metricId, date}) => `${date}/${metricId}`;
 
@@ -416,8 +421,9 @@ export function eligibleWorkbookObservations(imported, {metrics, financeEdit, we
   const byId = new Map(metrics.map((metric) => [metric.id, metric]));
   const byName = new Map();
   for (const metric of metrics) {
-    const key = normalText(metric.name);
-    byName.set(key, byName.has(key) ? undefined : metric);
+    for (const key of new Set([metric.name, ...reportingMetricAliases(metric)].map(normalText))) {
+      byName.set(key, byName.has(key) ? undefined : metric);
+    }
   }
   const candidates = [...imported.dated];
   if (isReportingSunday(weeklyDate)) {
@@ -427,7 +433,12 @@ export function eligibleWorkbookObservations(imported, {metrics, financeEdit, we
   let invalid = imported.invalid;
   let unavailable = 0;
   for (const candidate of candidates) {
-    const metric = byId.get(candidate.metricId || candidate.metricName) ?? byName.get(candidate.metricName);
+    // The staff catalog can omit financial metrics. Their names must still
+    // resolve only to the built-in metric, even when a custom name matches.
+    const {metricName} = candidate;
+    const metricId = candidate.metricId ?? financialMetricIdsByName.get(normalText(metricName));
+    const metric = metricId ? byId.get(metricId) :
+      byId.get(metricName) ?? byName.get(metricName);
     if (!metric || metric.derived || (!financeEdit && isFinanceMetric(metric))) {
       unavailable += 1;
       continue;

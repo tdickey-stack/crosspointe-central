@@ -1,6 +1,6 @@
 # Central Reporting and Central Scoreboard
 
-The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same metric definitions and dated observations. A Central admin can grant Scoreboard viewing, Reporting editing or management, and financial access individually in Admin Users. Financial data requires an explicit finance grant. Coach Mode shows the metrics assigned to the selected tab and available to the signed-in staff member.
+The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same metric definitions and dated observations. A Central admin can grant Scoreboard viewing, Reporting editing or management, and Stewardship access individually in Admin Users. Giving figures require the Reporting stewardship permission. Coach Mode shows the metrics assigned to the selected tab and available to the signed-in staff member.
 
 ## Try the working model
 
@@ -10,7 +10,7 @@ Run `npm run build:reporting -- /tmp/central-scoreboard-preview.html` from the r
 
 Select a date and enter a value or a correction. Attendance and weekly financial entries use the Sunday starting that week. Baptisms are a dated year-to-date total, so enter 53 as of December 4, 2026 to establish the confirmed starting point. The scoreboard uses the latest baptism report through the selected date in that year.
 
-Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains weekly offering, the reported year-to-date offering, and the year-to-date budget. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale.
+Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains Don’s weekly offering as **Weekly Giving**, along with the reported year-to-date offering and budget. A blank weekly offering stays blank. An explicit zero counts as a report. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale.
 
 Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the displayed history. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
 
@@ -22,11 +22,17 @@ The daily check uses America/Chicago and counts unique workflow cards by complet
 
 Run `npm run test:reporting` for reporting, workbook and workflow tests.
 
-## Read period comparisons
+## Read the scoreboard
 
-Open **Compare periods** on the church or a ministry board. **Week** compares the selected reporting Sunday with the previous Sunday and the same numbered Sunday last year. **Month** and **Year** show average attendance and weekly giving over the reported weeks. Use **Previous month** for the last completed calendar month. A past month or year can also be viewed in full. Each comparison displays the dates and number of reports behind it. An omitted service is excluded from the average, while a measured zero is included. Calendar holidays such as Easter can fall in different reporting weeks across years.
+In Player Mode, each reported weekly value can show the signed change from the prior week and from the same reporting week last year. Sundays are matched by their order in the year. Holidays such as Easter can fall in different reporting weeks. A missing comparison report leaves that change blank.
 
-Giving against budget uses the most recent matching dated reports. Green indicates budget met, amber indicates 95% to under 100%, and red indicates below 95%. Measures without a target stay neutral. Cumulative giving, budget, and baptism figures are snapshots. Use their period changes or latest dated totals instead of averaging the cumulative figures.
+Use **Compare weekly values with** to switch the difference beside each weekly number from the prior week to its monthly or yearly average. The reported value stays visible. The period follows the reporting Sunday, so a Friday in early December can still show the last Sunday in November against the November average. The same-week-last-year difference appears when both reports exist.
+
+Open **Monthly and yearly averages** on an attendance or Weekly Giving card for the underlying averages, comparison with last year and number of weeks reported. A recorded zero contributes to the average. A missing report is excluded. Use **Previous month** to view the last completed calendar month.
+
+By default, **Weekly Giving** appears on Whole Church and Stewardship with its own trend. **Giving vs. budget** uses the most recent offering and budget totals when both are dated the same day. Green indicates budget met, amber indicates 95% to under 100%, and red indicates below 95%. The dollar changes beside weekly readings describe movement. The budget status indicates progress toward the reported target.
+
+Baptisms is the latest confirmed total for the selected year. Giving, budget and baptism year-to-date figures are dated snapshots.
 
 Historical attendance totals from a documented single-service Sunday can be imported as `archived-worship` or `archived-sunday`. This preserves the church total without creating a figure for a service that did not meet. When all components are present, Central computes the totals from the component reports.
 

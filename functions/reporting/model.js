@@ -1,9 +1,12 @@
 /* eslint-disable require-jsdoc */
 
 export const WHOLE_CHURCH_BOARD = "Whole Church";
-export const FINANCE_BOARD = "Finance";
+export const STEWARDSHIP_BOARD = "Stewardship";
 export const MAX_SAVE_ENTRIES = 200;
 
+const legacyFinanceBoard = "Finance";
+const legacyWeeklyOffering = "Weekly Offering";
+const weeklyGiving = "Weekly Giving";
 const worship = "Worship";
 const children = "Children’s Ministry";
 const baptisms = "Baptisms";
@@ -32,19 +35,37 @@ export const BUILTIN_METRICS = [
   {id: "archived-sunday", name: "Reported Sunday total (historical)",
     ministry: "Historical attendance", cadence: "weekly", unit: "count",
     featured: false, boards: []},
-  {id: "offering", name: "Weekly Offering", ministry: FINANCE_BOARD,
-    cadence: "weekly", unit: "currency", featured: false,
-    boards: [FINANCE_BOARD]},
-  {id: "offering-ytd", name: "Offering YTD", ministry: FINANCE_BOARD,
+  {id: "offering", name: weeklyGiving, ministry: STEWARDSHIP_BOARD,
     cadence: "weekly", unit: "currency", featured: true,
-    boards: [WHOLE_CHURCH_BOARD, FINANCE_BOARD]},
-  {id: "budget-ytd", name: "Budget YTD", ministry: FINANCE_BOARD,
+    boards: [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]},
+  {id: "offering-ytd", name: "Offering YTD", ministry: STEWARDSHIP_BOARD,
     cadence: "weekly", unit: "currency", featured: true,
-    boards: [WHOLE_CHURCH_BOARD, FINANCE_BOARD]},
+    boards: [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]},
+  {id: "budget-ytd", name: "Budget YTD", ministry: STEWARDSHIP_BOARD,
+    cadence: "weekly", unit: "currency", featured: true,
+    boards: [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]},
   {id: "baptisms", name: "Baptisms YTD", ministry: baptisms,
     cadence: "annual", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, baptisms]},
 ];
+
+export function reportingMetricAliases(metric) {
+  return metric.id === "offering" ? [legacyWeeklyOffering] : [];
+}
+
+export function canonicalReportingTag(tag) {
+  const key = tag.normalize("NFKC").trim().toLowerCase();
+  return [legacyFinanceBoard, STEWARDSHIP_BOARD].some((name) =>
+    key === name.toLowerCase()) ? STEWARDSHIP_BOARD : tag;
+}
+
+export function canonicalMetricLabels(metric) {
+  const oldWeeklyName = metric.id === "offering" &&
+    metric.name === legacyWeeklyOffering;
+  const name = oldWeeklyName ? weeklyGiving : metric.name;
+  return {...metric, name, ministry: canonicalReportingTag(metric.ministry),
+    boards: [...new Set(metric.boards.map(canonicalReportingTag))]};
+}
 
 export function isReportingDate(value) {
   if (typeof value !== "string" ||
@@ -63,12 +84,16 @@ const builtInWeeklyIds = new Set(BUILTIN_METRICS
     .filter((metric) => metric.cadence === "weekly")
     .map((metric) => metric.id));
 
-export function isMetricDate(metric, date) {
-  if (!isReportingDate(date)) return false;
-  if (!builtInWeeklyIds.has(metric.id) || isReportingSunday(date)) return true;
+export function isYearEndSnapshotDate(metric, date) {
   // Don's closing report can record a final adjustment after the last Sunday.
   return date.endsWith("-12-31") &&
     ["offering-ytd", "budget-ytd"].includes(metric.id);
+}
+
+export function isMetricDate(metric, date) {
+  if (!isReportingDate(date)) return false;
+  if (!builtInWeeklyIds.has(metric.id) || isReportingSunday(date)) return true;
+  return isYearEndSnapshotDate(metric, date);
 }
 
 export function isMetricValue(metric, value) {
@@ -83,7 +108,7 @@ export function isMetricValue(metric, value) {
 export function isFinanceMetric(metric) {
   return metric.finance === true || metric.unit === "currency" ||
     [metric.ministry, ...metric.boards].some((tag) =>
-      tag.toLowerCase() === FINANCE_BOARD.toLowerCase());
+      canonicalReportingTag(tag) === STEWARDSHIP_BOARD);
 }
 
 const attendanceInputs = new Set([

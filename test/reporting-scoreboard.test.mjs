@@ -157,3 +157,74 @@ test('nonpositive budgets and attendance use neutral indicators', () => {
   }
   assert.doesNotMatch(render(attendance), /data-budget-status|scoreboard-giving-status/);
 });
+
+function visibleText(markup) {
+  return markup.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function articleWith(markup, heading) {
+  const card = [...markup.matchAll(/<article\b[^>]*>[\s\S]*?<\/article>/g)]
+    .map(([article]) => article).find(article => article.includes('>' + heading + '</h3>'));
+  assert.ok(card, 'Expected a card for ' + heading);
+  return card;
+}
+
+test('Player Mode puts signed weekly and prior-year changes with the attendance readings', () => {
+  const markup = render([
+    ...attendance,
+    row('first-service', '2026-11-22', 220), row('second-service', '2026-11-22', 230), row('children', '2026-11-22', 70),
+    row('first-service', '2025-11-30', 210), row('second-service', '2025-11-30', 255), row('children', '2025-11-30', 61),
+  ]);
+  assert.doesNotMatch(markup, />Compare periods</);
+  const shown = visibleText(markup);
+  assert.match(shown, /Total Sunday Attendance 509 −11 vs\.? prior Sunday −17 vs\.? same week last year/);
+  assert.match(shown, /Combined Worship Attendance 431 −19 vs\.? prior Sunday/);
+  assert.match(shown, /Children’s Ministry Attendance 78 \+8 vs\.? prior Sunday/);
+  assert.match(shown, /First Service Attendance 200 −20 vs\.? prior Sunday/);
+  assert.match(shown, /Second Service Attendance 231 \+1 vs\.? prior Sunday/);
+  assert.match(markup, /<summary[^>]*>Monthly and yearly averages</i);
+});
+
+test('weekly comparison selector applies to featured weekly readings only', () => {
+  const markup = render(attendance);
+  assert.equal((markup.match(/Compare weekly values with/g) || []).length, 1);
+  for (const label of ['Prior week', 'Monthly average', 'Yearly average']) {
+    assert.ok(markup.includes('>' + label + '</option>'));
+  }
+  const annual = render([row('baptisms', friday, 53)], undefined, [findMetric('baptisms')]);
+  assert.doesNotMatch(annual, /Compare weekly values with/);
+  assert.match(annual, /Baptisms YTD/);
+});
+
+test('weekly giving has its own same-Sunday reading, currency changes and history on both default boards', () => {
+  const observations = [
+    row('offering', '2025-11-30', 200), row('offering', '2026-11-22', 100),
+    row('offering', sunday, 150.25), row('offering-ytd', sunday, 8800), row('budget-ytd', sunday, 10000),
+  ];
+  const ministryMetrics = BUILTIN_METRICS.filter(m => m.boards.includes('Stewardship'))
+    .map(m => ({...m, boards: ['Stewardship']}));
+  for (const metrics of [BUILTIN_METRICS, ministryMetrics]) {
+    const markup = render(observations, {finance: true}, metrics);
+    const card = articleWith(markup, 'Weekly Giving');
+    assert.match(visibleText(card), /Weekly Giving \$150\.25 \+\$50\.25 vs\.? prior Sunday −\$49\.75 vs\.? same week last year/);
+    assert.match(card, /<svg[^>]*role="img"/);
+    assert.match(visibleText(articleWith(markup, 'Giving vs. budget')), /\$8,800/);
+    assert.doesNotMatch(markup, />Finance</);
+  }
+  const restricted = render(observations, {finance: false});
+  assert.doesNotMatch(restricted, /Weekly Giving|Giving vs\. budget|Stewardship|\$150\.25|\$49\.75/);
+});
+
+test('weekly giving distinguishes a reported zero, a missing Sunday, and a missing comparison', () => {
+  const snapshots = [
+    row('offering-ytd', '2026-11-22', 950), row('offering-ytd', sunday, 1100), row('budget-ytd', sunday, 1200),
+  ];
+  const previous = row('offering', '2026-11-22', 170);
+  const missing = articleWith(render([...snapshots, previous]), 'Weekly Giving');
+  assert.match(missing, /aria-label="Not reported"/);
+  assert.doesNotMatch(visibleText(missing), /\$150\b|vs\.? prior Sunday/);
+  const zero = visibleText(articleWith(render([...snapshots, previous, row('offering', sunday, 0)]), 'Weekly Giving'));
+  assert.match(zero, /Weekly Giving \$0 −\$170 vs\.? prior Sunday/);
+  const only = visibleText(articleWith(render([...snapshots, row('offering', sunday, 35)]), 'Weekly Giving'));
+  assert.doesNotMatch(only, /vs\.? prior Sunday|vs\.? same week last year/);
+});

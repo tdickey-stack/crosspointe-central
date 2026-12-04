@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   comparePeriods, formatValue, isSnapshotMetric, periodEnd, previousMonthEnd, reportingSunday, supportsComparison, timestamp,
 } from './comparisons.mjs';
+import { budgetStatus, changeStatus, statusLabels, StatusLabel, StatusNumber } from './ScoreStatus.jsx';
 import './comparisons.css';
 
 const dates = new Intl.DateTimeFormat('en-US', {
@@ -34,7 +35,7 @@ function Coverage({ data, kind, cadence }) {
   return `${data.reported} of ${data.expected} ${unit} reported`;
 }
 
-export function ReadingDelta({ value, prior, unit, comparison, includePercent = false }) {
+export function ReadingDelta({ value, prior, unit, comparison, includePercent = false, status }) {
   if (value == null || prior == null) return null;
   const difference = Number((value - prior).toFixed(2));
   const sign = difference < 0 ? '−' : '+';
@@ -44,14 +45,19 @@ export function ReadingDelta({ value, prior, unit, comparison, includePercent = 
     ? Number((Math.abs((value - prior) / prior) * 100).toFixed(1)) : 0;
   return (
     <small className="scoreboard-delta">
-      <b>{difference ? sign + amount + (unit === 'percent' ? points : '') : 'Flat'}</b>
+      <b><StatusNumber status={status}>{difference ? sign + amount + (unit === 'percent' ? points : '') : 'Flat'}</StatusNumber></b>
       {percent > 0 && <> ({sign}{formatValue(percent, 'percent')})</>} {comparison}
+      {status && <span className="scoreboard-sr-only">, {statusLabels[status]}</span>}
     </small>
   );
 }
 
-function PeriodMetric({ metric, comparison, period, showName }) {
+function PeriodMetric({ metric, comparison, period, showName, budget }) {
   const { kind, current, priorYear } = comparison;
+  const change = changeStatus(metric, current.value, priorYear?.value);
+  const paired = metric.id === 'offering-ytd' && current.date && current.date === budget?.date
+    && current.firstSnapshot === budget.firstSnapshot;
+  const status = paired ? budgetStatus(current.value, budget.value) : change;
   const summary = kind === 'average' ? (metric.cadence === 'weekly' ? 'Weekly average' : 'Monthly average')
     : kind === 'snapshot-change' ? 'Change in year-to-date total'
       : kind === 'snapshot' ? 'Year-to-date total'
@@ -61,9 +67,11 @@ function PeriodMetric({ metric, comparison, period, showName }) {
       {showName && <p className="scoreboard-period-name">{metric.name}</p>}
       <p className="scoreboard-period-label">{summary}</p>
       <div className="scoreboard-period-reading">
-        <strong>{current.value != null ? formatValue(current.value, metric.unit) : '—'}</strong>
+        <strong><StatusNumber status={status}>{current.value != null ? formatValue(current.value, metric.unit) : '—'}</StatusNumber></strong>
+        <StatusLabel status={status} />
+        {paired && status && <small>vs. budget</small>}
         <ReadingDelta value={current.value} prior={priorYear?.value} unit={metric.unit}
-          comparison="vs. same period last year" includePercent />
+          comparison="vs. same period last year" status={change} includePercent />
       </div>
       <p className="scoreboard-period-coverage">
         <Scope start={current.start} end={current.end} /> · <Coverage data={current} kind={kind} cadence={metric.cadence} />
@@ -101,6 +109,7 @@ export default function PeriodDetails({ metrics, series, cutoff, today }) {
       metric,
       comparison: comparePeriods(metric, series.get(metric.id) ?? [], date, period, canShowFull && full),
     })) : [];
+  const budget = rows.find(({ metric }) => metric.id === 'budget-ytd')?.comparison.current;
   return (
     <details className="scoreboard-periods" onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>{label}</summary>
@@ -130,7 +139,7 @@ export default function PeriodDetails({ metrics, series, cutoff, today }) {
           {date > today ? <p className="scoreboard-period-coverage">Select today or an earlier date to compare reports.</p>
             : <div className="scoreboard-period-grid">
               {rows.map(({ metric, comparison }) => (
-                <PeriodMetric key={metric.id} metric={metric} comparison={comparison} period={period} showName={metrics.length > 1} />
+                <PeriodMetric key={metric.id} metric={metric} comparison={comparison} budget={budget} period={period} showName={metrics.length > 1} />
               ))}
             </div>}
         </div>

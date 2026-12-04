@@ -1,0 +1,34 @@
+import React from 'react';
+
+const higherIsBetter = new Set([
+  'total-sunday', 'combined-worship', 'children', 'first-service', 'second-service', 'offering', 'baptisms',
+]);
+export const statusLabels = { good: 'Good', monitor: 'Monitor', bad: 'Bad' };
+export const monitorPercent = 5;
+
+export function changeStatus(metric, value, reference) {
+  if (!higherIsBetter.has(metric.id) || !Number.isFinite(value) || !Number.isFinite(reference) || reference <= 0) return null;
+  // Multiplication avoids rounding the percentage before classifying the reading.
+  const actual = value * 100;
+  const allowance = Number.EPSILON * Math.max(Math.abs(actual), reference * 100) * 4;
+  if (actual > reference * (100 + monitorPercent) + allowance) return 'good';
+  if (actual < reference * (100 - monitorPercent) - allowance) return 'bad';
+  return 'monitor';
+}
+
+export function budgetStatus(actual, budget) {
+  if (!Number.isFinite(actual) || !Number.isFinite(budget) || budget <= 0) return null;
+  const cents = (amount) => BigInt(amount.toFixed(2).replace('.', ''));
+  const actualCents = cents(actual);
+  const budgetCents = cents(budget);
+  if (actualCents >= budgetCents) return 'good';
+  return actualCents * 20n >= budgetCents * 19n ? 'monitor' : 'bad';
+}
+
+export function StatusNumber({ status, children }) {
+  return status ? <span data-score-status={status} title={statusLabels[status]}>{children}</span> : children;
+}
+
+export function StatusLabel({ status }) {
+  return status ? <small className="scoreboard-status-label" data-score-status={status}>{statusLabels[status]}</small> : null;
+}

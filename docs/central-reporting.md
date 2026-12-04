@@ -26,13 +26,13 @@ Run `npm run test:reporting` for reporting, workbook and workflow tests.
 
 In Player Mode, each reported weekly value can show the signed change from the prior week and from the same reporting week last year. Sundays are matched by their order in the year. Holidays such as Easter can fall in different reporting weeks. A missing comparison report leaves that change blank.
 
-Use **Compare weekly values with** to switch the difference beside each weekly number from the prior week to its monthly or yearly average. The reported value stays visible. The period follows the reporting Sunday, so a Friday in early December can still show the last Sunday in November against the November average. The same-week-last-year difference appears when both reports exist.
+Attendance and Weekly Giving use the year-to-date weekly average as their default benchmark. Green **Good** means more than 5% above the benchmark. Yellow **Monitor** includes both ends of the 5% band. Red **Bad** means more than 5% below. Use **Compare weekly values with** to switch to the monthly average or prior week. The headline color follows that selection, and each signed change shows its own comparison status. A missing or nonpositive reference leaves the number neutral. An average needs at least two reports before it can color a weekly reading. The period follows the reporting Sunday, so a Friday in early December can still show the last Sunday in November against the November average. The same-week-last-year difference appears when both reports exist.
 
 Open **Monthly and yearly averages** on an attendance or Weekly Giving card for the underlying averages, comparison with last year and number of weeks reported. A recorded zero contributes to the average. A missing report is excluded. Use **Previous month** to view the last completed calendar month.
 
-By default, **Weekly Giving** appears on Whole Church and Stewardship with its own trend. **Giving vs. budget** uses the most recent offering and budget totals when both are dated the same day. Green indicates budget met, amber indicates 95% to under 100%, and red indicates below 95%. The dollar changes beside weekly readings describe movement. The budget status indicates progress toward the reported target.
+By default, **Weekly Giving** appears on Whole Church and Stewardship with its own trend. **Giving vs. budget** uses the most recent offering and budget totals when both are dated the same day. Green indicates budget met, amber indicates 95% to under 100%, and red indicates below 95%. The year-to-date giving figure and percentage use those budget thresholds in every comparison view.
 
-Baptisms is the latest confirmed total for the selected year. Giving, budget and baptism year-to-date figures are dated snapshots.
+Baptisms is the latest confirmed total for the selected year. Its status uses a comparable prior-year total when available. Custom measures display their values and changes with neutral styling. Giving, budget and baptism year-to-date figures are dated snapshots.
 
 Historical attendance totals from a documented single-service Sunday can be imported as `archived-worship` or `archived-sunday`. This preserves the church total without creating a figure for a service that did not meet. When all components are present, Central computes the totals from the component reports.
 

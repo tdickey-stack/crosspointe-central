@@ -32,6 +32,8 @@ export function reviewJob(asset, bucketName) {
   const maxHeight = landscape ? 1080 : 1920;
   const constrainWidth = maxWidth / width < maxHeight / height;
   const even = (value) => Math.max(2, Math.floor(value / 2) * 2);
+  // Leave the color format unset for passthrough. Explicit SDR conversion
+  // can reject ordinary SDR inputs with no color metadata.
   const h264 = {
     // With one dimension, the service calculates the other from the source's
     // aspect ratio and applies rotation metadata during encoding.
@@ -47,7 +49,6 @@ export function reviewJob(asset, bucketName) {
     crfLevel: 22,
     preset: "medium",
     gopDuration: "2s",
-    sdr: {},
   };
   const outputPath = reviewPath(asset);
   const config = {

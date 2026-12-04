@@ -1,6 +1,7 @@
 # Central Approvals
 
-Implemented on `codex/central-approvals`; not deployed or merged into `main`.
+Implemented on `codex/central-approvals`. The restricted cloud pilot is deployed;
+the branch has not been merged into `main` and live Hosting is unchanged.
 
 ## What is included
 
@@ -115,18 +116,20 @@ suppressing the remaining valid items. Long lists fit Pumble's message limit;
 HTML emails retain the full visible list. Per-channel success is preserved
 across retries, and a Pumble failure falls back to email.
 
-## Prepared cloud pilot — awaiting deployment approval
+## Cloud pilot — deployed December 3, 2026
 
-Read-only checks on December 3, 2026 confirmed the existing Gmail configuration
-and private bucket `crosspointe-central.firebasestorage.app`. The Transcoder API
-still needs enabling; IAM Credentials is already enabled. The bucket has no CORS
-configuration. No cloud configuration has been changed, no real approval emails
-have been sent, and no preview has been published.
+The user approved the temporary preview and required backend setup. The pilot is
+available at [Central Approvals preview](https://crosspointe-central--approvals-xw483i0w.web.app/approvals).
+The channel expires January 2, 2027 at 9:13 p.m. America/Chicago. Its five
+functions are active on the dedicated service account, all five indexes are
+ready, the reviewed Firestore/Storage rules are deployed, and the preview
+origin is authorized for Firebase sign-in and Storage CORS. Transcoder and IAM
+Credentials are enabled. Bucket ACL/public-access settings were preserved.
 
 The pilot uses the existing Firebase project `crosspointe-central` and a
 30-day `approvals` Hosting channel. This is a temporary frontend, **not an
 isolated backend**: its five new functions, security rules, indexes, storage,
-and Auth belong to the shared project. Delivery will be restricted to the
+and Auth belong to the shared project. Delivery is restricted to the
 user-selected test inbox, `tdickey@crosspointe.tv`. The pilot deploy does not
 publish live Hosting, modify the existing Planning Center webhook, or merge the
 feature branch. Access to approval content still requires authentication and
@@ -150,7 +153,7 @@ conditions and concurrency tokens are preserved. CORS adds GET/HEAD and Range
 support for the selected origin while preserving existing rules. It does not
 change object ACLs or make the bucket public.
 
-After deployment approval:
+The repeatable deployment procedure is:
 
 1. Create the `approvals` channel with the Firebase CLI and record its actual
    HTTPS origin. Build the assets with `pnpm run build:approvals`.
@@ -178,7 +181,34 @@ After deployment approval:
 6. Test an ordinary landscape video and a portrait short that actually require
    transcoding, plus an intentionally failed test job and retry. Check visual
    quality, orientation, audio, seeking, source removal, and private outputs.
-   Cloud Transcoder and real provider delivery remain unverified until this step.
+   Record actual provider and media results before expanding the pilot.
+
+Verification so far:
+
+- The live sign-in screen renders with the approved neutral dark theme. The API
+  returns 401 without a session and 403 for an unapproved browser origin.
+- The original live Hosting release is still `d931c25c2ca161b8`; only the preview
+  was published. Creator permission `pageAccess.approvals=edit` was added to the
+  approved target account without modifying other permissions.
+- A clearly labeled five-item test package was created using the workflow
+  service. The synthetic invitation outbox entry reached the approved inbox
+  once, with populated text/HTML bodies and the correct preview package link.
+  The verification-code email also reached the inbox. Guest sign-in remains
+  pending the user-supplied code, which the mail connector intentionally hides.
+- The two untagged H.264/AAC test videos exposed a real Transcoder failure caused
+  by forced SDR conversion. The worker now leaves color conversion unset to use
+  passthrough, while retaining H.264/AAC MP4 output. Both unchanged originals
+  succeeded on retry. Landscape output is 2,166,961 bytes (35.3% smaller) and
+  portrait output is 2,153,314 bytes (35.7% smaller); each source was 3,349,430
+  bytes. Both preserved eight seconds, thirty fps, display orientation, and
+  measured audio levels. Full audio/video decoding passed, sampled frames
+  showed no color shift, and SSIM was approximately 0.9926. This is synthetic
+  test evidence; review real church footage before settling the quality preset.
+  Authenticated byte-range requests returned 206 with the exact preview CORS
+  origin; anonymous object reads returned 403. The worker published both staged
+  items and removed their original uploads. See [Google's color conversion behavior](https://docs.cloud.google.com/transcoder/docs/how-to/convert-to-hdr).
+- Pumble transport and fallback have passed automated checks. The pilot has sent
+  email only; a live Pumble message has not been sent.
 
 The existing signed Planning Center integration is implemented and locally
 tested, but excluded from the initial email/media pilot deployment. Before the

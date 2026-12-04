@@ -1,7 +1,8 @@
 # Central Approvals
 
-Implemented on `codex/central-approvals`. The restricted cloud pilot is deployed;
-the branch has not been merged into `main` and live Hosting is unchanged.
+Merged into `main` in PR #20 and deployed December 4, 2026. Central Approvals is
+live at https://central.crosspointe.tv/approvals. The pilot and launch evidence
+below records the checks completed before production release.
 
 ## What is included
 
@@ -348,7 +349,7 @@ because they deploy the same backend. Competing Approvals settings in
 a read-only plan; it never deploys anything. The provider secret does not need
 to be replaced to activate Approvals delivery.
 
-The separate reviewer cycle is complete; review the PR before merging.
+The separate reviewer cycle and initial production deployment are complete.
 Main runs the checks and deploys automatically. Tyler currently
 has creator permission; additional creators can receive Approvals access through
 Central Admin. The Planning Center runbook is `planning-center-form-requests.md`.

@@ -85,6 +85,9 @@
       destinations.push({href: "/planner", label: "Planner"});
       destinations.push({href: "/annual-planner", label: "Annual Planner"});
     }
+    if (permissionFor_(pageAccess, "approvals") !== "none") {
+      destinations.push({href: "/approvals", label: "Approvals"});
+    }
     return destinations;
   }
 

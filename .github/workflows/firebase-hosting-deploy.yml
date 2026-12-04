@@ -58,6 +58,9 @@ jobs:
       - name: Build Promotion Planner
         run: pnpm run build:planner
 
+      - name: Build and test Central Reporting
+        run: pnpm run build:reporting && pnpm run test:reporting
+
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 

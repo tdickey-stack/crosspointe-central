@@ -250,6 +250,26 @@
       externalRoute: true,
     },
     {
+      id: "scoreboard",
+      label: "Central Scoreboard",
+      route: "/scoreboard",
+      pageAccessKey: "scoreboard",
+      summary: "View attendance, giving, baptisms, and ministry measures.",
+      collectionPath: "",
+      status: "Staff workspace",
+      externalRoute: true,
+    },
+    {
+      id: "reporting",
+      label: "Central Reporting",
+      route: "/reporting",
+      pageAccessKey: "reporting",
+      summary: "Report ministry measures and import historical workbooks.",
+      collectionPath: "",
+      status: "Staff workspace",
+      externalRoute: true,
+    },
+    {
       id: "annual-planner",
       label: "Annual Planner",
       route: "/annual-planner",
@@ -429,6 +449,8 @@
     {type: "page", id: "studio"},
     {type: "page", id: "planner"},
     {type: "page", id: "annual-planner"},
+    {type: "page", id: "scoreboard"},
+    {type: "page", id: "reporting"},
     {type: "page", id: "approvals"},
     {type: "group", id: "settings"},
     {type: "page", id: "notifications"},
@@ -690,6 +712,9 @@
     studio: "admin",
     planner: "admin",
     approvals: "admin",
+    reporting: "admin",
+    scoreboard: "admin",
+    reportingFinance: "admin",
     settings: "admin",
     integrations: "admin",
     wayfinder: "admin",
@@ -748,6 +773,11 @@
       label: "Creative",
       description: "Controlled document, graphic, and promotion planning tools.",
       keys: ["studio", "planner", "approvals"],
+    },
+    {
+      label: "Reporting",
+      description: "Staff reporting, scoreboards, and access to financial figures.",
+      keys: ["scoreboard", "reporting", "reportingFinance"],
     },
     {
       label: "Operations",
@@ -28861,6 +28891,9 @@
       {key: "studio", label: "Studio"},
       {key: "planner", label: "Promotion Planner"},
       {key: "approvals", label: "Central Approvals"},
+      {key: "reporting", label: "Central Reporting"},
+      {key: "scoreboard", label: "Central Scoreboard"},
+      {key: "reportingFinance", label: "Reporting finance"},
       {key: "settings", label: "Settings"},
       {key: "integrations", label: "Integrations"},
       {key: "wayfinder", label: "Wayfinder"},
@@ -28895,6 +28928,7 @@
 
     getManagedAdminPageConfigs_().forEach(function(pageConfig) {
       var key = pageConfig.key;
+      if (key === "reportingFinance") return;
       if (key === "users" || key === "roles") {
         nextPageAccess[key] = preset.administration;
         return;

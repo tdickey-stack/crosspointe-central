@@ -1,0 +1,373 @@
+:root {
+  font-family: Montserrat, 'Avenir Next', Avenir, Inter, system-ui, sans-serif;
+  color: #25262a;
+  background: #f6f6f8;
+  font-synthesis: none;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button,
+a {
+  touch-action: manipulation;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+a:focus-visible {
+  outline: 3px solid #8d72b5;
+  outline-offset: 3px;
+}
+.rp-bar {
+  background: #27262c;
+  color: #fff;
+}
+.rp-bar-inner,
+.rp-main {
+  width: min(1192px, 100%);
+  margin: auto;
+  padding: 0 44px;
+}
+.rp-bar-inner {
+  height: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.rp-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 16px;
+  font-weight: 550;
+  letter-spacing: -0.04em;
+}
+.rp-brand strong {
+  font-weight: 750;
+}
+.rp-brand-symbol {
+  display: grid;
+  place-items: center;
+  background: #f9f9fb;
+  color: #332941;
+  border-radius: 8px;
+  width: 28px;
+  height: 28px;
+  font-size: 20px;
+  font-weight: 850;
+}
+.rp-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #dad5e0;
+}
+.rp-bar-right a,
+.rp-bar-right button {
+  color: inherit;
+  background: none;
+  border: 0;
+  text-decoration: none;
+  padding: 4px;
+}
+.rp-main {
+  padding-bottom: 60px;
+}
+.rp-switch {
+  display: flex;
+  gap: 22px;
+  border-bottom: 1px solid #dedde3;
+}
+.rp-switch button {
+  border: 0;
+  background: transparent;
+  color: #625e67;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 19px 0 16px;
+  position: relative;
+}
+.rp-switch [aria-current='page'] {
+  color: #482e68;
+}
+.rp-switch [aria-current='page']:after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 3px;
+  background: #68458e;
+  border-radius: 3px;
+}
+.rp-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 32px 0 24px;
+  gap: 15px;
+}
+.rp-title h1,
+.rp-auth h1 {
+  font-size: clamp(29px, 4vw, 42px);
+  letter-spacing: -0.055em;
+  line-height: 1.08;
+  margin: 0;
+  font-weight: 730;
+}
+.rp-title p {
+  margin: 9px 0 0;
+  color: #6b6574;
+  font-size: 12px;
+}
+.rp-title > label {
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #615d66;
+}
+.rp-title input,
+.rp-report input:not([type='checkbox']),
+.rp-report select {
+  background: white;
+  color: #29252f;
+  border: 1px solid #cbc7d2;
+  border-radius: 7px;
+  padding: 9px 12px;
+  min-height: 40px;
+  min-width: 0;
+  max-width: 100%;
+}
+.rp-report label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.rp-modes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.rp-modes button,
+.rp-load-error button,
+.rp-auth button,
+.reporting-import button {
+  border: 1px solid #d0cad7;
+  color: #494250;
+  border-radius: 7px;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 650;
+  padding: 9px 14px;
+}
+.rp-modes button[aria-pressed='true'] {
+  background: #efebf5;
+  color: #503773;
+  border-color: #b6a3d0;
+}
+.rp-panel,
+.rp-auth {
+  background: #fff;
+  border: 1px solid #e0dce5;
+  border-radius: 14px;
+  padding: 24px;
+}
+.rp-panel h2 {
+  font-size: 21px;
+  letter-spacing: -0.035em;
+  margin: 0 0 16px;
+}
+.rp-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 16px;
+}
+.rp-panel-head h2 {
+  margin: 0;
+}
+.rp-panel-head label {
+  max-width: 260px;
+}
+.rp-report small {
+  font-size: 12px;
+  color: #696370;
+  line-height: 1.45;
+}
+.rp-entry {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(80px, 0.5fr) minmax(
+      90px,
+      140px
+    );
+  align-items: center;
+  gap: 16px;
+  padding: 16px 0;
+  border-top: 1px solid #ece9ef;
+}
+.rp-entry label {
+  font-size: 15px;
+}
+.rp-entry small {
+  display: block;
+  margin-top: 4px;
+}
+.rp-entry-value strong {
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.rp-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 16px;
+  border-top: 1px solid #ece9ef;
+}
+.rp-shell .reporting-primary,
+.rp-auth .reporting-primary {
+  background: #604384;
+  border: 1px solid #604384;
+  color: white;
+  padding: 10px 16px;
+  border-radius: 7px;
+  font-weight: 650;
+  font-size: 14px;
+}
+.rp-report fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  max-width: 650px;
+}
+.rp-report fieldset > label,
+.rp-fields label {
+  margin: 12px 0 6px;
+}
+.rp-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 16px;
+}
+.rp-report .rp-check {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0;
+}
+.rp-check input {
+  accent-color: #61458d;
+}
+.rp-error {
+  color: #982c35;
+}
+.rp-success {
+  color: #2e674a;
+}
+.rp-auth {
+  max-width: 440px;
+  margin: 10vh auto;
+  padding: 32px;
+}
+.rp-auth h1 {
+  margin-top: 24px;
+}
+.rp-auth .rp-brand-symbol {
+  background: #4d3e61;
+  color: white;
+}
+.reporting-import-controls,
+.reporting-import-actions {
+  display: flex;
+  align-items: end;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 14px 0;
+}
+.reporting-import-table-scroll {
+  overflow-x: auto;
+}
+.reporting-import-table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.reporting-import-table th,
+.reporting-import-table td {
+  text-align: left;
+  padding: 8px;
+  border-bottom: 1px solid #e3e0e8;
+}
+.reporting-import-table th {
+  color: #645b6b;
+}
+.reporting-import {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.reporting-import input[type='checkbox'] {
+  accent-color: #61458d;
+}
+.reporting-import details {
+  margin: 12px 0;
+}
+@media (max-width: 700px) {
+  .rp-bar-inner,
+  .rp-main {
+    padding-left: 18px;
+    padding-right: 18px;
+  }
+  .rp-title {
+    margin: 25px 0 18px;
+    flex-wrap: wrap;
+    align-items: start;
+  }
+  .rp-title > label {
+    margin-top: 4px;
+  }
+  .rp-panel {
+    padding: 16px;
+  }
+  .rp-panel-head {
+    flex-wrap: wrap;
+  }
+  .rp-entry {
+    grid-template-columns: 1fr 90px;
+    gap: 8px;
+  }
+  .rp-entry input {
+    grid-column: 1/-1;
+  }
+  .rp-fields {
+    grid-template-columns: 1fr;
+  }
+  .rp-bar-right {
+    gap: 6px;
+  }
+  .rp-report label {
+    max-width: 100%;
+  }
+}

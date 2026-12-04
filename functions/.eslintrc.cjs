@@ -26,6 +26,7 @@ module.exports = {
         "studio/**/*.js",
         "groups/**/*.js",
         "approvals/**/*.js",
+        "reporting/**/*.js",
         "scripts/generate-studio-image.mjs",
         "scripts/refine-studio-image.mjs",
       ],

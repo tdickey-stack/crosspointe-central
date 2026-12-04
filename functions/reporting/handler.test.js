@@ -1,0 +1,256 @@
+/* eslint-disable require-jsdoc, max-len */
+
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {createReportingHandler} from "./handler.js";
+import {MAX_SAVE_ENTRIES, WHOLE_CHURCH_BOARD} from "./model.js";
+import {MemoryReportingFirestore} from "./testing/memory-firestore.js";
+
+const profilePath = "centralAdmin/root/users/";
+const observationPath = "centralReportingObservations/";
+const sunday = "2026-11-29";
+
+function fixture() {
+  const profiles = {
+    admin: {reporting: "admin", scoreboard: "view", reportingFinance: "admin"},
+    editor: {reporting: "edit", reportingFinance: "view"},
+    viewer: {scoreboard: "view"},
+    denied: {settings: "admin", reportingFinance: "admin"},
+    inactive: {reporting: "admin"},
+    unverified: {reporting: "admin"},
+    mismatch: {reporting: "admin"},
+  };
+  const firestore = new MemoryReportingFirestore(Object.fromEntries(
+      Object.entries(profiles).map(([uid, pageAccess]) => [
+        profilePath + uid, {
+          active: uid !== "inactive",
+          email: uid + "@example.test",
+          pageAccess,
+        },
+      ]),
+  ));
+  const auth = {
+    async verifyIdToken(token, checkRevoked) {
+      assert.equal(checkRevoked, true);
+      if (token === "revoked") throw new Error("Revoked token");
+      return {
+        uid: token,
+        email: (token === "mismatch" ? "other" : token) + "@example.test",
+        email_verified: token !== "unverified",
+      };
+    },
+  };
+  const handler = createReportingHandler({firestore, auth});
+  async function request(token, {method = "GET", year = "2026", body} = {}) {
+    const result = {headers: {}};
+    await handler({
+      headers: token ? {authorization: "Bearer " + token} : {},
+      method, query: {year}, body,
+    }, {
+      set(key, value) {
+        result.headers[key] = value;
+        return this;
+      },
+      status(status) {
+        result.status = status;
+        return this;
+      },
+      json(value) {
+        result.body = value;
+        return this;
+      },
+    });
+    return result;
+  }
+  const post = (token, body) => request(token, {method: "POST", body});
+  const save = (token, ...entries) => post(token, {action: "save", entries});
+  return {firestore, request, post, save};
+}
+
+function row(metricId, value, options = {}) {
+  return {metricId, value, date: sunday, source: "Manual",
+    expectedRevision: 0, ...options};
+}
+
+const customMetric = {
+  name: "Volunteer check-ins",
+  ministry: "Student Ministry",
+  cadence: "weekly",
+  unit: "count",
+  boards: ["student ministry", "whole church", "Student Ministry"],
+  featured: false,
+};
+
+test("requires a verified, active Central account with workspace access", async () => {
+  const {request, save} = fixture();
+
+  for (const token of [undefined, "revoked"]) {
+    assert.equal((await request(token)).status, 401);
+  }
+  for (const token of ["denied", "inactive", "unverified", "mismatch", "absent"]) {
+    assert.equal((await request(token)).status, 403);
+  }
+
+  const viewer = await request("viewer");
+  assert.equal(viewer.status, 200);
+  assert.equal(viewer.headers["Cache-Control"], "no-store");
+  assert.deepEqual(viewer.body.observations, []);
+  assert.deepEqual(viewer.body.access, {
+    view: true, reportingView: false, scoreboardView: true,
+    edit: false, finance: false, financeEdit: false, manage: false,
+  });
+  assert.equal((await save("viewer", row("first-service", 1))).status, 403);
+  assert.equal((await request("viewer", {year: "2026,2027"})).status, 400);
+  const method = await request("viewer", {method: "PATCH"});
+  assert.equal(method.status, 405);
+  assert.equal(method.headers.Allow, "GET, POST");
+});
+
+test("derives attendance only when components exist on the same Sunday", async () => {
+  const {request, save, firestore} = fixture();
+
+  const begun = await save("editor", row("first-service", 0),
+      row("second-service", 132),
+      row("children", 3, {date: "2026-11-22"}),
+      row("baptisms", 53, {date: "2026-12-04"}),
+      row("first-service", 8, {date: "2025-11-30"}));
+  assert.deepEqual(begun.body, {added: 5, changed: 0, skipped: 0});
+  const first = (await request("viewer")).body;
+  assert.equal(first.observations.some((item) => item.metricId === "total-sunday"), false);
+  assert.deepEqual(first.observations.find((item) => item.metricId === "combined-worship"),
+      {metricId: "combined-worship", date: sunday, value: 132,
+        source: "Calculated", revision: 0});
+  assert.equal(first.observations.find((item) => item.metricId === "baptisms").value, 53);
+  assert.equal(first.observations.some((item) => item.date.startsWith("2025")), false);
+
+  assert.equal((await save("editor", row("children", 12))).status, 200);
+  const complete = (await request("viewer")).body.observations;
+  assert.equal(complete.find((item) => item.metricId === "total-sunday").value, 144);
+  for (const id of ["combined-worship", "total-sunday"]) {
+    assert.equal((await save("editor", row(id, 300))).status, 400);
+    assert.equal(firestore.records.has(observationPath + id + "_" + sunday), false);
+  }
+});
+
+test("enforces finance read and write grants on definitions and observations", async () => {
+  const {request, save, firestore} = fixture();
+  const money = row("offering-ytd", 892.31);
+
+  const forbidden = await save("editor", row("first-service", 4), money);
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.body.code, "reporting-finance-required");
+  assert.equal(firestore.records.has(observationPath + "first-service_" + sunday), false);
+  assert.equal((await save("admin", money, row("offering", -12.4))).status, 200);
+
+  const viewer = (await request("viewer")).body;
+  assert.equal(viewer.metrics.some((metric) => metric.boards.includes("Finance")), false);
+  assert.deepEqual(viewer.observations, []);
+  const editor = (await request("editor")).body;
+  assert.equal(editor.access.finance, true);
+  assert.equal(editor.access.financeEdit, false);
+  assert.equal(editor.observations.find((record) => record.metricId === "offering-ytd").value, 892.31);
+  assert.equal(editor.observations.find((record) => record.metricId === "offering").value, -12.4);
+});
+
+test("keeps idempotent source history and atomically rejects stale corrections", async () => {
+  const {save, firestore} = fixture();
+  const id = observationPath + "first-service_" + sunday;
+  assert.equal((await save("editor", row("first-service", 7))).status, 200);
+  const reimport = await save("editor", row("first-service", 7, {source: "Archive"}));
+  assert.deepEqual(reimport.body, {added: 0, changed: 0, skipped: 1});
+  assert.equal(firestore.records.get(id).source, "Manual");
+  assert.equal(firestore.records.has(id + "/history/2"), false);
+
+  const correction = row("first-service", 8, {source: "Checked tally", expectedRevision: 1});
+  assert.deepEqual((await save("editor", correction)).body, {added: 0, changed: 1, skipped: 0});
+  assert.equal(firestore.records.get(id + "/history/1").value, 7);
+  assert.equal(firestore.records.get(id + "/history/2").value, 8);
+  assert.equal(firestore.records.get(id + "/history/2").updatedByUid, "editor");
+
+  const stale = await save("editor", row("second-service", 25), {...correction, value: 9});
+  assert.equal(stale.status, 409);
+  assert.deepEqual(stale.body.details, {metricId: "first-service", date: sunday, revision: 2});
+  assert.equal(firestore.records.has(observationPath + "second-service_" + sunday), false);
+  assert.equal(firestore.records.get(id).value, 8);
+
+  const responses = await Promise.all([10, 11].map((value) =>
+    save("editor", row("first-service", value, {expectedRevision: 2}))));
+  assert.deepEqual(responses.map((result) => result.status).sort(), [200, 409]);
+  assert.equal(firestore.records.get(id).revision, 3);
+  assert.ok(firestore.retries > 0);
+});
+
+test("validates dates, values, and batch bounds before writing", async () => {
+  const {save, firestore} = fixture();
+  const invalid = [
+    [row("first-service", 1.5)],
+    [row("first-service", -1)],
+    [row("first-service", "1")],
+    [row("first-service", 1, {date: "2026-11-28"})],
+    [row("baptisms", 1, {date: "2026-02-29"})],
+    [row("first-service", 1, {expectedRevision: undefined})],
+    [row("first-service", 1, {source: ""})],
+    [row("offering", 1.005)],
+    [row("unknown", 1)],
+    [row("first-service", 1), row("first-service", 2)],
+    Array.from({length: MAX_SAVE_ENTRIES + 1}, () => row("baptisms", 1)),
+  ];
+
+  for (const batch of invalid) {
+    assert.equal((await save("admin", ...batch)).status, 400, JSON.stringify(batch[0]));
+  }
+  assert.equal([...firestore.records.keys()].some((key) => key.startsWith(observationPath)), false);
+});
+
+test("uses deterministic custom metric identity and manages board placement by revision", async () => {
+  const {request, post, save} = fixture();
+  const create = (token, metric = customMetric) => post(token, {action: "metric", metric});
+  assert.equal((await create("editor")).status, 403);
+  assert.equal((await create("admin", {...customMetric, cadence: "daily"})).status, 400);
+  const first = await create("admin", {...customMetric, id: "baptisms", derived: true});
+  assert.equal(first.status, 200);
+  const {metric} = first.body;
+  assert.match(metric.id, /^custom-/);
+  assert.equal(metric.derived, undefined);
+  assert.deepEqual(metric.boards, ["student ministry", WHOLE_CHURCH_BOARD]);
+  assert.equal((await create("admin", {
+    ...customMetric, name: "VOLUNTEER  CHECK-INS", ministry: "student ministry",
+  })).status, 409);
+  assert.notEqual((await create("admin", {
+    ...customMetric, ministry: "Guest Services", boards: [],
+  })).body.metric.id, metric.id);
+  assert.equal((await save("editor", row(metric.id, 17, {date: "2026-12-02"}))).status, 200);
+
+  const placement = (id, options) => post("admin", {
+    action: "placement", metricId: id, featured: true,
+    boards: [WHOLE_CHURCH_BOARD], expectedRevision: 1, ...options,
+  });
+  assert.equal((await placement(metric.id)).body.metric.revision, 2);
+  assert.equal((await placement(metric.id, {featured: false})).status, 409);
+  const builtin = await placement("first-service", {
+    expectedRevision: 0, boards: ["Worship"],
+  });
+  assert.equal(builtin.body.metric.revision, 1);
+  const items = (await request("viewer")).body.metrics;
+  assert.deepEqual(items.find((item) => item.id === "first-service").boards, ["Worship"]);
+});
+
+test("retains finance protection after a metric is removed from the Finance board", async () => {
+  const {request, post, save} = fixture();
+  const create = await post("admin", {
+    action: "metric", metric: {...customMetric, boards: ["finance"]},
+  });
+  assert.equal(create.status, 200);
+  const {id} = create.body.metric;
+  assert.equal((await save("admin", row(id, 5))).status, 200);
+  const moved = await post("admin", {
+    action: "placement", metricId: id,
+    featured: true, boards: ["Whole Church"], expectedRevision: 1,
+  });
+  assert.equal(moved.status, 200);
+  assert.equal(moved.body.metric.finance, true);
+  const viewer = (await request("viewer")).body;
+  assert.equal(viewer.metrics.some((metric) => metric.id === id), false);
+  assert.equal(viewer.observations.some((record) => record.metricId === id), false);
+});

@@ -41,6 +41,10 @@
     ],
     "headers": [
       {
+        "source": "/@(reporting|scoreboard){,/**,.html,.js,.css}",
+        "headers": [{"key": "Cache-Control", "value": "no-store"}, {"key": "X-Robots-Tag", "value": "noindex, nofollow"}]
+      },
+      {
         "source": "/approvals{,/**,.html,.js,.css}",
         "headers": [
           {
@@ -456,6 +460,12 @@
       }
     ],
     "rewrites": [
+      {
+        "source": "/api/reporting{,/**}",
+        "function": {"functionId": "centralReportingApi", "region": "us-central1"}
+      },
+      {"source": "/reporting{,/**}", "destination": "/reporting.html"},
+      {"source": "/scoreboard{,/**}", "destination": "/reporting.html"},
       {
         "source": "/api/approvals{,/**}",
         "function": {

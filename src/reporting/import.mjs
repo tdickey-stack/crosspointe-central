@@ -1,0 +1,414 @@
+import {Inflate} from "fflate";
+import {
+  isFinanceMetric,
+  isMetricDate,
+  isMetricValue,
+  isReportingDate,
+  isReportingSunday,
+} from "../../functions/reporting/model.js";
+
+export const MAX_WORKBOOK_BYTES = 20 * 1024 * 1024;
+const MAX_XML_BYTES = 12 * 1024 * 1024;
+const MAX_TOTAL_XML_BYTES = 24 * 1024 * 1024;
+const MAX_ARCHIVE_FILES = 4096;
+const MAX_WORKSHEET_ROWS = 20_000;
+const INFLATE_CHUNK_BYTES = 4096;
+const WORKBOOK_PATH = "xl/workbook.xml";
+const RELATIONSHIPS_PATH = "xl/_rels/workbook.xml.rels";
+const STRINGS_PATH = "xl/sharedStrings.xml";
+const STYLES_PATH = "xl/styles.xml";
+const WORKSHEETS_PATH = /^xl\/worksheets\/[a-z0-9_.-]+\.xml$/i;
+const UTF8 = new TextDecoder("utf-8", {fatal: true});
+const DAY_MS = 86_400_000;
+const REPORT_TIME_ZONE = "America/Chicago";
+
+const historicColumns = [
+  ["D", "offering"],
+  ["C", "budget-ytd"],
+  ["F", "offering-ytd"],
+  ["J", "first-service"],
+  ["K", "second-service"],
+  ["L", "children"],
+];
+
+const normalText = (value) => typeof value === "string"
+  ? value.trim().replace(/\s+/g, " ").toLowerCase()
+  : "";
+const present = (value) => value !== undefined && value !== null && value !== "";
+const observationKey = ({metricId, date}) => `${date}/${metricId}`;
+
+export function currentReportingDate(now = new Date()) {
+  const dateParts = new Intl.DateTimeFormat("en-US", {
+    timeZone: REPORT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(now);
+  const part = (name) => dateParts.find(({type}) => type === name).value;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+function zipDirectory(view) {
+  // Sheet XML can use ordinary ZIP records. ZIP64 and split archives are
+  // unnecessary within the workbook size limit.
+  for (let end = view.byteLength - 22; end >= Math.max(0, view.byteLength - 65_557); end -= 1) {
+    if (view.getUint32(end, true) !== 0x06054b50 ||
+        end + 22 + view.getUint16(end + 20, true) !== view.byteLength) continue;
+    const count = view.getUint16(end + 10, true);
+    const start = view.getUint32(end + 16, true);
+    const length = view.getUint32(end + 12, true);
+    if (view.getUint16(end + 4, true) || view.getUint16(end + 6, true) ||
+        view.getUint16(end + 8, true) !== count || start + length !== end) break;
+    if (count > MAX_ARCHIVE_FILES) throw new Error("This Excel workbook contains too many files.");
+    return {count, start, end};
+  }
+  throw new Error("Choose a valid .xlsx or .xlsm Excel workbook.");
+}
+
+function inflateXml(raw, expectedSize) {
+  const output = new Uint8Array(expectedSize);
+  let written = 0;
+  const inflate = new Inflate((chunk) => {
+    if (written + chunk.length > expectedSize) throw new Error("The workbook’s worksheet data is damaged.");
+    output.set(chunk, written);
+    written += chunk.length;
+  });
+  for (let offset = 0; offset < raw.length; offset += INFLATE_CHUNK_BYTES) {
+    const next = Math.min(raw.length, offset + INFLATE_CHUNK_BYTES);
+    inflate.push(raw.subarray(offset, next), next === raw.length);
+  }
+  if (written !== expectedSize) throw new Error("The workbook’s worksheet data is damaged.");
+  return output;
+}
+
+function workbookXml(bytes) {
+  if (bytes.byteLength > MAX_WORKBOOK_BYTES) throw new Error("Choose an Excel workbook under 20 MB.");
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const {count, start, end} = zipDirectory(view);
+  const xml = new Map();
+  let totalBytes = 0;
+  let offset = start;
+  for (let index = 0; index < count; index += 1) {
+    if (offset + 46 > end || view.getUint32(offset, true) !== 0x02014b50) {
+      throw new Error("The workbook’s file list is damaged.");
+    }
+    const nameLength = view.getUint16(offset + 28, true);
+    const extraLength = view.getUint16(offset + 30, true);
+    const commentLength = view.getUint16(offset + 32, true);
+    const next = offset + 46 + nameLength + extraLength + commentLength;
+    if (next > end) throw new Error("The workbook’s file list is damaged.");
+    const name = UTF8.decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+    if ([WORKBOOK_PATH, RELATIONSHIPS_PATH, STRINGS_PATH, STYLES_PATH].includes(name) || WORKSHEETS_PATH.test(name)) {
+      const flags = view.getUint16(offset + 8, true);
+      const compression = view.getUint16(offset + 10, true);
+      const size = view.getUint32(offset + 20, true);
+      const originalSize = view.getUint32(offset + 24, true);
+      const localHeader = view.getUint32(offset + 42, true);
+      if (xml.has(name) || flags & 1 || localHeader + 30 > start ||
+          view.getUint32(localHeader, true) !== 0x04034b50) {
+        throw new Error("The workbook’s worksheet files could not be opened.");
+      }
+      const compressedStart = localHeader + 30 + view.getUint16(localHeader + 26, true)
+        + view.getUint16(localHeader + 28, true);
+      if (compressedStart + size > start || ![0, 8].includes(compression)) {
+        throw new Error("The workbook’s worksheet files could not be opened.");
+      }
+      totalBytes += Math.max(size, originalSize);
+      if (originalSize > MAX_XML_BYTES || totalBytes > MAX_TOTAL_XML_BYTES) {
+        throw new Error("This workbook contains too much worksheet data. Try a workbook with fewer sheets.");
+      }
+      const raw = bytes.subarray(compressedStart, compressedStart + size);
+      const data = compression === 0 ? raw : inflateXml(raw, originalSize);
+      if (data.byteLength !== originalSize) throw new Error("The workbook’s worksheet data is damaged.");
+      xml.set(name, data);
+    }
+    offset = next;
+  }
+  if (offset !== end || !xml.has(WORKBOOK_PATH) || !xml.has(RELATIONSHIPS_PATH)) {
+    throw new Error("Choose a valid .xlsx or .xlsm Excel workbook.");
+  }
+  return xml;
+}
+
+function xmlRoot(bytes, expectedTag) {
+  let decoder = UTF8;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) decoder = new TextDecoder("utf-16le", {fatal: true});
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) decoder = new TextDecoder("utf-16be", {fatal: true});
+  const xml = decoder.decode(bytes);
+  if (/<!\s*(?:DOCTYPE|ENTITY)/i.test(xml)) throw new Error("This workbook contains unsupported XML declarations.");
+  const root = new DOMParser().parseFromString(xml, "application/xml").documentElement;
+  if (root.localName !== expectedTag) throw new Error("One of the workbook’s worksheet files is damaged.");
+  return root;
+}
+
+const childrenNamed = (node, name) => Array.from(node?.children ?? []).filter((child) => child.localName === name);
+const childNamed = (node, name) => childrenNamed(node, name)[0];
+
+function workbookString(node) {
+  const direct = childNamed(node, "t");
+  if (direct) return direct.textContent;
+  return childrenNamed(node, "r").map((run) => childNamed(run, "t")?.textContent ?? "").join("");
+}
+
+function cellValue(cell, strings) {
+  const type = cell.getAttribute("t");
+  const raw = childNamed(cell, "v")?.textContent;
+  if (type === "inlineStr") return workbookString(childNamed(cell, "is"));
+  if (type === "s") return /^(0|[1-9]\d*)$/.test(raw ?? "") ? strings[Number(raw)] : undefined;
+  if (type === "str" || type === "d") return raw?.trim() || undefined;
+  if (type === "e" || type === "b" || !raw?.trim()) return undefined;
+  const number = Number(raw);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+export function isPercentNumberFormat(id, code) {
+  return id === 9 || id === 10 || !!code?.replace(/"[^"]*"|\\.|_.|\*.|\[[^\]]*\]/g, "").includes("%");
+}
+
+function percentageStyles(root) {
+  const formats = new Map(childrenNamed(childNamed(root, "numFmts"), "numFmt")
+    .map((format) => [Number(format.getAttribute("numFmtId")), format.getAttribute("formatCode")]));
+  const styles = new Set();
+  childrenNamed(childNamed(root, "cellXfs"), "xf").forEach((format, index) => {
+    const id = Number(format.getAttribute("numFmtId"));
+    if (isPercentNumberFormat(id, formats.get(id))) styles.add(index);
+  });
+  return styles;
+}
+
+function worksheetRows(root, strings, percentStyles) {
+  const rows = [];
+  let number = 0;
+  const rowNodes = childNamed(root, "sheetData")?.children ?? [];
+  if (rowNodes.length > MAX_WORKSHEET_ROWS) throw new Error("This workbook contains too many rows in one worksheet.");
+  for (const row of rowNodes) {
+    if (row.localName !== "row") continue;
+    number = Number(row.getAttribute("r")) || number + 1;
+    const cells = {};
+    const percentColumns = [];
+    let previousColumn = "@";
+    for (const cell of row.children) {
+      if (cell.localName !== "c") continue;
+      const reference = cell.getAttribute("r");
+      const column = reference
+        ? /^([A-Z]+)\d+$/.exec(reference)?.[1]
+        : String.fromCharCode(previousColumn.charCodeAt(0) + 1);
+      previousColumn = column?.length === 1 ? column : "Z";
+      if (!column || column.length !== 1 || column < "A" || column > "M") continue;
+      const value = cellValue(cell, strings);
+      if (!present(value)) continue;
+      cells[column] = value;
+      if (typeof value === "number" && percentStyles.has(Number(cell.getAttribute("s")))) percentColumns.push(column);
+    }
+    if (Object.keys(cells).length > 0) rows.push({number, cells, percentColumns});
+  }
+  return rows;
+}
+
+function relationshipTarget(value) {
+  // Resolve workbook-relative package paths without loading external targets.
+  const base = new URL("https://workbook.invalid/" + WORKBOOK_PATH);
+  try {
+    const url = new URL(value, base);
+    const path = decodeURIComponent(url.pathname.slice(1));
+    if (url.origin === base.origin && !url.search && !url.hash && WORKSHEETS_PATH.test(path)) return path;
+  } catch {
+    return undefined;
+  }
+}
+
+export function readReportingWorkbook(input) {
+  const data = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const xml = workbookXml(data);
+  const workbook = xmlRoot(xml.get(WORKBOOK_PATH), "workbook");
+  const relationships = xmlRoot(xml.get(RELATIONSHIPS_PATH), "Relationships");
+  const stringBytes = xml.get(STRINGS_PATH);
+  const strings = stringBytes
+    ? childrenNamed(xmlRoot(stringBytes, "sst"), "si").map(workbookString)
+    : [];
+  const styleBytes = xml.get(STYLES_PATH);
+  const percentStyles = styleBytes ? percentageStyles(xmlRoot(styleBytes, "styleSheet")) : new Set();
+
+  const paths = new Map(childrenNamed(relationships, "Relationship")
+    .filter((rel) => rel.getAttribute("Type")?.endsWith("/worksheet") && rel.getAttribute("TargetMode") !== "External")
+    .map((rel) => [rel.getAttribute("Id"), relationshipTarget(rel.getAttribute("Target"))]));
+  const sheets = childrenNamed(childNamed(workbook, "sheets"), "sheet").flatMap((sheet) => {
+    const relationshipId = Array.from(sheet.attributes).find((attribute) => attribute.localName === "id")?.value;
+    const path = paths.get(relationshipId);
+    if (!path) return [];
+    const sheetData = xml.get(path);
+    if (!sheetData) throw new Error("A worksheet is missing from this workbook.");
+    return [{
+      name: sheet.getAttribute("name") || "Worksheet",
+      rows: worksheetRows(xmlRoot(sheetData, "worksheet"), strings, percentStyles),
+    }];
+  });
+  const epoch = childNamed(workbook, "workbookPr")?.getAttribute("date1904");
+  return {sheets, date1904: epoch === "1" || epoch === "true"};
+}
+
+export function workbookDate(value, date1904 = false) {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const days = Math.floor(value);
+    if (days < (date1904 ? 0 : 1) || (!date1904 && days === 60) || days > 2_958_465) return undefined;
+    const epoch = date1904 ? Date.UTC(1904, 0, 1) : Date.UTC(1899, 11, days < 60 ? 31 : 30);
+    const iso = new Date(epoch + days * DAY_MS).toISOString().slice(0, 10);
+    return isReportingDate(iso) ? iso : undefined;
+  }
+  if (typeof value !== "string") return undefined;
+  const text = value.trim();
+  const iso = /^(\d{4}-\d{2}-\d{2})(?:T\d{2}:\d{2}.*)?$/.exec(text)?.[1];
+  const us = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+  const date = iso ?? (us && `${us[3]}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`);
+  return isReportingDate(date) ? date : undefined;
+}
+
+function minuteOfDay(value) {
+  if (typeof value === "number" && value >= 0 && value < 1) return Math.round(value * 1440);
+  const match = /^(\d{1,2}):(\d{2})(?::00)?\s*(am|pm)?$/.exec(normalText(value));
+  if (!match) return undefined;
+  const hour = Number(match[1]);
+  const effectiveHour = match[3] ? hour % 12 + (match[3] === "pm" ? 12 : 0) : hour;
+  return effectiveHour * 60 + Number(match[2]);
+}
+
+function readHistoryRows(rows, date1904, today, result) {
+  for (const {number, cells} of rows) {
+    if (number < 3 || !["D", "J", "K", "L"].some((column) => present(cells[column]))) continue;
+    const date = workbookDate(cells.A, date1904);
+    if (date > today) continue;
+    if (!isReportingSunday(date)) {
+      result.invalid += 1;
+      continue;
+    }
+    for (const [column, metricId] of historicColumns) {
+      if (!present(cells[column]) || (["C", "F"].includes(column) && typeof cells.D !== "number")) continue;
+      result.dated.push({date, metricId, value: cells[column]});
+    }
+  }
+}
+
+function readWeeklyRows(rows, result) {
+  const childHeader = rows.find(({cells}) => ["nursery", "preschool", "elementary", "adults"]
+    .every((label, index) => normalText(cells["BCDE"[index]]) === label));
+  for (const {number, cells} of rows) {
+    if (number <= 1) continue;
+    if (childHeader && number >= childHeader.number) break;
+    const minutes = minuteOfDay(cells.A);
+    if (minutes === 540 && present(cells.F)) result.weekly.push({metricId: "first-service", value: cells.F});
+    if (minutes === 630 && present(cells.F)) result.weekly.push({metricId: "second-service", value: cells.F});
+  }
+  if (childHeader) {
+    const childRow = rows.find(({number, cells}) => number === childHeader.number + 1 && normalText(cells.A) === "children");
+    const counts = ["B", "C", "D", "E"].map((column) => childRow?.cells[column]);
+    if (counts.every((count) => Number.isSafeInteger(count) && count >= 0)) {
+      result.weekly.push({metricId: "children", value: counts.reduce((sum, count) => sum + count, 0)});
+    } else if (counts.some(present)) {
+      result.invalid += 1;
+    }
+  }
+}
+
+function readMetricRows(rows, columns, date1904, today, result) {
+  for (const {number, cells, percentColumns} of rows) {
+    if (number <= 1 || !present(cells[columns.value])) continue;
+    const date = workbookDate(cells[columns.date], date1904);
+    if (date > today) continue;
+    const metricName = normalText(cells[columns.metric]);
+    if (!date || !metricName) {
+      result.invalid += 1;
+      continue;
+    }
+    result.dated.push({date, metricName, value: cells[columns.value], percentFormatted: percentColumns?.includes(columns.value)});
+  }
+}
+
+export function extractWorkbookObservations(workbook, today = currentReportingDate()) {
+  const result = {dated: [], weekly: [], invalid: 0, recognized: 0};
+  for (const {rows} of workbook.sheets) {
+    const heading = rows.find(({number}) => number === 1)?.cells ?? {};
+    const labels = rows.find(({number}) => number === 2)?.cells ?? {};
+    const fields = Object.fromEntries(Object.entries(heading).map(([column, value]) => [normalText(value), column]));
+    if (normalText(heading.A).startsWith("budget year") && normalText(heading.D) === "offering" &&
+        normalText(labels.A) === "date" && normalText(labels.D) === "week" &&
+        normalText(labels.C) === "ytd" && normalText(labels.F) === "ytd" &&
+        minuteOfDay(heading.J) === 540 && minuteOfDay(heading.K) === 630 &&
+        normalText(heading.L) === "children") {
+      readHistoryRows(rows, workbook.date1904, today, result);
+    } else if (["seats", "lobby", "techs", "total"].every((label, index) => normalText(heading["BCDF"[index]]) === label)) {
+      readWeeklyRows(rows, result);
+    } else if (fields.date && fields.metric && fields.value) {
+      readMetricRows(rows, fields, workbook.date1904, today, result);
+    } else {
+      continue;
+    }
+    result.recognized += 1;
+  }
+  return result;
+}
+
+function numericValue(value, unit, percentFormatted) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
+  if (percentFormatted) return unit === "percent" ? Number((value * 100).toPrecision(15)) : undefined;
+  // Excel can cache values a fraction of a cent away from the displayed amount.
+  if (unit === "currency") return Number(value.toFixed(2));
+  return value === 0 ? 0 : value;
+}
+
+export function eligibleWorkbookObservations(imported, {metrics, financeEdit, weeklyDate}) {
+  const byId = new Map(metrics.map((metric) => [metric.id, metric]));
+  const byName = new Map();
+  for (const metric of metrics) {
+    const key = normalText(metric.name);
+    byName.set(key, byName.has(key) ? undefined : metric);
+  }
+  const candidates = [...imported.dated];
+  if (isReportingSunday(weeklyDate)) {
+    candidates.push(...imported.weekly.map((row) => ({...row, date: weeklyDate})));
+  }
+  const entries = new Map();
+  let invalid = imported.invalid;
+  let unavailable = 0;
+  for (const candidate of candidates) {
+    const metric = byId.get(candidate.metricId || candidate.metricName) ?? byName.get(candidate.metricName);
+    if (!metric || metric.derived || (!financeEdit && isFinanceMetric(metric))) {
+      unavailable += 1;
+      continue;
+    }
+    const value = numericValue(candidate.value, metric.unit, candidate.percentFormatted);
+    if (!isMetricDate(metric, candidate.date) || !isMetricValue(metric, value)) {
+      invalid += 1;
+      continue;
+    }
+    const entry = {metricId: metric.id, date: candidate.date, metric, values: [value]};
+    const key = observationKey(entry);
+    const previous = entries.get(key);
+    if (!previous) entries.set(key, entry);
+    else if (!previous.values.includes(value)) previous.values.push(value);
+  }
+  return {
+    entries: Array.from(entries.values()).sort((a, b) => a.date.localeCompare(b.date) || a.metric.name.localeCompare(b.metric.name)),
+    invalid,
+    unavailable,
+  };
+}
+
+export function workbookImportDiff(entries, observations) {
+  const saved = new Map(observations.map((row) => [observationKey(row), row]));
+  return entries.map(({metric, values, ...entry}) => {
+    const key = observationKey(entry);
+    const previous = saved.get(key);
+    const value = values[0];
+    const expectedRevision = previous?.revision ?? 0;
+    const action = values.length > 1 ? "ambiguous" : !previous ? "add" : previous.value === value ? "same" : "replace";
+    return {
+      key,
+      metric,
+      values,
+      previous,
+      action,
+      approvalKey: JSON.stringify([key, expectedRevision, previous?.value, value]),
+      entry: {...entry, value, source: "excel", expectedRevision},
+    };
+  });
+}

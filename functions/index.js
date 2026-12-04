@@ -126,6 +126,8 @@ import {
 } from "./helpers/helpers.js";
 
 import admin from "firebase-admin";
+import {syncWorkflowReporting} from "./reporting/pco.js";
+import {createReportingHandler} from "./reporting/handler.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
   onDocumentCreated,
@@ -713,6 +715,9 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "studio", label: "Studio"},
   {key: "planner", label: "Promotion Planner"},
   {key: "approvals", label: "Central Approvals"},
+  {key: "scoreboard", label: "Central Scoreboard"},
+  {key: "reporting", label: "Central Reporting"},
+  {key: "reportingFinance", label: "Reporting finance"},
   {key: "settings", label: "Settings"},
   {key: "integrations", label: "Integrations"},
   {key: "wayfinder", label: "Wayfinder"},
@@ -2140,6 +2145,27 @@ function getApprovalsRuntime_() {
   approvalsRuntime = {service, access, media, notifications, handler};
   return approvalsRuntime;
 }
+
+export const centralReportingApi = onRequest({region: "us-central1", timeoutSeconds: 60},
+    createReportingHandler({firestore, auth: admin.auth()}));
+
+export const centralReportingWorkflowSync = onSchedule({
+  schedule: "15 6 * * *", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 300, maxInstances: 1,
+  secrets: PLANNING_CENTER_SECRETS,
+}, async (event) => {
+  const result = await syncWorkflowReporting({
+    firestore,
+    fetchPage: (url) => fetchPcoJson_(url, {redirect: "error"}),
+    workflowId: process.env.REPORTING_PCO_WORKFLOW_ID,
+    metricId: process.env.REPORTING_PCO_METRIC_ID,
+    lookbackWeeks: process.env.REPORTING_PCO_LOOKBACK_WEEKS,
+    now: new Date(event.scheduleTime),
+  });
+  if (result.status === "synced") {
+    console.info("Central Reporting workflow sync", result.weeks);
+  }
+});
 
 export const centralApprovalsApi = onRequest({
   serviceAccount: APPROVALS_SERVICE_ACCOUNT,
@@ -5766,7 +5792,7 @@ function getPlanningCenterCredentials_() {
   };
 }
 
-async function fetchPcoJson_(url) {
+async function fetchPcoJson_(url, options = {}) {
   const credentials = getPlanningCenterCredentials_();
   if (!credentials.appId || !credentials.secret) {
     throw new Error(
@@ -5783,6 +5809,7 @@ async function fetchPcoJson_(url) {
     maxAttempts: 3,
     maxRetryAfterMs: 20000,
     requestOptions: {
+      ...options,
       method: "GET",
       headers: {
         Authorization: "Basic " + token,

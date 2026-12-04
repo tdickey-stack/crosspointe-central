@@ -1,0 +1,137 @@
+/* eslint-disable require-jsdoc */
+
+import {ReportingError, createReportingStore} from "./store.js";
+
+const viewLevels = ["view", "propose", "edit", "approve", "admin"];
+const editLevels = ["edit", "approve", "admin"];
+
+function normalizeEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+async function verifySignIn(request, auth) {
+  const match = /^Bearer ([^\s]+)$/i.exec(
+      String(request.headers && request.headers.authorization || ""),
+  );
+  if (!match) {
+    throw new ReportingError(401, "firebase-auth-required",
+        "Sign in to Central to open reporting.");
+  }
+  let claims;
+  try {
+    claims = await auth.verifyIdToken(match[1], true);
+  } catch (error) {
+    throw new ReportingError(401, "firebase-auth-invalid",
+        "Your sign-in expired. Sign in again.");
+  }
+  const email = normalizeEmail(claims && claims.email);
+  const uid = claims && claims.uid;
+  if (typeof uid !== "string" || !uid || uid.includes("/") || !email ||
+      claims.email_verified !== true || claims.approvalsGuest === true) {
+    throw new ReportingError(403, "reporting-verified-staff-required",
+        "A verified Central account is required to open reporting.");
+  }
+  return {uid, email};
+}
+
+function getAccess(snapshot, actor) {
+  const user = snapshot.data();
+  const email = normalizeEmail(user && user.email);
+  if (!user || user.active !== true || (email && email !== actor.email)) {
+    throw new ReportingError(403, "reporting-active-profile-required",
+        "An active Central access record is required to open reporting.");
+  }
+  const permissions = user.pageAccess || {};
+  const reportingView = viewLevels.includes(permissions.reporting);
+  const scoreboardView = viewLevels.includes(permissions.scoreboard);
+  const edit = editLevels.includes(permissions.reporting);
+  return {
+    view: reportingView || scoreboardView,
+    reportingView,
+    scoreboardView,
+    edit,
+    finance: viewLevels.includes(permissions.reportingFinance),
+    financeEdit: edit && editLevels.includes(permissions.reportingFinance),
+    manage: permissions.reporting === "admin",
+  };
+}
+
+function requireAccess(access, permission) {
+  if (!access[permission]) {
+    const messages = {
+      view: "Reporting or Scoreboard access is required to view these metrics.",
+      edit: "Reporting editing access is required to save observations.",
+      manage: "Reporting Admin access is required to manage metrics.",
+    };
+    throw new ReportingError(403, "reporting-access-required",
+        messages[permission]);
+  }
+  return access;
+}
+
+export function createReportingHandler({firestore, auth}) {
+  const store = createReportingStore(firestore);
+
+  return async (request, response) => {
+    response.set("Cache-Control", "no-store");
+    response.set("X-Content-Type-Options", "nosniff");
+    if (request.method !== "GET" && request.method !== "POST") {
+      response.set("Allow", "GET, POST");
+      response.status(405).json({
+        error: "Method not allowed.",
+        code: "method-not-allowed",
+      });
+      return;
+    }
+
+    try {
+      const actor = await verifySignIn(request, auth);
+      const profile = firestore.doc("centralAdmin/root/users/" + actor.uid);
+      const access = getAccess(await profile.get(), actor);
+      requireAccess(access, "view");
+      if (request.method === "GET") {
+        const year = request.query && request.query.year;
+        response.status(200).json(await store.list(year, access));
+        return;
+      }
+
+      const body = request.body || {};
+      const getTransactionAccess = (permission) => async (transaction) =>
+        requireAccess(getAccess(await transaction.get(profile), actor),
+            permission);
+      if (body.action === "save") {
+        requireAccess(access, "edit");
+        const saved = await store.save(body.entries, actor,
+            getTransactionAccess("edit"));
+        response.status(200).json(saved);
+      } else if (body.action === "metric" || body.action === "placement") {
+        requireAccess(access, "manage");
+        const getManageAccess = getTransactionAccess("manage");
+        const metric = body.action === "metric" ?
+          await store.createMetric(body.metric, actor, getManageAccess) :
+          await store.updatePlacement(body, actor, getManageAccess);
+        response.status(200).json({metric});
+      } else {
+        throw new ReportingError(400, "reporting-invalid-action",
+            "Choose a valid reporting action.");
+      }
+    } catch (error) {
+      if (error instanceof ReportingError) {
+        response.status(error.status).json({
+          error: error.message,
+          code: error.code,
+          ...(Object.keys(error.details).length ?
+            {details: error.details} : {}),
+        });
+      } else {
+        console.error("Reporting request failed.", {
+          code: String(error && error.code || ""),
+        });
+        response.status(500).json({
+          error: "Reporting is temporarily unavailable.",
+          code: "reporting-unavailable",
+        });
+      }
+    }
+  };
+}

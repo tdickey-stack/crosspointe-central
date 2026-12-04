@@ -74,6 +74,9 @@ jobs:
       - name: Test Promotion Planner security rules
         run: pnpm run test:planner-rules
 
+      - name: Build and test Central Reporting
+        run: pnpm run build:reporting && pnpm run test:reporting
+
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
@@ -220,6 +223,9 @@ jobs:
       - name: Test Promotion Planner security rules
         run: pnpm run test:planner-rules
 
+      - name: Build and test Central Reporting
+        run: pnpm run build:reporting && pnpm run test:reporting
+
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
@@ -319,7 +325,7 @@ jobs:
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated --force --non-interactive
 
       - name: Deploy unpinned Dev endpoints
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:centralApprovalsApi,functions:approvalNotificationDispatchScheduled,functions:approvalMediaProcessScheduled,functions:approvalCleanupScheduled,functions:centralData,functions:homePromotionsAdmin,functions:centralLivestreamPresence,functions:centralLivestreamPresenceCleanup,functions:centralEmbedsAdmin,functions:centralEmbedPublic,functions:centralGroupsPublic,functions:bulletinMode,functions:studioPlanningCenterEvents,functions:wayfinderAlphaAccess,functions:wayfinderAlphaSettings,functions:centralPushSubscription,functions:centralPushSend,functions:centralPushSchedule,functions:centralPushDispatchScheduled,functions:sendPlannerBrief,functions:planningCenterPlannerWebhook,functions:plannerRequestCreated,functions:plannerRequestReminderScheduled,functions:plannerRequestNotificationDispatchScheduled,functions:shareServeNeedInterest,functions:submitChangeRequest,functions:changeRequestPumbleStatus,functions:changeRequestPumbleOAuthStart,functions:changeRequestPumbleOAuthCallback,functions:changeRequestPumbleOAuthComplete,functions:changeRequestPumbleDisconnect,functions:changeRequestNotificationPreferences,functions:changeRequestNotificationEventCreated,functions:changeRequestNotificationDispatchScheduled,functions:changeRequestReminderScheduled,functions:changeRequestNotificationCleanupScheduled --non-interactive
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:centralReportingApi,functions:centralApprovalsApi,functions:approvalNotificationDispatchScheduled,functions:approvalMediaProcessScheduled,functions:approvalCleanupScheduled,functions:centralData,functions:homePromotionsAdmin,functions:centralLivestreamPresence,functions:centralLivestreamPresenceCleanup,functions:centralEmbedsAdmin,functions:centralEmbedPublic,functions:centralGroupsPublic,functions:bulletinMode,functions:studioPlanningCenterEvents,functions:wayfinderAlphaAccess,functions:wayfinderAlphaSettings,functions:centralPushSubscription,functions:centralPushSend,functions:centralPushSchedule,functions:centralPushDispatchScheduled,functions:sendPlannerBrief,functions:planningCenterPlannerWebhook,functions:plannerRequestCreated,functions:plannerRequestReminderScheduled,functions:plannerRequestNotificationDispatchScheduled,functions:shareServeNeedInterest,functions:submitChangeRequest,functions:changeRequestPumbleStatus,functions:changeRequestPumbleOAuthStart,functions:changeRequestPumbleOAuthCallback,functions:changeRequestPumbleOAuthComplete,functions:changeRequestPumbleDisconnect,functions:changeRequestNotificationPreferences,functions:changeRequestNotificationEventCreated,functions:changeRequestNotificationDispatchScheduled,functions:changeRequestReminderScheduled,functions:changeRequestNotificationCleanupScheduled --non-interactive
 
       - name: Deploy Firebase preview channel
         run: ./node_modules/.bin/firebase hosting:channel:deploy dev --project crosspointe-central --expires 30d --non-interactive

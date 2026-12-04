@@ -1,0 +1,254 @@
+import {
+  BUILTIN_METRICS,
+  deriveReportingObservations,
+  isMetricDate,
+  isMetricValue,
+  MAX_SAVE_ENTRIES,
+} from '../../functions/reporting/model.js';
+
+const localHosts = ['localhost', '127.0.0.1', '[::1]'];
+export const standalone =
+  location.protocol === 'file:' ||
+  document.documentElement.hasAttribute('data-reporting-preview');
+export const preview =
+  standalone ||
+  (localHosts.includes(location.hostname) &&
+    new URLSearchParams(location.search).get('preview') === '1');
+
+export function centralToday(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Chicago',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const part = (name) => parts.find((item) => item.type === name).value;
+  return [part('year'), part('month'), part('day')].join('-');
+}
+
+export function precedingSunday(date) {
+  const day = new Date(date + 'T12:00:00Z');
+  day.setUTCDate(day.getUTCDate() - day.getUTCDay());
+  return day.toISOString().slice(0, 10);
+}
+
+const exampleKey = 'central-reporting-local-model-v1';
+function exampleData() {
+  const weeks = [
+    ['2026-11-22', 211, 235, 74],
+    ['2026-11-29', 200, 231, 78],
+  ];
+  const observations = weeks.flatMap(([date, first, second, children]) =>
+    [
+      ['first-service', first],
+      ['second-service', second],
+      ['children', children],
+    ].map(([metricId, value]) => ({
+      metricId,
+      date,
+      value,
+      source: 'Preview',
+      revision: 1,
+    })),
+  );
+  observations.push({
+    metricId: 'baptisms',
+    date: '2026-12-04',
+    value: 53,
+    source: 'Preview',
+    revision: 1,
+  });
+  for (const [metricId, value] of [
+    ['offering', 18000],
+    ['offering-ytd', 950000],
+    ['budget-ytd', 1000000],
+  ]) {
+    observations.push({
+      metricId,
+      date: '2026-11-29',
+      value,
+      source: 'Example giving data',
+      revision: 1,
+    });
+  }
+  return {
+    metrics: BUILTIN_METRICS.map((metric) => ({ revision: 0, ...metric })),
+    observations,
+  };
+}
+let memory = null;
+function readExample() {
+  if (memory !== null) return JSON.parse(memory);
+  let saved;
+  try {
+    saved = localStorage.getItem(exampleKey);
+  } catch {
+    /* Storage is optional for a practice session. */
+  }
+  return saved ? JSON.parse(saved) : exampleData();
+}
+function saveExample(data) {
+  memory = JSON.stringify(data);
+  try {
+    localStorage.setItem(exampleKey, memory);
+    memory = null;
+  } catch {
+    /* The practice session continues in memory. */
+  }
+}
+const demoAccess = {
+  view: true,
+  reportingView: true,
+  scoreboardView: true,
+  edit: true,
+  manage: true,
+  finance: true,
+  financeEdit: true,
+};
+
+export function exampleClient() {
+  return {
+    async load(year) {
+      const { metrics, observations } = readExample();
+      const rows = observations.filter((row) =>
+        row.date.startsWith(year + '-'),
+      );
+      return {
+        metrics,
+        observations: [...rows, ...deriveReportingObservations(rows)],
+        access: demoAccess,
+      };
+    },
+    async write(request) {
+      const data = readExample();
+      let result;
+      if (request.action === 'save') {
+        if (
+          !request.entries.length ||
+          request.entries.length > MAX_SAVE_ENTRIES
+        )
+          throw Error('Choose a smaller batch.');
+        result = { added: 0, changed: 0, skipped: 0 };
+        for (const entry of request.entries) {
+          const { metricId, date, value, source, expectedRevision } = entry;
+          const metric = data.metrics.find((m) => m.id === metricId);
+          if (
+            !metric ||
+            metric.derived ||
+            !isMetricDate(metric, date) ||
+            !isMetricValue(metric, value)
+          ) {
+            throw Error(
+              'Check the reporting date and value for ' +
+                (metric?.name || metricId) +
+                '.',
+            );
+          }
+          const current = data.observations.find(
+            (row) => row.metricId === metricId && row.date === date,
+          );
+          if (current?.value === value) {
+            result.skipped++;
+            continue;
+          }
+          if ((current?.revision || 0) !== expectedRevision)
+            throw Object.assign(
+              Error('This entry changed. Review the latest value.'),
+              { status: 409 },
+            );
+          const next = {
+            metricId,
+            date,
+            value,
+            source,
+            revision: expectedRevision + 1,
+          };
+          if (current) {
+            Object.assign(current, next);
+            result.changed++;
+          } else {
+            data.observations.push(next);
+            result.added++;
+          }
+        }
+      } else if (request.action === 'metric') {
+        const m = request.metric;
+        const id = ('custom-' + m.ministry + '-' + m.name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/-$/, '');
+        if (data.metrics.some((item) => item.id === id))
+          throw Error('This ministry already has a measure with that name.');
+        const metric = { ...m, id, revision: 1 };
+        data.metrics.push(metric);
+        result = { metric };
+      } else if (request.action === 'placement') {
+        const metric = data.metrics.find((m) => m.id === request.metricId);
+        if (!metric || (metric.revision || 0) !== request.expectedRevision)
+          throw Object.assign(
+            Error('This measure changed. Review the latest placement.'),
+            { status: 409 },
+          );
+        Object.assign(metric, {
+          boards: request.boards,
+          featured: request.featured,
+          revision: (metric.revision || 0) + 1,
+        });
+        result = { metric };
+      } else throw Error('Unknown reporting action.');
+      saveExample(data);
+      return result;
+    },
+  };
+}
+
+export async function getAuth() {
+  const load = (src) =>
+    new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = () =>
+        reject(
+          Error(
+            'Central sign-in could not be loaded. Check the connection and reload.',
+          ),
+        );
+      document.head.append(script);
+    });
+  await load('/__/firebase/11.10.0/firebase-app-compat.js');
+  await load('/__/firebase/11.10.0/firebase-auth-compat.js');
+  await load('/__/firebase/init.js');
+  const auth = window.firebase.auth();
+  if (localHosts.includes(location.hostname))
+    auth.useEmulator('http://' + location.hostname + ':9099');
+  return auth;
+}
+
+export function staffClient(user) {
+  async function api(url, body) {
+    const headers = { Authorization: 'Bearer ' + (await user.getIdToken()) };
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(url, {
+      method: body ? 'POST' : 'GET',
+      headers,
+      cache: 'no-store',
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = Error(
+        data.error?.message ||
+          data.message ||
+          (typeof data.error === 'string' && data.error) ||
+          'Unable to access Central Reporting.',
+      );
+      throw Object.assign(error, { status: response.status, code: data.code });
+    }
+    return data;
+  }
+  return {
+    load: (year) => api('/api/reporting?year=' + year),
+    write: (body) => api('/api/reporting', body),
+  };
+}

@@ -1,0 +1,205 @@
+/* eslint-disable require-jsdoc, max-len */
+import assert from "node:assert/strict";
+import test from "node:test";
+import {randomUUID} from "node:crypto";
+import {createApprovalsService} from "./service.js";
+import {hash, RETENTION_MS} from "./domain.js";
+import {memoryStore} from "./testing/memory-store.js";
+
+const owner = {uid: "owner", email: "owner@example.com", name: "Owner", canCreate: true, isAdmin: false, guest: false};
+const alice = {uid: "alice", email: "alice@example.com", name: "Alice", canCreate: false, guest: true};
+const bob = {uid: "bob", email: "bob@example.com", name: "Bob", canCreate: false, guest: true};
+const reviewer = (actor) => ({email: actor.email, name: actor.name});
+function fixture() {
+  const db = memoryStore();
+  let time = 1800000000000;
+  const assets = new Map();
+  let resolveCount = 0;
+  const service = createApprovalsService({firestore: db, now: () => time, resolveAssets: async (_a, _p, ids) => {
+    resolveCount++; return ids.map((id) => assets.get(id));
+  }});
+  const execute = (actor, action, args = {}) => service.execute(actor, {action, actionId: randomUUID(), ...args});
+  const create = async () => (await execute(owner, "createPackage", {title: "Campaign", brief: "Original brief", dueDate: "2026-12-03"})).package;
+  const save = async (pkg, args = {}) => (await execute(owner, "saveItem", {packageId: pkg.id, title: "Copy", type: "copy", reviewers: [reviewer(alice)], content: {text: "Hello world", assetIds: []}, ...args})).package;
+  const send = async (pkg, itemIds = pkg.items.map((i) => i.id)) => (await execute(owner, "sendItems", {packageId: pkg.id, itemIds})).package;
+  const review = (actor, pkg, reviews) => execute(actor, "submitReview", {packageId: pkg.id, reviews});
+  const events = () => [...db.data].filter(([key]) => key.startsWith("centralApprovalEvents/")).map(([, value]) => value);
+  return {db, service, assets, execute, create, save, send, review, events, setTime: (n) => {
+    time = n;
+  }, now: () => time, get resolveCount() {
+    return resolveCount;
+  }};
+}
+
+test("management permission is separate from assignment and guest claims never grant management", async () => {
+  const f = fixture();
+  await assert.rejects(f.execute(alice, "createPackage", {title: "No"}), {status: 403});
+  let pkg = await f.save(await f.create());
+  await assert.rejects(f.service.get(alice, pkg.id), {status: 403});
+  pkg = await f.send(pkg);
+  assert.equal((await f.service.get(alice, pkg.id)).canManage, false);
+  await assert.rejects(f.execute({...alice, canCreate: true, isAdmin: true}, "updatePackage", {packageId: pkg.id, title: "No"}), {status: 403});
+  await assert.rejects(f.execute({...owner, canCreate: false}, "saveItem", {packageId: pkg.id}), {status: 403});
+  await assert.rejects(f.service.get(bob, pkg.id), {status: 403});
+});
+
+test("concurrent saves allocate immutable versions; same-action retries create exactly one version", async () => {
+  const f = fixture();
+  let pkg = await f.save(await f.create());
+  const itemId = pkg.items[0].id;
+  await Promise.all([f.save(pkg, {itemId, content: {text: "Second"}}), f.save(pkg, {itemId, content: {text: "Third"}})]);
+  pkg = (await f.service.get(owner, pkg.id)).package;
+  assert.deepEqual(pkg.items[0].versions.map((v) => v.version), [1, 2, 3]);
+  assert.deepEqual(new Set(pkg.items[0].versions.map((v) => v.text)), new Set(["Hello world", "Second", "Third"]));
+  const command = {action: "saveItem", actionId: randomUUID(), packageId: pkg.id, itemId, title: "Copy", type: "copy", reviewers: [reviewer(alice)], content: {text: "Fourth"}};
+  await Promise.all([f.service.execute(owner, command), f.service.execute(owner, command)]);
+  assert.equal((await f.service.get(owner, pkg.id)).package.items[0].currentVersion, 4);
+  assert.ok(f.db.retries > 0);
+  await assert.rejects(f.service.execute(owner, {...command, title: "Changed"}), {code: "action_conflict"});
+});
+
+test("draft content, assignments, and unrelated items remain private; removals immediately revoke access", async () => {
+  const f = fixture();
+  let pkg = await f.send(await f.save(await f.create()));
+  const itemId = pkg.items[0].id;
+  pkg = await f.save(pkg, {itemId, title: "Secret title", content: {text: "Secret draft"}, reviewers: [reviewer(alice), reviewer(bob)]});
+  const view = (await f.service.get(alice, pkg.id)).package;
+  assert.equal(view.items[0].currentVersion, 1);
+  assert.equal(view.items[0].title, "Copy");
+  assert.equal(view.items[0].versions.length, 1);
+  assert.equal(JSON.stringify(view).includes("Secret"), false);
+  await assert.rejects(f.service.get(bob, pkg.id), {status: 403});
+  pkg = await f.save(pkg, {itemId, reviewers: [reviewer(bob)]});
+  await assert.rejects(f.service.get(alice, pkg.id), {status: 403});
+  assert.deepEqual(f.db.data.get(`centralApprovalPackages/${pkg.id}`).participantEmails, []);
+  pkg = await f.send(pkg);
+  assert.deepEqual(f.db.data.get(`centralApprovalPackages/${pkg.id}`).participantEmails, [bob.email]);
+  assert.deepEqual((await f.service.get(bob, pkg.id)).package.items[0].versions.map((v) => v.version), [3]);
+});
+
+test("mixed-version review rejects atomically and approvals require every current assignee", async () => {
+  const f = fixture();
+  let pkg = await f.save(await f.create(), {reviewers: [reviewer(alice), reviewer(bob)]});
+  pkg = await f.save(pkg, {title: "Other", reviewers: [reviewer(alice), reviewer(bob)]});
+  pkg = await f.send(pkg);
+  const [first, second] = pkg.items;
+  pkg = await f.save(pkg, {itemId: second.id, title: "Other", reviewers: [reviewer(alice), reviewer(bob)], content: {text: "Updated"}});
+  await assert.rejects(f.review(alice, pkg, [{itemId: first.id, version: 1, decision: "approved"}, {itemId: second.id, version: 1, decision: "approved"}]), {code: "stale_version"});
+  assert.equal((await f.service.get(owner, pkg.id)).package.items[0].decisions.length, 0);
+  assert.equal(f.events().filter((e) => e.kind === "review_submitted").length, 0);
+  pkg = await f.send(pkg, [second.id]);
+  const reviews = pkg.items.map((i) => ({itemId: i.id, version: i.currentVersion, decision: "approved"}));
+  assert.equal((await f.review(alice, pkg, reviews)).package.status, "in_review");
+  const done = (await f.review(bob, pkg, reviews)).package;
+  assert.equal(done.status, "approved");
+  assert.equal(done.purgeAfterMs, f.now() + RETENTION_MS);
+  assert.equal(f.events().filter((e) => e.kind === "review_submitted").length, 1);
+  assert.equal(f.events().filter((e) => e.kind === "completed").length, 1);
+  assert.equal(f.events().find((e) => e.kind === "review_submitted").reviewOutcome, "approved");
+  assert.ok(f.events().filter((e) => e.kind === "review_submitted").every((e) => e.recipientEmail === owner.email && e.itemRefs.length === 2));
+});
+
+test("send queues only selected versions, resumes once ready, and cannot accidentally dispatch a replacement", async () => {
+  const f = fixture();
+  f.assets.set("asset_video", {id: "asset_video", status: "processing", contentType: "video/mp4", duration: 60});
+  let pkg = await f.save(await f.create(), {type: "video", content: {assetIds: ["asset_video"]}});
+  const itemId = pkg.items[0].id;
+  pkg = await f.save(pkg, {title: "Unsent copy"});
+  pkg = await f.send(pkg, [itemId]);
+  assert.equal(pkg.items[0].status, "processing");
+  assert.equal(f.events().length, 0);
+  await f.service.resumePending(pkg.id);
+  assert.equal(f.events().length, 0);
+  f.assets.get("asset_video").status = "failed";
+  f.assets.get("asset_video").error = "Transcode failed";
+  await f.service.resumePending(pkg.id);
+  assert.equal((await f.service.get(owner, pkg.id)).package.items[0].processingError, "Transcode failed");
+  f.assets.get("asset_video").status = "ready";
+  await Promise.all([f.service.resumePending(pkg.id), f.service.resumePending(pkg.id)]);
+  pkg = (await f.service.get(owner, pkg.id)).package;
+  assert.equal(pkg.items[0].sentVersion, 1);
+  assert.equal(pkg.items[1].sentVersion, null);
+  assert.equal(f.events().length, 1);
+  assert.deepEqual(f.events()[0].itemRefs, [{itemId, version: 1}]);
+  pkg = await f.save(pkg, {itemId, type: "video", content: {assetIds: ["asset_video"]}});
+  f.assets.get("asset_video").status = "processing";
+  pkg = await f.send(pkg, [itemId]);
+  pkg = await f.save(pkg, {itemId, type: "video", content: {assetIds: ["asset_video"]}});
+  f.assets.get("asset_video").status = "ready";
+  await f.service.resumePending(pkg.id);
+  assert.equal((await f.service.get(owner, pkg.id)).package.items[0].sentVersion, 1);
+});
+
+test("comments are version-bound and replies notify counterpart, not unrelated reviewers", async () => {
+  const f = fixture();
+  let pkg = await f.send(await f.save(await f.create(), {reviewers: [reviewer(alice), reviewer(bob)]}));
+  const itemId = pkg.items[0].id;
+  pkg = (await f.execute(alice, "comment", {packageId: pkg.id, itemId, version: 1, text: "Clarify?", anchor: {kind: "text", start: 0, end: 5, quote: "Hello"}})).package;
+  const commentId = pkg.items[0].comments[0].id;
+  assert.equal(f.events().filter((e) => e.kind === "reply").length, 0);
+  await f.execute(owner, "comment", {packageId: pkg.id, itemId, version: 1, text: "Yes", parentId: commentId});
+  assert.deepEqual(f.events().filter((e) => e.kind === "reply").map((e) => e.recipientEmail), [alice.email]);
+  await assert.rejects(f.execute(alice, "resolveComment", {packageId: pkg.id, itemId, commentId, resolved: true}), {status: 403});
+  await assert.rejects(f.execute(alice, "comment", {packageId: pkg.id, itemId, version: 1, text: "Bad selection", anchor: {kind: "text", start: 0, end: 5, quote: "Wrong"}}), {code: "invalid_anchor"});
+  await f.execute(owner, "resolveComment", {packageId: pkg.id, itemId, commentId, resolved: true});
+  assert.equal((await f.service.get(alice, pkg.id)).package.items[0].comments.find((comment) => comment.id === commentId).resolved, true);
+});
+
+test("closure access expiry, purge locks, reopening, and original source retention", async () => {
+  const f = fixture();
+  const source = {formId: "1138857", submissionId: "123", submittedAtMs: f.now(), title: "Creative request", brief: "Immutable source"};
+  const imported = await f.service.importSource(source);
+  await f.service.importSource({...source, brief: "Changed upstream"});
+  let pkg = (await f.execute(owner, "createPackage", {title: "Work", brief: "Working brief", sourceId: imported.id})).package;
+  assert.equal(pkg.source.brief, "Immutable source");
+  pkg = await f.send(await f.save(pkg));
+  pkg = (await f.execute(owner, "cancelPackage", {packageId: pkg.id})).package;
+  const path = `centralApprovalPackages/${pkg.id}`;
+  assert.equal(f.db.data.get(path).mediaCleanupDueAtMs, pkg.purgeAfterMs);
+  f.setTime(pkg.purgeAfterMs);
+  await assert.rejects(f.service.get(alice, pkg.id), {status: 403});
+  await f.db.doc(path).set({mediaPurgeLock: "asset_video"}, {merge: true});
+  await assert.rejects(f.execute(owner, "reopenPackage", {packageId: pkg.id}), {code: "media_cleanup_running"});
+  await f.db.doc(path).set({mediaPurgeLock: null}, {merge: true});
+  pkg = (await f.execute(owner, "reopenPackage", {packageId: pkg.id})).package;
+  assert.equal(pkg.purgeAfterMs, null);
+  assert.equal(f.db.data.get(path).mediaCleanupDueAtMs, null);
+  assert.equal(pkg.items[0].currentVersion, 2);
+  assert.equal((await f.service.get(alice, pkg.id)).package.items[0].currentVersion, 1);
+});
+
+test("list never signs assets or reads historical content and notification preferences persist safely", async () => {
+  const f = fixture();
+  f.assets.set("image", {id: "image", status: "ready", contentType: "image/png"});
+  const pkg = await f.send(await f.save(await f.create(), {type: "image", content: {assetIds: ["image"]}}));
+  const prior = f.resolveCount;
+  const list = await f.service.list(alice);
+  assert.equal(f.resolveCount, prior);
+  assert.equal(list.packages[0].id, pkg.id);
+  assert.equal(list.packages[0].itemCount, 1);
+  assert.equal(list.packages[0].approvedItemCount, 0);
+  assert.equal(list.sources.length, 0);
+  await f.execute(owner, "setPreferences", {email: false, pumble: true});
+  assert.deepEqual(f.db.data.get(`centralApprovalPreferences/${hash(owner.uid)}`), {email: false, pumble: true});
+  await assert.rejects(f.execute(alice, "setPreferences", {email: false, pumble: true}), {code: "invalid_preferences"});
+  await assert.rejects(f.execute(owner, "setPreferences", {email: false, pumble: false}), {code: "invalid_preferences"});
+});
+
+test("version metadata distinguishes skipped drafts and item media type stays immutable", async () => {
+  const f = fixture();
+  let pkg = await f.save(await f.create());
+  const itemId = pkg.items[0].id;
+  pkg = await f.save(pkg, {itemId, content: {text: "Second draft"}});
+  pkg = await f.send(pkg);
+  assert.deepEqual(pkg.items[0].versions.map((v) => ({type: v.type, sentAtMs: v.sentAtMs})), [{type: "copy", sentAtMs: null}, {type: "copy", sentAtMs: f.now()}]);
+  const reviewerView = (await f.service.get(alice, pkg.id)).package.items[0];
+  assert.equal(reviewerView.versions.length, 1);
+  assert.equal(reviewerView.versions[0].version, 2);
+  assert.equal(reviewerView.versions[0].sentAtMs, f.now());
+  f.assets.set("image", {id: "image", status: "ready", contentType: "image/png"});
+  await assert.rejects(f.save(pkg, {itemId, type: "image", content: {assetIds: ["image"]}}), {status: 400, code: "immutable_item_type"});
+  const unchanged = (await f.service.get(owner, pkg.id)).package.items[0];
+  assert.equal(unchanged.type, "copy");
+  assert.equal(unchanged.currentVersion, 2);
+  await assert.rejects(f.execute(owner, "comment", {packageId: pkg.id, itemId, version: 1, text: "Unsent draft"}), {code: "forbidden_version"});
+});

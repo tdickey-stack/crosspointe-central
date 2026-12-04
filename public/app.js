@@ -228,6 +228,9 @@ function renderCentralAppNavigation_(user, userRecord) {
     destinations.push({href: "/planner", label: "Planner"});
     destinations.push({href: "/annual-planner", label: "Annual Planner"});
   }
+  if (getCentralNavigationPermission_(pageAccess, "approvals") !== "none") {
+    destinations.push({href: "/approvals", label: "Approvals"});
+  }
 
   if (!destinations.length) {
     centralAppNavigationOpen = false;

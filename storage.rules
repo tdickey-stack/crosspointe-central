@@ -62,6 +62,35 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    function canUploadApprovalSource(packageId, assetId, fileName) {
+      let asset = firestore.get(/databases/(default)/documents/centralApprovalAssets/$(assetId)).data;
+      let pkg = firestore.get(/databases/(default)/documents/centralApprovalPackages/$(packageId)).data;
+      let user = firestore.get(studioUserPath()).data;
+      let permission = user.get('pageAccess', {}).get('approvals', 'none');
+      return request.auth.token.get('approvalsGuest', false) != true &&
+        request.auth.token.get('email_verified', false) == true &&
+        user.active == true && user.get('email', '').lower() == request.auth.token.get('email', '').lower() &&
+        (permission == 'admin' || (permission in ['edit', 'approve'] && pkg.ownerUid == request.auth.uid)) &&
+        pkg.status != 'canceled' && pkg.status != 'approved' &&
+        pkg.get('mediaPurgeLock', null) == null &&
+        asset.packageId == packageId && asset.uploaderUid == request.auth.uid &&
+        asset.storagePath == 'approval-assets/' + packageId + '/' + assetId + '/' + fileName &&
+        asset.status == 'uploading' && asset.uploadExpiresAtMs > request.time.toMillis() &&
+        request.resource.size == asset.size && request.resource.size > 0 &&
+        request.resource.size <= asset.maxBytes && request.resource.size <= 1073741824 &&
+        request.resource.contentType == asset.contentType &&
+        request.resource.metadata.keys().hasOnly([]);
+    }
+
+    // Uploads are create-only and authorized by server-issued asset records.
+    // Completed sources and generated outputs are served by expiring signed URLs.
+    match /approval-assets/{packageId}/{assetId}/{fileName} {
+      allow create: if isSignedIn() && resource == null &&
+        fileName.matches('^source[.](jpg|png|webp|pdf|mp4|mov)$') &&
+        canUploadApprovalSource(packageId, assetId, fileName);
+      allow read, update, delete: if false;
+    }
+
     match /studio-projects/{projectId}/{assetId} {
       allow read: if canUseStudioProject(projectId);
       allow create, update: if canUseStudioProject(projectId) &&

@@ -1,4 +1,10 @@
 import {buildCentralGmailRawMessage_} from "./helpers/gmail-message.js";
+import {createApprovalsService} from "./approvals/service.js";
+import {createApprovalsAccessService} from "./approvals/access.js";
+import {createApprovalsMediaService} from "./approvals/media.js";
+import {createApprovalsNotifications} from "./approvals/notifications.js";
+import {createApprovalsHandler} from "./approvals/handler.js";
+import {buildCreativeApprovalSource, CREATIVE_REQUEST_FORM_ID} from "./approvals/pco.js";
 import {
   createHomePromotionsService,
   resolveHomePromotionHighlights,
@@ -705,6 +711,7 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "embeds", label: "Central Embeds"},
   {key: "studio", label: "Studio"},
   {key: "planner", label: "Promotion Planner"},
+  {key: "approvals", label: "Central Approvals"},
   {key: "settings", label: "Settings"},
   {key: "integrations", label: "Integrations"},
   {key: "wayfinder", label: "Wayfinder"},
@@ -2087,6 +2094,79 @@ export const plannerRequestNotificationDispatchScheduled = onSchedule({
   await plannerRequestNotificationRuntime.drain();
 });
 
+let approvalsRuntime;
+function getApprovalsRuntime_() {
+  if (approvalsRuntime) return approvalsRuntime;
+  const emulator = process.env.FUNCTIONS_EMULATOR === "true";
+  const sendEmail = async (message) => {
+    if (emulator) {
+      // Captured locally for emulator integration tests. Never contact Gmail.
+      const ref = await firestore.collection("centralApprovalTestMail")
+          .add({...message, capturedAtMs: Date.now()});
+      return {id: ref.id};
+    }
+    return sendCentralEmail_(message);
+  };
+  const sendPumble = async (message) => {
+    if (emulator) {
+      const ref = await firestore.collection("centralApprovalTestPumble")
+          .add({...message, capturedAtMs: Date.now()});
+      return {id: ref.id};
+    }
+    return changeRequestPumbleTransport.send(message);
+  };
+  const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || admin.app().options.projectId || "crosspointe-central";
+  let service;
+  const media = createApprovalsMediaService({
+    firestore, bucket: admin.storage().bucket(), projectId, local: emulator,
+    location: "us-central1",
+    getAccessToken: async () => {
+      if (emulator) throw new Error("Cloud transcoding is disabled in the local emulator.");
+      return (await admin.app().options.credential.getAccessToken()).access_token;
+    },
+    resumePending: (packageId) => service.resumePending(packageId),
+  });
+  service = createApprovalsService({firestore, resolveAssets: media.resolveAssets});
+  const access = createApprovalsAccessService({firestore, auth: admin.auth(), sendEmail});
+  const baseUrl = process.env.CENTRAL_APPROVALS_BASE_URL || "https://central.crosspointe.tv";
+  const notifications = createApprovalsNotifications({firestore, sendEmail, sendPumble, baseUrl});
+  const handler = createApprovalsHandler({service, access, media, notifications, firestore,
+    allowedOrigins: [new URL(baseUrl).origin], emulator});
+  approvalsRuntime = {service, access, media, notifications, handler};
+  return approvalsRuntime;
+}
+
+export const centralApprovalsApi = onRequest({
+  region: "us-central1", timeoutSeconds: 120, memory: "512MiB",
+  // Finalizing uploads fully decodes images; bound concurrent memory use.
+  concurrency: 2, maxInstances: 10,
+  secrets: GMAIL_SECRETS,
+}, (request, response) => getApprovalsRuntime_().handler(request, response));
+
+export const approvalNotificationCreated = onDocumentCreated({
+  region: "us-central1", document: "centralApprovalEvents/{eventId}",
+  secrets: CHANGE_REQUEST_NOTIFICATION_SECRETS, retry: true,
+}, event => getApprovalsRuntime_().notifications.dispatch([event.params.eventId]));
+
+export const approvalNotificationDispatchScheduled = onSchedule({
+  region: "us-central1", schedule: "every 1 minutes", maxInstances: 1,
+  secrets: CHANGE_REQUEST_NOTIFICATION_SECRETS,
+}, () => getApprovalsRuntime_().notifications.drain());
+
+export const approvalMediaProcessScheduled = onSchedule({
+  region: "us-central1", schedule: "every 1 minutes", maxInstances: 1,
+  timeoutSeconds: 300, memory: "512MiB",
+}, () => getApprovalsRuntime_().media.processPending());
+
+export const approvalCleanupScheduled = onSchedule({
+  region: "us-central1", schedule: "every 1 hours", maxInstances: 1,
+  timeoutSeconds: 300, memory: "512MiB",
+}, async () => {
+  const runtime = getApprovalsRuntime_();
+  await runtime.media.cleanup();
+  await runtime.access.cleanup();
+});
+
 export const planningCenterPlannerWebhook = onRequest(
     {
       region: "us-central1",
@@ -2129,7 +2209,7 @@ export const planningCenterPlannerWebhook = onRequest(
         return;
       }
 
-      const supportedFormIds = new Set(["930568", "1229879"]);
+      const supportedFormIds = new Set(["930568", "1229879", CREATIVE_REQUEST_FORM_ID]);
       const refs = extractPlanningCenterFormSubmissionRefs(payload)
           .filter((ref) => supportedFormIds.has(ref.formId));
       const result = {
@@ -2148,6 +2228,16 @@ export const planningCenterPlannerWebhook = onRequest(
                   ref.submissionId,
               ),
           );
+          if (ref.formId === CREATIVE_REQUEST_FORM_ID) {
+            const source = buildCreativeApprovalSource(apiDocument);
+            if (source) {
+              await getApprovalsRuntime_().service.importSource(source);
+              result.created += 1;
+            } else {
+              result.ignored += 1;
+            }
+            continue;
+          }
           const normalized = buildPlannerRequestDocument(apiDocument, {
             formId: ref.formId,
             receivedAt: new Date().toISOString(),

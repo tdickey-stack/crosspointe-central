@@ -17,7 +17,7 @@ test("admin permission UI and privileged backend manage Planner explicitly", () 
   const backendSource = fs.readFileSync(path.join(projectRoot, "functions/index.js"), "utf8");
 
   assert.match(adminSource, /\{key: "planner", label: "Promotion Planner"\}/);
-  assert.match(adminSource, /keys: \["studio", "planner"\]/);
+  assert.match(adminSource, /keys: \["studio", "planner", "approvals"\]/);
   assert.match(backendSource, /\{key: "planner", label: "Promotion Planner"\}/);
   assert.match(backendSource, /if \(key === "planner"\)/);
 });

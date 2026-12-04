@@ -1,0 +1,64 @@
+{
+  "score": 5,
+  "summary": "No exploitable authorization or create/update bypass found in the new Central Approvals Firestore and Storage rules. Approval data and all mutation authority are server-only; browser signal reads require current membership or current management permission. Browser uploads are owner-bound, server-authorized, size/type/path-bound, expiring and create-only. This is a bounded branch-code review, not a production certification or audit of unrelated legacy rules.",
+  "findings": [],
+  "scope": {
+    "firestore": "firestore.rules:10-44 (approvalManager, approvalReviewer, signals, and server-only approval collections), plus confirmation that no overlapping catch-all grants access",
+    "storage": "storage.rules:65-91 (canUploadApprovalSource and approval-assets matching), plus confirmation of deny-by-default for all other approval asset paths",
+    "supportingCode": [
+      "functions/approvals/access.js",
+      "functions/approvals/domain.js",
+      "functions/approvals/service.js",
+      "functions/approvals/handler.js",
+      "functions/approvals/notifications.js"
+    ],
+    "excluded": "Unrelated existing application authorization, production IAM/configuration, and provider delivery guarantees"
+  },
+  "checks": [
+    {
+      "check": "Update bypass",
+      "result": "PASS",
+      "evidence": "Approval Firestore client writes are denied recursively. Storage allows only create with resource == null, explicitly denies update/delete/read, and generated output names cannot match the source filename pattern. Replacing a validated source or modifying authority records is denied."
+    },
+    {
+      "check": "Authority source and privilege escalation",
+      "result": "PASS",
+      "evidence": "Rules use signed Firebase claims and server-only package, asset, and Central user records. Management requires a verified email matching an active profile, explicit approvals permission, and ownership or admin access. Guest claims explicitly exclude management and uploads. Guest custom claims are minted by the access service, not accepted from command bodies."
+    },
+    {
+      "check": "Guest identity/session/assignment boundary",
+      "result": "PASS",
+      "evidence": "Signal GET checks current participantEmails and expiry; guest verification timestamps are bounded to seven days with at most 60 seconds clock skew. Ordinary identities require verified email. API auth additionally verifies the deterministic guest UID, revoked ID tokens, and session expiry. The workflow derives participants from current reviewer assignment intersected with sent-version membership, immediately revoking removed assignees."
+    },
+    {
+      "check": "Business logic versus rules",
+      "result": "PASS",
+      "evidence": "Authorized reviewers and managers may read only the revision signal directly. Items, immutable versions, comments, decisions, source briefs, assets, OTP challenges, preferences, and delivery events remain behind API authorization and projection. Signal listing and all signal writes are denied. Legitimate upload requests use the server-issued exact source path; playback uses short-lived authorized URLs."
+    },
+    {
+      "check": "Storage abuse and bounds",
+      "result": "PASS",
+      "evidence": "Upload size must match the server asset record, be positive, fit asset.maxBytes and the absolute 1 GiB cap. The API selects narrower image/PDF limits. Upload authorization expires, requires uploading status, and rejects closed packages and active cleanup locks. Custom object metadata is disallowed, blocking user-added Firebase download tokens. Malicious clients cannot raise limits by editing the asset record."
+    },
+    {
+      "check": "Type safety",
+      "result": "PASS",
+      "evidence": "Client writable storage fields are platform-typed size/contentType/metadata and compared to server-created validated records. Missing or malformed authority data fails evaluation closed. Firestore document-shape validation belongs to the authenticated server API because the browser cannot create or update these records."
+    },
+    {
+      "check": "Field-level versus identity-level security",
+      "result": "PASS",
+      "evidence": "Empty metadata keys alone do not authorize writes: the rule also requires verified active manager identity, package scope, exact uploader UID, exact server-issued storage path, live upload status and expiry. There is no authenticated-anyone update rule."
+    }
+  ],
+  "verification": {
+    "independentlyRun": "26 Node tests pass across domain, service, access, handler, notifications and PCO adapters. These cover concurrent transaction retries, current assignment revocation, draft privacy, atomic stale review rejection, OTP replay/expiry/attempt locking/rate limiting, guest privilege isolation, origin/input handling, counterpart routing, removed recipient suppression, channel retry batching, and source field allowlisting.",
+    "emulatorEvidence": "Parent reported six Firestore/Storage boundary emulator tests passing; test/approvals-security-rules.test.mjs was reviewed. The audit agent did not rerun that shared emulator suite.",
+    "limitations": [
+      "Admin SDK operations bypass rules and depend on the separately tested API/service authority checks.",
+      "Existing signed media URLs remain usable until their short expiry; rule changes cannot revoke an already-issued signed URL.",
+      "External notification delivery is at-least-once across the provider-send/Firestore-settle failure window; leases and persisted per-channel state prevent ordinary concurrent/retry duplicates, but provider-level exactly-once delivery is not guaranteed.",
+      "No production deployment, cloud mutation, or live message delivery was performed for this review."
+    ]
+  }
+}

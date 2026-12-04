@@ -8,6 +8,9 @@ Approvals is a dedicated Central workspace at `/approvals`. A creator builds a
 package with a shared brief, optional deadline, and individually assigned review
 items. Items can be images, videos, copy, PDF proofs, or webpage screenshots with
 an HTTPS link. Ready items can be sent independently of the rest of the package.
+Light and dark themes follow the device's system appearance automatically,
+including changes while the workspace is open. Proof images and PDFs retain
+their original colors.
 
 Reviewers can leave image pins, PDF page pins, exact copy selections, video time
 comments, and general comments. Comments refresh live. **Submit review** sends a

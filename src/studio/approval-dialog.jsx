@@ -6,6 +6,7 @@ const CHOOSE = "__choose";
 export function StudioApprovalDialog({project, client, renderPngs, onClose}) {
   const dialog = useRef(null);
   const handoff = useRef(null);
+  const intent = useRef("send");
   const [snapshot] = useState(() => structuredClone(project));
   const [title, setTitle] = useState(snapshot.name || "");
   const [brief, setBrief] = useState("");
@@ -98,34 +99,50 @@ export function StudioApprovalDialog({project, client, renderPngs, onClose}) {
     try {
       if (!client) throw Error("Sign in to Central to prepare an approval. This local preview only shows the form.");
       if (existing && sources.some(source => mappingValue(source) === CHOOSE)) throw Error("Choose the existing approval item for each graphic or add it as a new item.");
+      if (!handoff.current) intent.current = event.nativeEvent.submitter?.value === "draft" ? "draft" : "send";
       handoff.current ||= createStudioApprovalHandoff({
         client, project: snapshot, title: target?.title || title, brief,
         reviewers: needsReviewers ? parseApprovalReviewers(emails) : [], caption: isSocial ? caption : "",
         renderPngs, targetPackage: target, mappings: existing ? mappings : {},
       });
       setBusy(true);
-      setResult(await handoff.current.run(setProgress));
+      setResult(await handoff.current[intent.current === "send" ? "send" : "run"](setProgress));
     } catch (failure) {
-      setError(failure.message || "The approval could not be prepared. Try again.");
+      setError(failure.code === "stale_version" ? "This approval changed. Close and reopen this dialog before sending the latest artwork." : failure.message || "The approval could not be prepared. Try again.");
     } finally { setBusy(false); }
   }
 
-  const heading = result ? result.changedCount ? existing ? "Your revision is ready" : "Your approval draft is ready" : "Artwork is up to date" : "Submit for Approval";
+  async function sendPrepared() {
+    if (busy) return;
+    intent.current = "send";
+    setError("");
+    setBusy(true);
+    try { setResult(await handoff.current.send(setProgress)); }
+    catch (failure) { setError(failure.code === "stale_version" ? "This approval changed. Close and reopen this dialog before sending the latest artwork." : failure.message || "Could not send the approval. Your draft is saved; retry sending."); }
+    finally { setBusy(false); }
+  }
+
+  const heading = !result ? "Submit for Approval" : result.sent ? result.queuedCount ? "Review is queued" : result.sentCount ? "Sent for review" : "Nothing new to send"
+    : result.sendableCount ? "Your draft is ready" : "Artwork is up to date";
   return <dialog ref={dialog} className="studio-approval-dialog" aria-labelledby="studio-approval-title"
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="studio-page-dialog-heading">
       <div><span className="studio-kicker">CENTRAL APPROVALS</span><h2 id="studio-approval-title">{heading}</h2>
-        <p>{result ? "Open the package to review the items and send any new versions."
-          : "Start a request or add revised artwork to an existing approval. Earlier versions and feedback stay in Approvals."}</p></div>
+        <p>{result ? result.sent ? "You can keep working in Studio and follow the review in Approvals." : "Your items are saved. Send them here whenever you’re ready."
+          : "Send this artwork to your reviewers or save it as a draft. Earlier versions and feedback stay in Approvals."}</p></div>
       <button type="button" disabled={busy} onClick={onClose} aria-label="Close approval draft">×</button>
     </div>
     {result ? <div className="studio-approval-success">
       <strong>{target?.title || title}</strong>
       <p>{result.changedCount ? `${result.changedCount} ${result.changedCount === 1 ? "item" : "items"} prepared${result.revisedCount ? `, including ${result.revisedCount} ${result.revisedCount === 1 ? "revision" : "revisions"}` : ""}.` : "The artwork and post copy match the linked approval. No new version was created."}
         {result.unchangedCount > 0 && result.changedCount > 0 ? ` ${result.unchangedCount} unchanged ${result.unchangedCount === 1 ? "item kept its" : "items kept their"} current version.` : ""}</p>
-      <p>Invitations are sent when you send the prepared versions from Approvals.</p>
-      <div className="studio-approval-actions"><button className="studio-button is-secondary" type="button" onClick={onClose}>Back to Studio</button>
-        <a className="studio-button is-primary" href={result.url} target="_blank" rel="noopener noreferrer">Open in Approvals ↗</a></div>
+      <p>{result.sent ? result.queuedCount ? "Central will notify the assigned reviewers when the artwork finishes processing."
+        : result.sentCount ? "Central is notifying the assigned reviewers. No further sending step is needed."
+          : "These versions have already been sent or queued for review. No duplicate invitations were created."
+        : "No new invitations were sent."}</p>
+      <div className="studio-approval-actions"><button className="studio-button is-secondary" type="button" disabled={busy} onClick={onClose}>Back to Studio</button>
+        <a className="studio-button is-secondary" href={result.url} target="_blank" rel="noopener noreferrer">Open in Approvals ↗</a>
+        {!result.sent && result.sendableCount > 0 && <button className="studio-button is-primary" type="button" disabled={busy} onClick={sendPrepared}>{busy ? "Sending…" : error ? "Retry sending" : "Send for review"}</button>}</div>
     </div> : <form onSubmit={submit}>
       <fieldset className="studio-approval-fields" disabled={locked || loading || packageBusy}>
         <label className="studio-field"><span>Approval request</span><select value={selection} onChange={event => selectPackage(event.target.value)}>
@@ -150,11 +167,13 @@ export function StudioApprovalDialog({project, client, renderPngs, onClose}) {
       {closed && <p className="studio-approval-progress">This package is {target.status}. <a href={`/approvals?packageId=${encodeURIComponent(target.id)}`} target="_blank" rel="noopener noreferrer">Reopen it in Approvals ↗</a>, then reload it here. <button className="studio-button is-secondary" type="button" onClick={() => setReload(value => value + 1)}>Reload approval</button></p>}
       {(loading || packageBusy) && <p role="status">Loading your approval requests…</p>}
       {loadError && <div className="studio-approval-error" role="alert"><p>{loadError}</p><button className="studio-button is-secondary" type="button" onClick={() => setReload(value => value + 1)}>Reload approvals</button></div>}
-      {busy && <p className="studio-approval-progress" role="status">{progress || "Preparing your approval…"}</p>}
-      {error && <div className="studio-approval-error" role="alert"><p>{error}</p>{handoff.current?.packageId && <p>You can retry or <a href={`/approvals?packageId=${encodeURIComponent(handoff.current.packageId)}`} target="_blank" rel="noopener noreferrer">open the saved package ↗</a>.</p>}</div>}
+      {!closed && <p className="studio-approval-progress">Send for review notifies the assigned reviewers for this artwork and any included post copy. Other drafts in the package are not sent.</p>}
       <div className="studio-approval-actions"><button className="studio-button is-secondary" type="button" disabled={busy} onClick={onClose}>Cancel</button>
-        <button className="studio-button is-primary" type="submit" disabled={busy || unavailable}>{busy ? "Preparing…" : handoff.current ? "Retry" : existing ? "Prepare revisions" : "Create approval draft"}</button></div>
+        {!handoff.current && <button className="studio-button is-secondary" type="submit" value="draft" disabled={busy || unavailable}>Save draft</button>}
+        <button className="studio-button is-primary" type="submit" value="send" disabled={busy || unavailable}>{busy ? intent.current === "send" ? "Sending…" : "Saving…" : handoff.current ? intent.current === "send" ? "Retry sending" : "Retry saving" : existing ? "Send revisions for review" : "Send for review"}</button></div>
     </form>}
+    {busy && <p className="studio-approval-progress" role="status">{progress || "Preparing your approval…"}</p>}
+    {error && <div className="studio-approval-error" role="alert"><p>{error}</p>{handoff.current?.packageId && <p>{handoff.current.prepared ? "Your artwork is saved. Retry sending, or " : "You can retry or "}<a href={`/approvals?packageId=${encodeURIComponent(handoff.current.packageId)}`} target="_blank" rel="noopener noreferrer">open the saved package ↗</a>.</p>}</div>}
   </dialog>;
 }
 
@@ -164,5 +183,5 @@ function Mapping({source, value, target, projectId, mappings, onChange}) {
   return <label className="studio-field"><span>{source.label}</span><select value={value} disabled={Boolean(bound)} onChange={event => onChange(event.target.value)}>
     {!bound && <><option value={CHOOSE} disabled>Choose an existing item or add a new one</option><option value="">Add as a new review item</option></>}
     {(bound ? [bound] : eligible).map(item => <option key={item.id} value={item.id} disabled={Object.entries(mappings).some(([key, id]) => key !== source.key && id === item.id)}>{item.title} · V{item.currentVersion} · {item.status.replaceAll("_", " ")}</option>)}
-  </select></label>;
+  </select>{target.items.find(item => item.id === value)?.reviewers?.length > 0 && <small>Reviewers: {target.items.find(item => item.id === value).reviewers.map(reviewer => reviewer.email).join(", ")}</small>}</label>;
 }

@@ -334,9 +334,18 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           }
         } else if (command.action === "sendItems") {
           check(Array.isArray(command.itemIds) && command.itemIds.length > 0 && command.itemIds.length <= 40 && new Set(command.itemIds).size === command.itemIds.length, 400, "invalid_items", "Select unique items to send.");
-          for (const id of command.itemIds) {
+          const expectedVersions = command.expectedVersions;
+          if (expectedVersions !== undefined) {
+            check(expectedVersions && typeof expectedVersions === "object" && !Array.isArray(expectedVersions) && Object.keys(expectedVersions).length === command.itemIds.length && command.itemIds.every((id) => Object.hasOwn(expectedVersions, id) && Number.isSafeInteger(expectedVersions[id]) && expectedVersions[id] > 0), 400, "invalid_versions", "Provide one positive expected version for each selected item.");
+          }
+          // Check the whole selection before reading assets or queuing a send.
+          const selected = command.itemIds.map((id) => {
             const sending = pkg.items.find((i) => i.id === identifier(id, "Item ID"));
             check(sending, 404, "item_not_found", "Item not found.");
+            if (expectedVersions !== undefined) check(sending.currentVersion === expectedVersions[id], 409, "stale_version", "This item changed. Refresh before sending your review.");
+            return sending;
+          });
+          for (const sending of selected) {
             if (sending.currentVersion !== sending.sentVersion) await dispatchItem(pkg, sending, actor, command.actionId, events, time, tx);
           }
         } else if (command.action === "comment") {

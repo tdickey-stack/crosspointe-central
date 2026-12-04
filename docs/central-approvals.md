@@ -52,17 +52,24 @@ exporter and uploads it privately. A carousel becomes one review item per slide,
 in slide order; post copy becomes a separate copy item. Artwork checks must pass
 before submission. The original Studio project stays open and editable.
 
-**Create approval draft** prepares the package without sending invitations.
-**Open in Approvals** opens a new tab where the requester can adjust individual
-reviewers, add items, and send the package. Retrying an interrupted handoff reuses
-the same draft and completed items; expired upload reservations are replaced.
+**Send for review** saves and sends the artwork directly from Studio using the
+existing automatic email/Pumble notification flow. **Save draft** prepares the
+items without sending invitations; the success screen also lets you send later
+without leaving Studio. **Open in Approvals** remains available for individual
+assignments, additional items, and review history. Retrying an interrupted handoff
+reuses the same draft, versions, and send receipt; expired uploads are replaced.
 Studio remembers the association on the approval package. Opening the dialog
-again selects the linked package; **Prepare revisions** adds immutable versions
-to its existing items. Identical PNG bytes and unchanged copy are skipped, so
+again selects the linked package; **Send revisions for review** adds immutable
+versions and sends them to their existing reviewers. Identical PNG bytes and unchanged copy are skipped, so
 unchanged approvals stay valid. Existing item assignments and feedback remain.
 New slides may be added; omitted slides and blank copy do not delete review items.
 Revisions are committed as one batch with a version check, so a concurrent edit
 cannot be silently overwritten. Closed packages must first be reopened in Approvals.
+Sending includes unsent drafts for the selected Studio artwork and included copy,
+but excludes omitted or unrelated package items and already sent/queued versions.
+Every send checks the exact versions prepared, so an edit made elsewhere between
+saving and sending cannot accidentally be published by Studio. Notification
+delivery continues asynchronously through the shared outbox.
 
 For requests created before Studio associations existed, select the existing
 request and explicitly match each graphic to its review item. This first update
@@ -84,6 +91,11 @@ Unchanged resubmission created no version, and explicit legacy matching retained
 one package throughout. These draft operations produced no notification events.
 Unit tests cover partial retries, upload recovery, permission gating, stale
 batches, preserved feedback and assignments, and stable item ordering.
+Direct-send browser checks also covered a new request, saving then sending a
+revision inside Studio, and unchanged resubmission at desktop and 390px widths.
+The local outbox delivered one invitation and one revision notice into a test
+capture, with the image at sent V2 and unchanged copy at sent V1. Re-draining
+created no duplicate delivery; no external email or Pumble transport was used.
 
 ## Video and storage behavior
 

@@ -75,8 +75,12 @@ applicable. Return `{package,canManage}` for package mutations. Commands:
   reviewers. The server rejects stale versions, conflicting source associations,
   closed packages, and invalid assets before committing the entire batch. This
   command prepares drafts and never sends notifications.
-- `sendItems`: itemIds. Processing items wait; the backend dispatches only once
-  the selected version's assets are ready. A processing failure remains visible.
+- `sendItems`: itemIds, optional expectedVersions map `{itemId: positiveInteger}`
+  with exactly the selected IDs. When provided, every version must match before
+  any item is dispatched; stale batches fail atomically. Exact receipt retries
+  remain successful after later edits. Studio supplies this map for direct send.
+  Processing items wait; the backend dispatches only once the selected version's
+  assets are ready. A processing failure remains visible.
 - `comment`: itemId, version, text, optional parentId, anchor.
 - `resolveComment`: itemId, commentId, resolved (manager only).
 - `submitReview`: reviews array `{itemId,version,decision,summary}`; stale version

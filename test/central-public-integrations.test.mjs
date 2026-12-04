@@ -85,6 +85,26 @@ test("workspace links preserve legacy permission fallbacks and staff Admin acces
   ), []);
 });
 
+test("current home menu exposes Approvals only with active explicit access", () => {
+  const volunteer = {email: "volunteer@example.com"};
+  assert.deepEqual(core.getWorkspaceDestinations_(volunteer,
+      {active: true, pageAccess: {approvals: "view"}}),
+  [{href: "/approvals", label: "Approvals"}]);
+  assert.deepEqual(core.getWorkspaceDestinations_(volunteer,
+      {active: true, pageAccess: {studio: "none", planner: "edit", approvals: "edit"}}),
+  [{href: "/planner", label: "Planner"},
+    {href: "/annual-planner", label: "Annual Planner"},
+    {href: "/approvals", label: "Approvals"}]);
+  for (const record of [
+    {active: false, pageAccess: {approvals: "admin"}},
+    {active: true, pageAccess: {settings: "admin"}},
+    {active: true, pageAccess: {approvals: "none"}},
+  ]) {
+    assert.equal(core.getWorkspaceDestinations_(volunteer, record)
+        .some(({href}) => href === "/approvals"), false);
+  }
+});
+
 test("workspace dismissal restores focus only for an explicit keyboard close", () => {
   const state = {classes: new Set(), focused: false};
   const button = {

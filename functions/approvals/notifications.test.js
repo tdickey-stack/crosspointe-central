@@ -221,9 +221,12 @@ test("approval messages satisfy actual Central Gmail MIME and linked Pumble tran
   const transport = createPumbleChangeRequestTransport({apiClient: {sendDirectMessage: async (input) => {
     sent.push(input); return {id: "pumble-message"};
   }}});
-  await transport.send({recipientUserId: "linked-alice", botUserId: "central-bot", text: message.text});
+  await transport.send({recipientUserId: "linked-alice", botUserId: "central-bot", text: message.pumbleText});
   assert.equal(sent[0].userId, "linked-alice");
+  assert.equal(sent[0].text, message.pumbleText);
   assert.ok(message.text.length <= 10000);
+  assert.ok(message.pumbleText.length <= 10000);
+  assert.match(message.pumbleText, /<https:\/\/preview.web.app\/approvals\?packageId=pkg\|Review your items>$/);
   assert.match(message.text, /more items/);
   assert.match(message.text, /https:\/\/preview.web.app\/approvals\?packageId=pkg$/);
   const raw = Buffer.from(buildCentralGmailRawMessage_({...message, to: "alice@example.com", fromName: "CrossPointe Central", fromEmail: "central@crosspointe.tv"}), "base64url").toString();
@@ -233,6 +236,29 @@ test("approval messages satisfy actual Central Gmail MIME and linked Pumble tran
   assert.match(raw, /Content-Type: text\/html/);
   assert.match(raw, /Content-Transfer-Encoding: base64/);
   assert.match(buildApprovalNotification([{kind: "review_submitted", title: "Package", packageId: "pkg"}]).subject, /^Review received:/);
+});
+
+test("Pumble uses explicit preview links while email retains plain URLs and guest fragments", async () => {
+  const baseUrl = "https://crosspointe-central--approvals-xw483i0w.web.app";
+  const staffUrl = `${baseUrl}/approvals?packageId=pkg`;
+  const guestUrl = `${staffUrl}#review=${"a".repeat(64)}`;
+  const event = {kind: "completed", title: "Campaign", packageId: "pkg", itemTitles: ["Copy"]};
+  for (const reviewUrl of [undefined, guestUrl]) {
+    const url = reviewUrl || staffUrl;
+    const message = buildApprovalNotification([event], baseUrl, reviewUrl);
+    assert.ok(message.pumbleText.endsWith(`<${url}|Review your items>`));
+    assert.ok(message.text.endsWith(`Review your items: ${url}`));
+    assert.doesNotMatch(message.text, /\|Review your items>/);
+  }
+  const f = fixture({baseUrl, createReviewLink: async () => guestUrl});
+  f.preferences({email: true, pumble: true});
+  f.seed("preview invitation");
+  await f.service.dispatch(["preview invitation"]);
+  assert.equal(f.pumble.length, 1);
+  assert.equal(f.email.length, 1);
+  assert.ok(f.pumble[0].text.endsWith(`<${guestUrl}|Review your items>`));
+  assert.ok(f.email[0].text.endsWith(`Review your items: ${guestUrl}`));
+  assert.equal(f.email[0].pumbleText, undefined);
 });
 
 test("real workflow skips queued changes-requested after same-version approval completes the package", async () => {

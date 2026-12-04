@@ -254,9 +254,9 @@ Verification so far:
   Tyler-only item was approved by the test harness and explicitly labeled as an
   automated assignment check. Riley's actual review and the revision checks are
   recorded below; his decisions have not been simulated.
-- Tyler's Approvals preference is temporarily email plus Pumble for this test.
-  Restore his previous email-only preference after the review cycle. Riley has
-  no linked Pumble account and receives email.
+- Tyler's Approvals preference was temporarily email plus Pumble for this test
+  and was restored to email-only after completion. Riley has no linked Pumble
+  account and receives email.
 - Real CATM footage passed the deployed pipeline and browser checks described below.
 
 ### Revision cycle verification — December 4, 2026
@@ -275,18 +275,32 @@ Verification so far:
   including their decisions and versions, were identical. Copy v1 and its comment
   and changes-requested decision remain in history.
 - Exactly one revision event was created for Riley, containing only copy v2.
-  Email delivery succeeded on attempt one at 10:00:34 a.m. Central. Riley has no
-  linked Pumble account. His mailbox receipt and v2 approval still require his
-  participation; the delivered event alone is not evidence that he read it.
+  Email delivery succeeded on attempt one at 10:00:34 a.m. Central. Riley then
+  genuinely approved v2 at 10:04:33 a.m. Central, completing the package. His
+  image v1 approval and the complete copy v1 feedback history were preserved.
+- Exactly one completion event notified Tyler through both email and Pumble on
+  attempt one at 10:05:27 a.m. Central. Both actual messages were inspected and
+  correctly list the three current items. No redundant review-submitted event
+  or completion message to Riley was created. The package contains all three
+  current approvals; cleanup is scheduled for exactly 30 days after closure.
+  Tyler's original email-only preference has been restored.
 - Independent code review found no actionable delivery issue; six focused existing
   tests passed. These cover revision isolation, stale-version rejection, notification
   routing, and completion behavior. An original invitation link stays package-scoped
   and reusable; submitting an obsolete item version must be rejected.
-- Remaining live step: Riley approves copy v2 and submits his review. Then verify
-  package completion and the single requester completion event on email/Pumble,
-  and restore Tyler's saved email-only notification preference. Keep the PR in
-  draft until those checks complete. GitHub reports no merge conflicts; the deploy
-  workflow runs on main/dev, so this feature branch has no required CI status rollup.
+- Clicking the completion notice exposed a Pumble bare-URL parsing issue: it
+  truncated the preview hostname at its double hyphen. Approval notifications
+  now use an explicit Pumble link while email retains ordinary URLs. A labeled
+  bot-message test and native Pumble click verified the complete preview URL
+  opens Central. The regression covers guest fragments, plain email bodies,
+  dispatcher routing, and message limits. All 80 Approvals tests pass, including
+  under Node 22.23.5, along with the focused lint/syntax checks. Independent review
+  of the fix found no material issue and independently passed all 19 notification
+  tests. Both notification functions were updated in the restricted pilot;
+  live Hosting and the two-person recipient allowlist were unchanged.
+- The separate requester/reviewer cycle is complete. Main/dev run the deploy
+  workflow; this feature branch has no required CI status rollup. Merging still
+  requires the normal final PR review and release decision.
 
 ### Real CATM video verification
 
@@ -334,8 +348,8 @@ because they deploy the same backend. Competing Approvals settings in
 a read-only plan; it never deploys anything. The provider secret does not need
 to be replaced to activate Approvals delivery.
 
-Before merging, finish the separate reviewer cycle, then
-review the PR. Main runs the checks and deploys automatically. Tyler currently
+The separate reviewer cycle is complete; review the PR before merging.
+Main runs the checks and deploys automatically. Tyler currently
 has creator permission; additional creators can receive Approvals access through
 Central Admin. The Planning Center runbook is `planning-center-form-requests.md`.
 

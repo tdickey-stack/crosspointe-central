@@ -31,8 +31,12 @@ export function buildApprovalNotification(events, baseUrl = "https://central.cro
   const url = reviewUrl ? new URL(reviewUrl) : new URL("/approvals", baseUrl);
   if (!reviewUrl) url.searchParams.set("packageId", first.packageId);
   const footer = `\n\nReview your items: ${url.href}`;
+  // Pumble's bare-URL detection truncates Firebase preview hosts at "--".
+  // Explicit links preserve the full destination, including guest-link fragments.
+  const pumbleUrl = url.href.replace(/[<>|]/g, (char) => encodeURIComponent(char));
+  const pumbleFooter = `\n\n<${pumbleUrl}|Review your items>`;
   const lines = [];
-  let length = lead.length + footer.length + 2;
+  let length = lead.length + Math.max(footer.length, pumbleFooter.length) + 2;
   for (const item of itemTitles) {
     const line = `• ${item}`;
     if (length + line.length + 100 > PUMBLE_MAX_MESSAGE_LENGTH) break;
@@ -41,6 +45,7 @@ export function buildApprovalNotification(events, baseUrl = "https://central.cro
   }
   if (lines.length < itemTitles.length) lines.push(`… and ${itemTitles.length - lines.length} more items. Open the request for the full list.`);
   return {subject, text: `${lead}\n\n${lines.join("\n")}${footer}`,
+    pumbleText: `${lead}\n\n${lines.join("\n")}${pumbleFooter}`,
     html: `<div style="font-family:Arial,sans-serif;color:#20252a;max-width:600px;margin:auto;padding:24px"><p style="font-size:12px;letter-spacing:2px;color:#5e6871">CROSSPOINTE CENTRAL · APPROVALS</p><h1 style="font-size:24px">${escape(title)}</h1><p>${escape(lead)}</p><ul>${itemTitles.map((item) => `<li>${escape(item)}</li>`).join("")}</ul><p style="margin:28px 0"><a href="${escape(url.href)}" style="background:#1c5550;color:white;padding:14px 22px;text-decoration:none;border-radius:8px">Review your items</a></p><p style="color:#68717a;font-size:13px">Leave comments, request changes, and approve your assigned items in Central.</p></div>`};
 }
 
@@ -167,7 +172,7 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
       if (preferences.pumble && linked(user) && channels.pumble !== "sent") {
         try {
           await sendPumble({recipientEmail: first.recipientEmail, recipientUserId: user.notificationIntegrations.pumble.userId,
-            botUserId: user.notificationIntegrations.pumble.botId, text: message.text});
+            botUserId: user.notificationIntegrations.pumble.botId, text: message.pumbleText});
           channels.pumble = "sent";
           await settle(idsToSettle, leaseId, {channels});
         } catch {
@@ -176,7 +181,7 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
       }
       const needsEmail = preferences.email !== false || !linked(user) || pumbleFailed || !preferences.pumble;
       if (needsEmail && channels.email !== "sent") {
-        await sendEmail({to: first.recipientEmail, ...message});
+        await sendEmail({to: first.recipientEmail, subject: message.subject, text: message.text, html: message.html});
         channels.email = "sent";
       }
       await settle(idsToSettle, leaseId, {status: "sent", channels, sentAtMs: now(), error: ""});

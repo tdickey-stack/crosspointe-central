@@ -160,7 +160,17 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           if (!managing) delete pkg.studioProjectIds;
           if (!managing && !["approved", "canceled"].includes(pkg.status)) pkg.status = visible.some((i) => i.status === "changes_requested") ? "changes_requested" : "in_review";
           const myItems = items.filter((i) => i.reviewers.some((r) => r.email === actor.email)).map((i) => i.reviewerViews?.[hash(actor.email)]).filter(Boolean);
-          return {...pkg, itemCount: visible.length, approvedItemCount: visible.filter((i) => i.status === "approved").length, canManage: managing, assignedToMe: myItems.length > 0};
+          const summary = {...pkg, itemCount: visible.length, approvedItemCount: visible.filter((i) => i.status === "approved").length, canManage: managing, assignedToMe: myItems.length > 0};
+          if (studioProjectId !== undefined && managing) {
+            summary.studioItems = items.filter((item) => item.studioSource?.projectId === studioProjectId).map((item) => ({
+              id: item.id, title: item.title, type: item.type, status: item.status, currentVersion: item.currentVersion,
+              sentVersion: item.sentVersion, sendRequested: item.sendRequested,
+              studioSource: {projectId: item.studioSource.projectId, key: item.studioSource.key,
+                ...(item.studioSource.fingerprint !== undefined ? {fingerprint: item.studioSource.fingerprint} : {}),
+                ...(item.studioSource.artworkFingerprint !== undefined ? {artworkFingerprint: item.studioSource.artworkFingerprint} : {})},
+            }));
+          }
+          return summary;
         });
         summaries.push(summary);
       } catch (error) {
@@ -287,7 +297,10 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           const version = {...content, version: next.currentVersion + 1, type: command.type, title, reviewers, createdAtMs: time, sentAtMs: null};
           await assetViews(actor, pkg, version, tx, false);
           Object.assign(next, {title, type: command.type, reviewers, currentVersion: version.version, sendRequested: false, processingError: ""});
-          if (next.studioSource) delete next.studioSource.fingerprint;
+          if (next.studioSource) {
+            delete next.studioSource.fingerprint;
+            delete next.studioSource.artworkFingerprint;
+          }
           next.versions.push(version);
           if (!item) pkg.items.push(next);
         } else if (command.action === "saveStudioItems") {
@@ -302,6 +315,8 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
             keys.add(entry.key);
             check(["image", "copy"].includes(entry.type) && (entry.key === "caption" ? entry.type === "copy" : entry.type === "image"), 400, "invalid_type", "Studio slides use images and captions use copy.");
             check(typeof entry.fingerprint === "string" && /^[a-f0-9]{64}$/i.test(entry.fingerprint), 400, "invalid_studio_source", "Studio content fingerprint is invalid.");
+            if (entry.artworkFingerprint !== undefined) check(entry.type === "image" && typeof entry.artworkFingerprint === "string" && /^[a-f0-9]{64}$/i.test(entry.artworkFingerprint), 400, "invalid_studio_source", "Studio artwork fingerprint must be a valid image fingerprint.");
+            if (entry.refreshArtwork !== undefined) check(entry.refreshArtwork === true && entry.type === "image" && entry.itemId !== undefined && entry.artworkFingerprint !== undefined, 400, "invalid_studio_source", "Artwork refresh requires an existing image and an artwork fingerprint.");
             let existing = null;
             if (entry.itemId !== undefined) {
               identifier(entry.itemId, "Item ID");
@@ -318,6 +333,13 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
               check(pkg.items.length < 40, 400, "too_many_items", "A package can contain up to 40 items.");
             }
             check(!pkg.items.some((candidate) => candidate.id !== existing?.id && candidate.studioSource?.projectId === projectId && candidate.studioSource.key === entry.key), 409, "studio_source_conflict", "This Studio source is already linked to another item.");
+            if (entry.refreshArtwork === true) {
+              check(existing.studioSource?.fingerprint === entry.fingerprint.toLowerCase(), 409, "stale_version", "This item's artwork changed. Refresh before saving its Studio status.");
+              // Identical rendered content needs only a new semantic fingerprint.
+              // Ignore content/assignment fields so this cannot replace review media.
+              existing.studioSource.artworkFingerprint = entry.artworkFingerprint.toLowerCase();
+              continue;
+            }
             check(entry.content && typeof entry.content === "object" && !Array.isArray(entry.content), 400, "invalid_content", "Content is required.");
             const content = validateContent(entry.type, entry.content);
             const suppliedTitle = text(entry.title, "Item title", 240, true);
@@ -329,6 +351,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
             const version = {...content, version: next.currentVersion + 1, type: entry.type, title, reviewers, createdAtMs: time, sentAtMs: null};
             await assetViews(actor, pkg, version, tx, false);
             Object.assign(next, {title, type: entry.type, reviewers, currentVersion: version.version, sendRequested: false, processingError: "", studioSource: {projectId, key: entry.key, fingerprint: entry.fingerprint.toLowerCase()}});
+            if (entry.artworkFingerprint !== undefined) next.studioSource.artworkFingerprint = entry.artworkFingerprint.toLowerCase();
             next.versions.push(version);
             if (!existing) pkg.items.push(next);
           }

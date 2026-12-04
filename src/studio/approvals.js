@@ -1,4 +1,5 @@
 import {getSocialProjectSlides, isSocialTemplateId} from "./templates.js";
+import {studioArtworkFingerprints} from "./approval-status-model.js";
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
 const PLAIN_EMAIL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
@@ -160,15 +161,20 @@ export function createStudioApprovalHandoff({
       onProgress("Preparing PNG files…");
       // Validate the entire batch before creating any remote draft or upload.
       const files = await Promise.all(rendered.map(image => imageFile(image, makeFile)));
+      const artworkFingerprints = await studioArtworkFingerprints(projectSnapshot);
       entries = await Promise.all(sources.map(async (source, index) => {
         const file = source.type === "image" ? files[index] : null;
         const item = target?.items.find(item => item.id === selectedMappings[source.key]);
         const digest = await fingerprint(file ? await file.arrayBuffer() : new TextEncoder().encode(draftCaption));
+        const unchanged = item?.studioSource?.projectId === projectSnapshot.id && item.studioSource.key === source.key && item.studioSource.fingerprint === digest;
         return {
           ...source, file, itemId: item?.id, expectedVersion: item?.currentVersion,
           createId: newActionId(), completeId: newActionId(), fingerprint: digest,
+          ...(source.type === "image" && artworkFingerprints[source.key] ? {artworkFingerprint: artworkFingerprints[source.key]} : {}),
           title: item?.title || itemTitle(draftTitle, source.type === "copy" ? " — Caption" : files.length > 1 ? ` — Slide ${index + 1}` : ""),
-          unchanged: item?.studioSource?.projectId === projectSnapshot.id && item.studioSource.key === source.key && item.studioSource.fingerprint === digest,
+          unchanged,
+          refreshArtwork: Boolean(unchanged && source.type === "image" && artworkFingerprints[source.key] && item.studioSource.artworkFingerprint !== artworkFingerprints[source.key]),
+          existingAssetIds: item?.versions.find(version => version.version === item.currentVersion)?.assetIds,
         };
       }));
     }
@@ -199,13 +205,16 @@ export function createStudioApprovalHandoff({
       }
     }
     let savedPackage = target;
-    if (changed.length) {
+    const saves = entries.filter(entry => !entry.unchanged || entry.refreshArtwork);
+    if (saves.length) {
       onProgress(target ? "Saving revised items…" : "Attaching items to the draft…");
       const saved = await client.execute("saveStudioItems", {
         packageId, projectId: projectSnapshot.id,
-        entries: changed.map(entry => ({key: entry.key, type: entry.type, title: entry.title,
+        entries: saves.map(entry => ({key: entry.key, type: entry.type, title: entry.title,
           ...(entry.itemId ? {itemId: entry.itemId, expectedVersion: entry.expectedVersion} : {reviewers: draftReviewers}),
-          content: entry.type === "image" ? {assetIds: [entry.assetId]} : {text: draftCaption}, fingerprint: entry.fingerprint,
+          content: entry.type === "image" ? {assetIds: entry.unchanged ? entry.existingAssetIds : [entry.assetId]} : {text: draftCaption}, fingerprint: entry.fingerprint,
+          ...(entry.artworkFingerprint ? {artworkFingerprint: entry.artworkFingerprint} : {}),
+          ...(entry.refreshArtwork ? {refreshArtwork: true} : {}),
         })),
       }, saveId);
       savedPackage = saved.package;

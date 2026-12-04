@@ -12,6 +12,7 @@ import {loadStudioExports} from "./export-loader.js";
 import {createClient as createApprovalsClient} from "../approvals/client.mjs";
 import {studioApprovalsAccess} from "./approvals.js";
 import {StudioApprovalDialog} from "./approval-dialog.jsx";
+import {StudioApprovalStatus} from "./approval-status.jsx";
 const waitForPreviewMount = (timeoutMs = 8000) => new Promise((resolve, reject) => {
   let settled = false;
   const timeout = window.setTimeout(() => {
@@ -4947,6 +4948,7 @@ function EventStudioEditor({
   canCreateApprovals,
 }) {
   const [showApprovalDialog, setShowApprovalDialog] = useState(false);
+  const [approvalStatusRefresh, setApprovalStatusRefresh] = useState(0);
   const [selectedField, setSelectedField] = useState("");
   const [activePanel, setActivePanel] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -4966,7 +4968,8 @@ function EventStudioEditor({
     ? isSocialTemplateId(exportProject.templateId) &&
       exportProject.postMode === "carousel"
       ? getSocialProjectSlides(exportProject)
-      : [{id: "primary", content: exportProject.content}]
+      : [{id: "primary", content: exportProject.content,
+        templateId: getSocialProjectSlides(exportProject)[0]?.templateId || exportProject.templateId}]
     : [];
   const eventExportRefs = useRef(new Map());
   const latestProjectRef = useRef(project);
@@ -5255,7 +5258,7 @@ function EventStudioEditor({
 
   return (
     <main
-      className={`studio-event-editor${isSocial ? " is-social-editor" : ""}${canCreateApprovals ? " has-approval-action" : ""}`}
+      className={`studio-event-editor${isSocial ? " is-social-editor" : ""}${canCreateApprovals ? " has-approval-action has-approval-status" : ""}`}
     >
       <header className="studio-event-editor-topbar">
         <div className="studio-event-editor-menu-area">
@@ -5418,6 +5421,7 @@ function EventStudioEditor({
         </div>
       </header>
 
+      {canCreateApprovals && <StudioApprovalStatus project={project} client={approvalClient} refreshKey={approvalStatusRefresh}/>}
       <div
         className={[
           "studio-event-workspace",
@@ -5663,7 +5667,7 @@ function EventStudioEditor({
         project={project}
         client={approvalClient}
         renderPngs={renderApprovalPngs}
-        onClose={() => setShowApprovalDialog(false)}
+        onClose={() => { setShowApprovalDialog(false); setApprovalStatusRefresh(value => value + 1); }}
       />}
     </main>
   );

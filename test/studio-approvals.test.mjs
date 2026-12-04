@@ -4,6 +4,7 @@ import test from "node:test";
 import {createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalsAccess, studioApprovalMappings} from "../src/studio/approvals.js";
 import {createApprovalsService} from "../functions/approvals/service.js";
 import {memoryStore} from "../functions/approvals/testing/memory-store.js";
+import {studioArtworkFingerprints, studioApprovalStatus} from "../src/studio/approval-status-model.js";
 
 const pngBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6n0AAAAAASUVORK5CYII=", "base64");
 const owner = {uid: "owner", email: "owner@example.com", name: "Owner", canCreate: true, guest: false};
@@ -456,4 +457,42 @@ test("recovering a lost save response never sends somebody else's later version"
   assert.equal(f.events().length, 0);
   assert.equal(f.calls.at(-1).fields.expectedVersions[item.id], 1);
   assert.equal(f.uploads.length, 1);
+});
+
+test("Studio status compares submitted artwork and tracks real review decisions without mixing package items", async () => {
+  const f = fixture();
+  const result = await f.create().send();
+  const fingerprints = await studioArtworkFingerprints(project);
+  let pkg = (await f.service.list(owner, {studioProjectId: project.id})).packages[0];
+  assert.equal(pkg.studioItems[0].studioSource.artworkFingerprint, fingerprints.primary);
+  assert.equal(studioApprovalStatus(project, pkg, fingerprints).status, "in_review");
+  const itemId = pkg.studioItems[0].id;
+  await f.service.execute(guest, {action: "submitReview", actionId: randomUUID(), packageId: result.packageId,
+    reviews: [{itemId, version: 1, decision: "changes_requested", summary: "Change the date."}]});
+  pkg = (await f.service.list(owner, {studioProjectId: project.id})).packages[0];
+  assert.equal(studioApprovalStatus(project, pkg, fingerprints).status, "changes_requested");
+  await f.service.execute(guest, {action: "submitReview", actionId: randomUUID(), packageId: result.packageId,
+    reviews: [{itemId, version: 1, decision: "approved", summary: ""}]});
+  pkg = (await f.service.list(owner, {studioProjectId: project.id})).packages[0];
+  assert.equal(studioApprovalStatus(project, pkg, fingerprints).status, "approved");
+  const edited = {...project, content: {...project.content, title: "Revised artwork"}};
+  assert.equal(studioApprovalStatus(edited, pkg, await studioArtworkFingerprints(edited)).status, "unsubmitted_changes");
+  assert.equal(f.packages().length, 1);
+});
+
+test("identical rendered artwork refreshes comparison metadata without extra versions or notifications", async () => {
+  const f = fixture();
+  const first = await f.create().send();
+  let pkg = (await f.service.get(owner, first.packageId)).package;
+  const next = {...project, content: {...project.content, title: "Different hidden text"}};
+  // Rendered bytes can be identical for changes to invisible text or styling.
+  const result = await f.create({project: next, targetPackage: pkg, mappings: studioApprovalMappings(next, pkg), reviewers: []}).send();
+  assert.equal(result.changedCount, 0);
+  assert.equal(result.sentCount, 0);
+  assert.equal(f.uploads.length, 1);
+  assert.equal(f.events().length, 1);
+  pkg = (await f.service.list(owner, {studioProjectId: next.id})).packages[0];
+  assert.equal(pkg.studioItems[0].currentVersion, 1);
+  assert.equal(studioApprovalStatus(next, pkg, await studioArtworkFingerprints(next)).editedCount, 0);
+  assert.equal(f.calls.filter(call => call.action === "saveStudioItems").at(-1).fields.entries[0].refreshArtwork, true);
 });

@@ -13,19 +13,27 @@ export const PILOT_FUNCTIONS = ["centralApprovalsApi", "approvalNotificationCrea
 const PUBLIC_FILES = ["approvals.html", "approvals.js", "approvals.css", "approvals.js.LEGAL.txt",
   "approvals-pdf.worker.mjs", "approvals-pdf", "favicon.svg"];
 const ACCOUNT = "central-approvals@crosspointe-central.iam.gserviceaccount.com";
+const PLAIN_EMAIL = /^[a-z0-9!#$%&'*+/=?^_`{|}~-]+(?:\.[a-z0-9!#$%&'*+/=?^_`{|}~-]+)*@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
-export function pilotPlan({origin, recipient}) {
+function pilotRecipient(value) {
+  const email = typeof value === "string" && !/[\r\n]/.test(value) ? value.trim().toLowerCase() : "";
+  if (!PLAIN_EMAIL.test(email) || email.length > 254 || email.split("@")[0].length > 64) {
+    throw new Error("Choose one plain email address for each pilot recipient.");
+  }
+  return email;
+}
+
+export function pilotPlan({origin, recipient, additionalRecipients = []}) {
   validateOrigin(origin);
   if (!origin.startsWith("https://crosspointe-central--approvals-")) {
     throw new Error("The pilot requires the actual approvals preview channel origin.");
   }
-  const email = String(recipient || "").trim().toLowerCase();
-  if (!/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(email)) {
-    throw new Error("Choose one plain email address for the pilot.");
-  }
+  if (!Array.isArray(additionalRecipients)) throw new Error("Supply additional pilot recipients as a list of email addresses.");
+  const email = pilotRecipient(recipient);
+  const recipients = [...new Set([email, ...Array.from(additionalRecipients, pilotRecipient)])];
   const flags = ["--project", "crosspointe-central", "--config", PILOT_CONFIG];
   return {
-    project: "crosspointe-central", channel: "approvals", origin, recipient: email,
+    project: "crosspointe-central", channel: "approvals", origin, recipient: email, recipients,
     deliveryMode: "pilot", serviceAccount: ACCOUNT,
     sharedBackend: true, liveHostingChanged: false,
     functions: [...PILOT_FUNCTIONS],
@@ -74,12 +82,14 @@ export function pilotEnvironment(existing, plan) {
   // Override only single-line, nonsecret Approvals settings in the staged copy.
   const retained = existing.split(/\r?\n/).filter(line =>
     !/^\s*(?:export\s+)?CENTRAL_APPROVALS_[A-Z_]+\s*=/.test(line)).join("\n");
+  const recipients = (plan.recipients || [plan.recipient]).join(",");
+  const allowlist = recipients.includes("#") || recipients.startsWith("'") ? `"${recipients}"` : recipients;
   return `${retained}\nCENTRAL_APPROVALS_BASE_URL=${plan.origin}\n` +
-    `CENTRAL_APPROVALS_DELIVERY_MODE=pilot\nCENTRAL_APPROVALS_ALLOWED_RECIPIENTS=${plan.recipient}\n`;
+    `CENTRAL_APPROVALS_DELIVERY_MODE=pilot\nCENTRAL_APPROVALS_ALLOWED_RECIPIENTS=${allowlist}\n`;
 }
 
-export async function preparePilot({root, origin, recipient}) {
-  const plan = pilotPlan({origin, recipient});
+export async function preparePilot({root, origin, recipient, additionalRecipients}) {
+  const plan = pilotPlan({origin, recipient, additionalRecipients});
   const destination = join(root, PILOT_DIRECTORY);
   // Never replace the developer's functions/.env or the live Hosting configuration.
   const baseEnv = await readFile(join(root, "functions/.env"), "utf8");
@@ -102,9 +112,13 @@ export async function preparePilot({root, origin, recipient}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
-    const {values} = parseArgs({options: {origin: {type: "string"}, recipient: {type: "string"}, write: {type: "boolean", default: false}}});
+    const {values} = parseArgs({options: {
+      origin: {type: "string"}, recipient: {type: "string"},
+      "additional-recipient": {type: "string", multiple: true}, write: {type: "boolean", default: false},
+    }});
     const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-    const plan = values.write ? await preparePilot({root, ...values}) : pilotPlan(values);
+    const input = {origin: values.origin, recipient: values.recipient, additionalRecipients: values["additional-recipient"]};
+    const plan = values.write ? await preparePilot({root, ...input}) : pilotPlan(input);
     console.log(JSON.stringify({localFilesWritten: values.write, ...plan}, null, 2));
   } catch (error) {
     console.error(error.message);

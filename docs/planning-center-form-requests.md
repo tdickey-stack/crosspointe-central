@@ -1,18 +1,22 @@
-# Planning Center form requests for Promotion Planner
+# Planning Center form intake for Central
 
 ## Scope
 
-Central receives new Planning Center People form submissions and creates a
-review request at `/planner`. It does not backfill historical submissions and
-does not create a campaign until a Planner editor reviews the request.
+Central routes new Planning Center People form submissions to Promotion Planner
+or Central Approvals. Creative Request intake starts when the updated
+`planningCenterPlannerWebhook` is deployed. Historical submissions stay in
+Planning Center.
 
 Supported forms:
 
-- Event/Promo: Planning Center form `930568`. The request is accepted only when
+- **Event/Promo** (`930568`) creates a request at `/planner` only when
   field `7301964` selects Yes option `7963996` and field `7452308` selects Yes
   option `8136339`.
-- General Promotion: Planning Center form `1229879`. Every new submission is
-  accepted for review as a promotion window, without an event date.
+- **General Promotion** (`1229879`) creates a request at `/planner` for a
+  promotion window without an event date.
+- **Creative Request** (`1138857`) appears under **Creative requests** at
+  `/approvals`. A creator can use the title and brief to start an approval
+  package and assign reviewers when adding items.
 
 The Event/Promo free-text date is preserved. Central fills the primary date
 only when its conservative parser can understand the answer; otherwise the
@@ -21,42 +25,55 @@ request is marked for manual date review. The original answer remains visible.
 ## Data boundary
 
 The webhook fetches the canonical `FormSubmission` and its
-`FormSubmissionValue` answers from the People API. It stores only campaign
-planning answers: form/submission identity, submitted time, proposed name,
-ministry, description/notes, requested platforms and promotion window, and
-date-review metadata. It does not store the PCO Person resource, email, phone,
-address, submitter name, or raw webhook body.
+`FormSubmissionValue` answers from the People API. Planner stores the source
+IDs, submitted time, and campaign planning answers. Approvals stores the source
+IDs, submitted time, title, and a brief assembled from designated fields such
+as the ministry, request type, due date, and description. Personal profile
+fields, uploaded files, attachment URLs, and the raw payload stay out of the
+import. The PCO due-date answer is preserved in the creative brief. The creator
+chooses the approval package deadline in Central.
 
 Requests use deterministic documents:
 
 ```text
 centralPromotionRequests/pco_{formId}_{submissionId}
+centralApprovalSources/pco_1138857_{submissionId}
 ```
 
-Webhook redelivery therefore cannot create a duplicate request. Converted
-campaigns also use a deterministic ID derived from the request, making a
-conversion retry safe.
+Webhook redelivery therefore cannot create a duplicate source. Verify Creative
+Request redelivery by checking that the request appears once in Approvals.
+Converted campaigns also use a deterministic ID derived from the request,
+making a conversion retry safe.
 
 ## Planning Center webhook
 
-Create one subscription in Planning Center's Webhooks dashboard:
+Use the existing subscription in Planning Center's Webhooks dashboard:
 
 ```text
 https://api.planningcenteronline.com/webhooks
 ```
 
-Choose the People event for a newly created Form Submission. Do not subscribe
-this endpoint to Form Submission update events. The handler also rejects
-non-created delivery types and ignores all form IDs except the two above.
+Confirm it subscribes to the People event for a newly created Form Submission.
+The handler processes creation events for the three listed form IDs.
 
-Use this production callback URL:
+The active subscription (`887360`, verified December 3, 2026) uses this direct
+callback URL. Keep the existing subscription and signing secret:
+
+```text
+https://us-central1-crosspointe-central.cloudfunctions.net/planningCenterPlannerWebhook
+```
+
+The equivalent Hosting route is:
 
 ```text
 https://central.crosspointe.tv/api/webhooks/planning-center/forms
 ```
 
-Create the subscription under a named, least-privileged Planning Center user
-that can view both forms. Webhook deliveries inherit that user's visibility.
+Confirm the named, least-privileged subscription owner can view all three forms.
+Webhook deliveries inherit that user's visibility. The People API credentials
+used by Central also need access to read all three forms' submissions.
+The current integration credentials can read Creative Request `1138857`, and
+the active subscription's signing secret matches Central's configured secret.
 
 Planning Center displays an authenticity secret for the subscription. Store it
 as the Firebase Functions secret `PCO_WEBHOOK_AUTHENTICITY_SECRET`; never put it
@@ -81,14 +98,36 @@ before testing or enabling the subscription.
 
 1. Require POST and verify `X-PCO-Webhooks-Authenticity` against the exact raw
    body using HMAC-SHA256 and constant-time comparison.
-2. Accept only Form Submission created deliveries for the two supported forms.
+2. Accept Form Submission created deliveries for the three supported forms.
 3. Fetch the canonical submission plus submission values from the People API.
-4. Apply the stable option-ID eligibility checks.
-5. Normalize only campaign-planning answers and conservatively parse the Event
-   form's free-text date.
-6. Create the deterministic request document if it does not already exist.
-7. Return 200 for ignored or duplicate deliveries. Return 503 with
+4. Apply the two option-ID eligibility checks for Event/Promo and
+   conservatively parse its free-text date. Normalize General Promotion as a
+   promotion window and Creative Request as an approval source.
+5. Create the deterministic request document if it does not already exist.
+6. Return 200 for ignored or duplicate deliveries. Return 503 with
    `Retry-After` for temporary upstream failures so Planning Center can retry.
+
+## Release verification
+
+1. Confirm the subscription is active and its owner can see Creative Request
+   form `1138857`. Confirm Central's People API credentials can read the form.
+2. Deploy the updated `planningCenterPlannerWebhook` before the Creative Request
+   intake test. The restricted Approvals pilot deployment excluded this function.
+3. With approval for the submission and its normal Planning Center side effects,
+   submit one clearly labeled Creative Request using an authorized test identity.
+   Supply Ministry Name, Request Name, Due Date, Request Type, and the required
+   answers shown for that type. Record the submission ID and check for a
+   successful delivery to the existing callback.
+4. Open **Creative requests** in Approvals as a creator. Select the test request
+   and verify the title and expected answers prefill the package. Check that the
+   form and submission IDs match the source. If you replay the delivery, verify
+   that the intake list still shows a single entry. Approval packages are
+   created and sent separately by a creator.
+5. Verify Event/Promo and General Promotion still reach the Planner request
+   queue. Use the next expected deliveries or authorized labeled submissions.
+
+See Planning Center's [webhook documentation](https://api.planningcenteronline.com/docs/overview/webhooks)
+and [People form submission API](https://api.planningcenteronline.com/docs/apps/people/versions/2026-10-05/vertices/form_submission).
 
 ## Planner review
 

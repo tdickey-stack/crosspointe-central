@@ -136,10 +136,11 @@ Credentials are enabled. Bucket ACL/public-access settings were preserved.
 The pilot uses the existing Firebase project `crosspointe-central` and a
 30-day `approvals` Hosting channel. This is a temporary frontend, **not an
 isolated backend**: its five new functions, security rules, indexes, storage,
-and Auth belong to the shared project. Delivery is restricted to the
-user-selected test inbox, `tdickey@crosspointe.tv`. The pilot deploy does not
-publish live Hosting, modify the existing Planning Center webhook, or merge the
-feature branch. Access to approval content still requires authentication and
+and Auth belong to the shared project. Delivery is restricted to the approved
+test inboxes, `tdickey@crosspointe.tv` and `rbaker@crosspointe.tv`. The initial
+pilot excluded the Planning Center webhook; its Creative Request update was
+deployed during the authorized launch checks below. The pilot does not publish
+live Hosting or merge the feature branch. Access still requires authentication and
 current assignment or an Approvals management permission.
 
 The prepared setup is reviewable without making any changes:
@@ -165,7 +166,8 @@ The repeatable deployment procedure is:
 1. Create the `approvals` channel with the Firebase CLI and record its actual
    HTTPS origin. Build the assets with `pnpm run build:approvals`.
 2. Run `node scripts/prepare-approvals-pilot.mjs --origin=ACTUAL_ORIGIN
-   --recipient=tdickey@crosspointe.tv --write` as one command. This only writes
+   --recipient=tdickey@crosspointe.tv --write` as one command. Add explicit
+   `--additional-recipient=ADDRESS` flags for approved test participants. This writes
    ignored local files: a Functions source snapshot, a private environment file
    with pilot overrides, an Approvals-only Hosting directory, a Firebase config,
    and an ordered deployment plan. It never changes `functions/.env` or the live
@@ -227,18 +229,56 @@ Verification so far:
   Authenticated byte-range requests returned 206 with the exact preview CORS
   origin; anonymous object reads returned 403. The worker published both staged
   items and removed their original uploads. See [Google's color conversion behavior](https://docs.cloud.google.com/transcoder/docs/how-to/convert-to-hdr).
-- Pumble transport and fallback have passed automated checks. The pilot has sent
-  email only; a live Pumble message has not been sent.
+- A labeled Pumble smoke-test invitation succeeded on both Pumble and email;
+  the deployed outbox records both channels as sent. Provider-failure fallback
+  remains covered by automated tests.
 
-The existing signed Planning Center integration is implemented and locally
-tested, but excluded from the initial email/media pilot deployment. Before the
-main release, confirm the People form-submission subscription includes Creative
-Request form `1138857` and deploy the updated `planningCenterPlannerWebhook`.
-No historical backfill or real PCO submission is needed for the initial pilot.
-For the approved main release, update the deployment environment secret
-`FIREBASE_FUNCTIONS_ENV` with `CENTRAL_APPROVALS_DELIVERY_MODE=live` and the
-production base URL, add the production origin to CORS, then merge/deploy using
-the usual workflow. Preview channel expiration does not remove shared functions
+## Launch verification — December 3, 2026
+
+- All six frontend builds passed without generated-file drift. The main workflow's
+  unit/client/backend commands passed 909 tests before the final setup changes;
+  the setup suite increased from nine to seventeen passing tests. All six emulator
+  suites passed 95 tests. Three emulator-only Home Promotions tests skip in the
+  unit command and pass in the emulator command. Node 22.23.5 checks passed the
+  final setup (17), Approvals (79), and Planner (207) suites plus syntax.
+- Production-domain media CORS is applied and verified; no APIs, IAM grants, or
+  service accounts remain to provision. Existing CORS and private object
+  permissions were preserved.
+- Planning Center subscription `887360` is active for Form Submission creation,
+  uses the direct `planningCenterPlannerWebhook` callback, and has the matching
+  signing secret. Its account can read Creative Request `1138857`. The updated
+  receiver is deployed. User-approved submission `48334106` created source
+  `pco_1138857_48334106` with the correct title and answers. No history was imported.
+- That source created labeled test package `pkg_ddd3a80c775e59783b18b7a7e108f79e`.
+  Riley Baker's copy and image items are sent, with the email invitation recorded
+  as delivered. A separate Tyler-only item was approved by the test harness and
+  explicitly labeled as an automated assignment check. Riley's decisions have
+  not been simulated: changes requested, revision, and final approval await him.
+- Tyler's Approvals preference is temporarily email plus Pumble for this test.
+  Restore his previous email-only preference after the review cycle. Riley has
+  no linked Pumble account and receives email.
+- CATM Drive exports were located, but all exceed the connector's 256 MiB download
+  ceiling. The smallest is 357,148,779 bytes. Normal Drive download requires browser
+  sign-in. Real-footage inspection remains pending; synthetic portrait/landscape
+  checks are recorded above.
+
+## Production release
+
+The workflow writes existing provider settings from `FIREBASE_FUNCTIONS_ENV`,
+then runs `node scripts/prepare-approvals-release.mjs --write`. The helper preserves
+unrelated settings, sets the canonical Central URL and live delivery, and removes
+the pilot recipient restriction. Both main and dev use the same configuration
+because they deploy the same backend. Competing Approvals settings in
+`functions/.env.crosspointe-central` are rejected. Without `--write`, it reports
+a read-only plan; it never deploys anything. The provider secret does not need
+to be replaced to activate Approvals delivery.
+
+Before merging, finish the separate reviewer cycle and real-footage check, then
+review the PR. Main runs the checks and deploys automatically. Tyler currently
+has creator permission; additional creators can receive Approvals access through
+Central Admin. The Planning Center runbook is `planning-center-form-requests.md`.
+
+Preview channel expiration does not remove shared functions
 or disable scheduled work; pause notification delivery explicitly if the pilot
 is abandoned.
 

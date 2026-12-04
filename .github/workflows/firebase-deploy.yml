@@ -148,6 +148,9 @@ jobs:
           FIREBASE_FUNCTIONS_ENV: ${{ secrets.FIREBASE_FUNCTIONS_ENV }}
         run: printf '%s' "$FIREBASE_FUNCTIONS_ENV" > functions/.env
 
+      - name: Configure shared Approvals delivery
+        run: node scripts/prepare-approvals-release.mjs --write
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -296,6 +299,11 @@ jobs:
             CONTENT="$FIREBASE_FUNCTIONS_ENV_DEV"
           fi
           printf '%s' "$CONTENT" > functions/.env
+
+      # Dev and main update the same Approvals backend. Keep its canonical
+      # delivery mode and return links stable across either deployment.
+      - name: Configure shared Approvals delivery
+        run: node scripts/prepare-approvals-release.mjs --write
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3

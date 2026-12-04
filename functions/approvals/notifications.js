@@ -2,7 +2,8 @@
 
 import {randomUUID} from "node:crypto";
 import {hash} from "./domain.js";
-import {approvalGuestUid, guestCanAccessHeader, ApprovalAccessError} from "./access.js";
+import {approvalGuestUid, approvalEmail, guestCanAccessHeader, ApprovalAccessError} from "./access.js";
+import {PUMBLE_MAX_MESSAGE_LENGTH} from "../change-requests/pumble.js";
 
 const escape = (text) => String(text || "").replace(/[&<>"']/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"}[char]));
 const linked = (user) => user?.notificationIntegrations?.pumble?.status === "linked" &&
@@ -14,20 +15,32 @@ const deliveryKey = (event) => JSON.stringify([event.recipientEmail, event.packa
 export function buildApprovalNotification(events, baseUrl = "https://central.crosspointe.tv") {
   const first = events[0];
   const title = String(first.title || "Approval request").replace(/[\r\n]/g, " ");
-  const actor = [...new Set(events.map((event) => String(event.actorName || "A reviewer")))].join(" and ");
+  const actors = [...new Set(events.map((event) => String(event.actorName || "A reviewer")))];
+  const actor = actors.slice(0, 3).join(" and ") + (actors.length > 3 ? ` and ${actors.length - 3} others` : "");
   const itemTitles = [...new Set(events.flatMap((event) => event.itemTitles || []))];
   const changesRequested = events.some((event) => event.reviewOutcome === "changes_requested");
+  const approved = events.every((event) => event.reviewOutcome === "approved");
   const lead = {
     invitation: `${actor} has sent you an approval to review in CrossPointe Central for ${title}.`,
     revision: `${actor} has sent updated items for your review in CrossPointe Central for ${title}.`,
-    review_submitted: changesRequested ? `${actor} has requested changes for ${title} in CrossPointe Central. Open the request to see the feedback and approved items.` : `${actor} has approved assigned items for ${title} in CrossPointe Central. Open the request to see the review.`,
+    review_submitted: changesRequested ? `${actor} has requested changes for ${title} in CrossPointe Central. Open the request to see the feedback and approved items.` : approved ? `${actor} has approved assigned items for ${title} in CrossPointe Central. Open the request to see the review.` : `${actor} has submitted a review for ${title} in CrossPointe Central. Open the request to see approvals and any changes requested.`,
     reply: `${actor} has added feedback to ${title} in CrossPointe Central.`,
     completed: `All required reviewers have approved the current items for ${title} in CrossPointe Central.`,
   }[first.kind] || `There is an update to ${title} in CrossPointe Central.`;
-  const subject = `${({invitation: "Approval requested", revision: "Revision ready", review_submitted: changesRequested ? "Changes requested" : "Items approved", reply: "New feedback", completed: "Approval complete"})[first.kind] || "Approval update"}: ${title}`;
+  const subject = `${({invitation: "Approval requested", revision: "Revision ready", review_submitted: changesRequested ? "Changes requested" : approved ? "Items approved" : "Review received", reply: "New feedback", completed: "Approval complete"})[first.kind] || "Approval update"}: ${title}`;
   const url = new URL("/approvals", baseUrl);
   url.searchParams.set("packageId", first.packageId);
-  return {subject, text: `${lead}\n\n${itemTitles.map((item) => `• ${item}`).join("\n")}\n\nReview your items: ${url.href}`,
+  const footer = `\n\nReview your items: ${url.href}`;
+  const lines = [];
+  let length = lead.length + footer.length + 2;
+  for (const item of itemTitles) {
+    const line = `• ${item}`;
+    if (length + line.length + 100 > PUMBLE_MAX_MESSAGE_LENGTH) break;
+    lines.push(line);
+    length += line.length + 1;
+  }
+  if (lines.length < itemTitles.length) lines.push(`… and ${itemTitles.length - lines.length} more items. Open the request for the full list.`);
+  return {subject, text: `${lead}\n\n${lines.join("\n")}${footer}`,
     html: `<div style="font-family:Arial,sans-serif;color:#20252a;max-width:600px;margin:auto;padding:24px"><p style="font-size:12px;letter-spacing:2px;color:#5e6871">CROSSPOINTE CENTRAL · APPROVALS</p><h1 style="font-size:24px">${escape(title)}</h1><p>${escape(lead)}</p><ul>${itemTitles.map((item) => `<li>${escape(item)}</li>`).join("")}</ul><p style="margin:28px 0"><a href="${escape(url.href)}" style="background:#1c5550;color:white;padding:14px 22px;text-decoration:none;border-radius:8px">Review your items</a></p><p style="color:#68717a;font-size:13px">Leave comments, request changes, and approve your assigned items in Central.</p></div>`};
 }
 
@@ -42,24 +55,67 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
     const preferences = (await firestore.collection("centralApprovalPreferences").doc(hash(uid)).get()).data() || {email: true, pumble: false};
     return {user: active?.data(), preferences};
   }
-  async function allowed(event) {
-    const pkg = (await firestore.collection("centralApprovalPackages").doc(event.packageId).get()).data();
-    if (!pkg) return false;
-    if (event.kind === "completed" && pkg.status !== "approved") return false;
-    if (event.recipientEmail === pkg.ownerEmail) {
-      const user = (await users.doc(pkg.ownerUid).get()).data();
-      return permission(user) && String(user.email || "").toLowerCase() === event.recipientEmail;
+  async function authorizedEvent(event) {
+    if (!Array.isArray(event.itemRefs) || !event.itemRefs.length) return null;
+    let reviewerEmail;
+    if (event.kind === "review_submitted") {
+      try {
+        reviewerEmail = approvalEmail(event.actorEmail);
+      } catch {
+        return null;
+      }
     }
-    if (pkg.status === "canceled" || !guestCanAccessHeader(pkg, event.recipientEmail, now())) return false;
-    for (const ref of event.itemRefs || []) {
-      const itemRef = firestore.doc(`centralApprovalPackages/${event.packageId}/items/${ref.itemId}`);
-      const [itemSnap, versionSnap] = await Promise.all([itemRef.get(), itemRef.collection("versions").doc(String(ref.version)).get()]);
-      const item = itemSnap.data(); const version = versionSnap.data();
-      if (!item?.reviewers?.some((r) => r.email === event.recipientEmail) || !version?.sentAtMs ||
-          !version.reviewers?.some((r) => r.email === event.recipientEmail)) return false;
-      if (["invitation", "revision"].includes(event.kind) && item.sentVersion !== ref.version) return false;
-    }
-    return (event.itemRefs || []).length > 0;
+    return firestore.runTransaction(async (tx) => {
+      const pkg = (await tx.get(firestore.collection("centralApprovalPackages").doc(event.packageId))).data();
+      if (!pkg) return null;
+      const actionRequired = ["invitation", "revision"].includes(event.kind);
+      const currentReview = event.kind === "review_submitted" || event.kind === "completed";
+      if ((actionRequired || currentReview) && pkg.status === "canceled") return null;
+      if (actionRequired && pkg.status === "approved") return null;
+      if (event.kind === "completed" && (pkg.status !== "approved" || (pkg.closedAtMs != null && pkg.closedAtMs !== event.createdAtMs))) return null;
+      let manages = false;
+      if (event.recipientEmail === pkg.ownerEmail) {
+        const user = (await tx.get(users.doc(pkg.ownerUid))).data();
+        manages = permission(user) && String(user.email || "").trim().toLowerCase() === event.recipientEmail;
+      }
+      if (currentReview && !manages) return null;
+      if (!manages && !guestCanAccessHeader(pkg, event.recipientEmail, now())) return null;
+      const visible = [];
+      for (const ref of event.itemRefs || []) {
+        if (!ref || typeof ref.itemId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(ref.itemId) || !Number.isSafeInteger(ref.version) || ref.version < 1) continue;
+        const itemRef = firestore.doc(`centralApprovalPackages/${event.packageId}/items/${ref.itemId}`);
+        const [itemSnap, versionSnap] = await Promise.all([tx.get(itemRef), tx.get(itemRef.collection("versions").doc(String(ref.version)))]);
+        const item = itemSnap.data(); const version = versionSnap.data();
+        if (!item || version?.sentAtMs == null) continue;
+        if ((!manages || actionRequired) && (!item.reviewers?.some((r) => r.email === event.recipientEmail) ||
+          !version.reviewers?.some((r) => r.email === event.recipientEmail))) continue;
+        if ((actionRequired || currentReview) && (item.sentVersion !== ref.version || item.currentVersion !== ref.version)) continue;
+        if (actionRequired && item.status === "approved") continue;
+        let decision;
+        if (event.kind === "review_submitted") {
+          if (!item.reviewers?.some((r) => r.email === reviewerEmail) || !version.reviewers?.some((r) => r.email === reviewerEmail) ||
+            typeof ref.decisionId !== "string" || !/^[a-f0-9]{64}$/.test(ref.decisionId) || !Number.isSafeInteger(ref.decisionSequence) || ref.decisionSequence < 1) continue;
+          // Sequence, not wall-clock time, orders submissions made in the same
+          // millisecond. Query only this reviewer; no composite index is needed.
+          const decisions = await tx.get(itemRef.collection("decisions").where("email", "==", reviewerEmail));
+          const latest = decisions.docs.map((doc) => ({...doc.data(), id: doc.id}))
+              .filter((entry) => entry.version === ref.version && Number.isSafeInteger(entry.sequence))
+              .sort((a, b) => b.sequence - a.sequence)[0];
+          if (!latest || latest.id !== ref.decisionId || latest.sequence !== ref.decisionSequence ||
+            !["approved", "changes_requested"].includes(latest.decision)) continue;
+          decision = latest.decision;
+        }
+        visible.push({ref, title: version.title || item.title || "Review item", decision});
+      }
+      if (!visible.length || (event.kind === "completed" && visible.length !== event.itemRefs.length)) return null;
+      if (visible.length === event.itemRefs.length && event.kind !== "review_submitted") return event;
+      // Rebuild from the visible immutable versions; never retain a removed item's
+      // title or a decision summary that may refer to the omitted portion.
+      const projected = {...event, itemRefs: visible.map((item) => item.ref), itemTitles: [...new Set(visible.map((item) => item.title))]};
+      if (event.kind === "review_submitted") projected.reviewOutcome = visible.some((item) => item.decision === "changes_requested") ? "changes_requested" : "approved";
+      else delete projected.reviewOutcome;
+      return projected;
+    });
   }
   async function claim(ids) {
     const leaseId = randomUUID();
@@ -80,31 +136,33 @@ export function createApprovalsNotifications({firestore, sendEmail, sendPumble, 
   }
   async function dispatch(ids) {
     const {claimed, leaseId} = await claim(ids);
-    const permitted = [];
-    for (const event of claimed) {
-      if (await allowed(event)) permitted.push(event);
-      else await settle([event.id], leaseId, {status: "skipped", error: "Recipient no longer has access."});
-    }
-    if (!permitted.length) return;
     const groups = new Map();
-    for (const event of permitted) {
+    for (const event of claimed) {
       const key = deliveryKey(event);
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(event);
     }
     for (const group of groups.values()) await deliver(group, leaseId);
   }
-  async function deliver(permitted, leaseId) {
+  async function deliver(claimed, leaseId) {
+    const permitted = [];
+    // Recheck each group immediately before delivery, including version freshness.
+    for (const event of claimed) {
+      const authorized = await authorizedEvent(event);
+      if (authorized) permitted.push(authorized);
+      else await settle([event.id], leaseId, {status: "skipped", error: "This update is no longer current or the recipient no longer has access."});
+    }
+    if (!permitted.length) return;
     const idsToSettle = permitted.map((e) => e.id);
     const first = permitted[0];
-    const message = buildApprovalNotification(permitted, baseUrl);
     const channels = {...first.channels};
     try {
+      const message = buildApprovalNotification(permitted, typeof baseUrl === "function" ? await baseUrl() : baseUrl);
       const {user, preferences} = await recipient(first.recipientEmail);
       let pumbleFailed = false;
       if (preferences.pumble && linked(user) && channels.pumble !== "sent") {
         try {
-          await sendPumble({recipientUserId: user.notificationIntegrations.pumble.userId,
+          await sendPumble({recipientEmail: first.recipientEmail, recipientUserId: user.notificationIntegrations.pumble.userId,
             botUserId: user.notificationIntegrations.pumble.botId, text: message.text});
           channels.pumble = "sent";
           await settle(idsToSettle, leaseId, {channels});

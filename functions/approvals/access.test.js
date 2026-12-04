@@ -3,8 +3,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {approvalActorFromClaims, approvalGuestUid, createApprovalsAccessService, APPROVAL_GUEST_SESSION_MS} from "./access.js";
 import {memoryStore} from "./testing/memory-store.js";
+import {buildCentralGmailRawMessage_} from "../helpers/gmail-message.js";
 
-function fixture() {
+function fixture(options = {}) {
   const firestore = memoryStore();
   let stamp = 1800000000000;
   const deliveries = [];
@@ -17,7 +18,7 @@ function fixture() {
     createCustomToken: async (uid, claims) => {
       tokens.push({uid, claims}); return "custom-token";
     },
-  }});
+  }, ...options});
   return {firestore, service, deliveries, tokens, now: () => stamp, advance: (amount) => {
     stamp += amount;
   }, challenge: () => [...firestore.data].find(([key]) => key.startsWith("centralApprovalAccess/code-"))?.[1]};
@@ -80,4 +81,42 @@ test("guest claims cannot inherit staff privileges, staff must be active and ver
   assert.equal(approvalActorFromClaims({uid: "staff", email: input.email, email_verified: true}, {...profile, active: false}, now).canCreate, false);
   assert.equal(approvalActorFromClaims({uid: "staff", email: input.email, email_verified: true}, {...profile, email: "someone@example.com"}, now).canCreate, false);
   assert.equal(approvalActorFromClaims({uid: "staff", email: input.email, email_verified: true}, profile, now).isAdmin, true);
+});
+
+test("verification email uses current approval URL, keeps codes out of links, and produces populated plain-text Gmail MIME", async () => {
+  let baseUrl = "https://first-preview.web.app";
+  const f = fixture({baseUrl: async () => baseUrl});
+  await f.service.requestCode(input);
+  assert.match(f.deliveries[0].text, /https:\/\/first-preview.web.app\/approvals\?packageId=pkg/);
+  f.advance(61000);
+  baseUrl = "https://second-preview.web.app";
+  await f.service.requestCode(input);
+  const message = f.deliveries[1];
+  const url = new URL(message.text.match(/https:\/\/\S+/)[0]);
+  assert.equal(url.origin, baseUrl);
+  assert.deepEqual([...url.searchParams.keys()], ["packageId"]);
+  assert.equal(url.href.includes("123456"), false);
+  const raw = Buffer.from(buildCentralGmailRawMessage_({...message, fromName: "CrossPointe Central", fromEmail: "central@crosspointe.tv"}), "base64url").toString();
+  assert.match(raw, /From: .*<central@crosspointe.tv>/);
+  assert.match(raw, /Content-Type: text\/plain/);
+  assert.doesNotMatch(raw, /Content-Type: text\/html/);
+  const body = raw.split("Content-Transfer-Encoding: base64\r\n\r\n")[1].split("\r\n--")[0];
+  assert.match(Buffer.from(body, "base64").toString(), /verification code is 123456/);
+});
+
+test("email and dynamic URL failures remain generic and record failed delivery without exposing verification data", async () => {
+  const providerFailure = fixture({sendEmail: async () => {
+    throw new Error("Provider credentials unavailable");
+  }});
+  const known = await providerFailure.service.requestCode(input);
+  const unknown = await providerFailure.service.requestCode({...input, email: "unknown@example.com"});
+  assert.deepEqual(known, unknown);
+  assert.equal(providerFailure.challenge().deliveryState, "failed");
+  assert.equal(JSON.stringify(known).includes("credentials"), false);
+  const configFailure = fixture({baseUrl: async () => {
+    throw new Error("Config unavailable");
+  }});
+  await configFailure.service.requestCode(input);
+  assert.equal(configFailure.challenge().deliveryState, "failed");
+  assert.equal(configFailure.deliveries.length, 0);
 });

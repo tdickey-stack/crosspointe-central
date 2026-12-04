@@ -68,6 +68,7 @@ export function approvalActorFromClaims(decoded, userData, now = Date.now()) {
 }
 
 export function createApprovalsAccessService({firestore, auth, sendEmail, now = Date.now,
+  baseUrl = "https://central.crosspointe.tv",
   createCode = () => String(randomInt(100000, 1000000)),
   createSalt = () => randomBytes(32).toString("hex")}) {
   const access = firestore.collection("centralApprovalAccess");
@@ -119,8 +120,10 @@ export function createApprovalsAccessService({firestore, auth, sendEmail, now = 
     if (issued) {
       let deliveryState = "sent";
       try {
+        const url = new URL("/approvals", typeof baseUrl === "function" ? await baseUrl() : baseUrl);
+        url.searchParams.set("packageId", packageId);
         await sendEmail({to: email, subject: "Your CrossPointe Central review code",
-          text: `Your CrossPointe Central verification code is ${code}.\n\nIt expires in 10 minutes. Enter it on the approval page you opened. If you did not request this code, you can ignore this email.`});
+          text: `Your CrossPointe Central verification code is ${code}.\n\nIt expires in 10 minutes. Enter it on the approval page you opened.\n\nReturn to your approval: ${url.href}\n\nIf you did not request this code, you can ignore this email.`});
       } catch {
         deliveryState = "failed";
       }

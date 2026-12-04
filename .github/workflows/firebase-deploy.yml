@@ -81,7 +81,7 @@ jobs:
         run: pnpm run build:approvals
 
       - name: Test Central Approvals
-        run: pnpm run test:approvals
+        run: pnpm run test:approvals && pnpm run test:approvals-setup
 
       - name: Test approval access and workflow
         run: pnpm run test:approvals-rules
@@ -224,7 +224,7 @@ jobs:
         run: pnpm run build:approvals
 
       - name: Test Central Approvals
-        run: pnpm run test:approvals
+        run: pnpm run test:approvals && pnpm run test:approvals-setup
 
       - name: Test approval access and workflow
         run: pnpm run test:approvals-rules

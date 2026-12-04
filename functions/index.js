@@ -4,6 +4,7 @@ import {createApprovalsAccessService} from "./approvals/access.js";
 import {createApprovalsMediaService} from "./approvals/media.js";
 import {createApprovalsNotifications} from "./approvals/notifications.js";
 import {createApprovalsHandler} from "./approvals/handler.js";
+import {APPROVALS_SERVICE_ACCOUNT, readApprovalsConfig} from "./approvals/config.js";
 import {buildCreativeApprovalSource, CREATIVE_REQUEST_FORM_ID} from "./approvals/pco.js";
 import {
   createHomePromotionsService,
@@ -2098,6 +2099,8 @@ let approvalsRuntime;
 function getApprovalsRuntime_() {
   if (approvalsRuntime) return approvalsRuntime;
   const emulator = process.env.FUNCTIONS_EMULATOR === "true";
+  const deliveryConfig = readApprovalsConfig();
+  const baseUrl = deliveryConfig.baseUrl;
   const sendEmail = async (message) => {
     if (emulator) {
       // Captured locally for emulator integration tests. Never contact Gmail.
@@ -2105,6 +2108,7 @@ function getApprovalsRuntime_() {
           .add({...message, capturedAtMs: Date.now()});
       return {id: ref.id};
     }
+    deliveryConfig.assertDeliveryAllowed(message.to);
     return sendCentralEmail_(message);
   };
   const sendPumble = async (message) => {
@@ -2113,6 +2117,7 @@ function getApprovalsRuntime_() {
           .add({...message, capturedAtMs: Date.now()});
       return {id: ref.id};
     }
+    deliveryConfig.assertDeliveryAllowed(message.recipientEmail);
     return changeRequestPumbleTransport.send(message);
   };
   const projectId = process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || admin.app().options.projectId || "crosspointe-central";
@@ -2127,8 +2132,7 @@ function getApprovalsRuntime_() {
     resumePending: (packageId) => service.resumePending(packageId),
   });
   service = createApprovalsService({firestore, resolveAssets: media.resolveAssets});
-  const access = createApprovalsAccessService({firestore, auth: admin.auth(), sendEmail});
-  const baseUrl = process.env.CENTRAL_APPROVALS_BASE_URL || "https://central.crosspointe.tv";
+  const access = createApprovalsAccessService({firestore, auth: admin.auth(), sendEmail, baseUrl});
   const notifications = createApprovalsNotifications({firestore, sendEmail, sendPumble, baseUrl});
   const handler = createApprovalsHandler({service, access, media, notifications, firestore,
     allowedOrigins: [new URL(baseUrl).origin], emulator});
@@ -2137,6 +2141,7 @@ function getApprovalsRuntime_() {
 }
 
 export const centralApprovalsApi = onRequest({
+  serviceAccount: APPROVALS_SERVICE_ACCOUNT,
   region: "us-central1", timeoutSeconds: 120, memory: "512MiB",
   // Finalizing uploads fully decodes images; bound concurrent memory use.
   concurrency: 2, maxInstances: 10,
@@ -2144,21 +2149,25 @@ export const centralApprovalsApi = onRequest({
 }, (request, response) => getApprovalsRuntime_().handler(request, response));
 
 export const approvalNotificationCreated = onDocumentCreated({
+  serviceAccount: APPROVALS_SERVICE_ACCOUNT,
   region: "us-central1", document: "centralApprovalEvents/{eventId}",
   secrets: CHANGE_REQUEST_NOTIFICATION_SECRETS, retry: true,
 }, event => getApprovalsRuntime_().notifications.dispatch([event.params.eventId]));
 
 export const approvalNotificationDispatchScheduled = onSchedule({
+  serviceAccount: APPROVALS_SERVICE_ACCOUNT,
   region: "us-central1", schedule: "every 1 minutes", maxInstances: 1,
   secrets: CHANGE_REQUEST_NOTIFICATION_SECRETS,
 }, () => getApprovalsRuntime_().notifications.drain());
 
 export const approvalMediaProcessScheduled = onSchedule({
+  serviceAccount: APPROVALS_SERVICE_ACCOUNT,
   region: "us-central1", schedule: "every 1 minutes", maxInstances: 1,
   timeoutSeconds: 300, memory: "512MiB",
 }, () => getApprovalsRuntime_().media.processPending());
 
 export const approvalCleanupScheduled = onSchedule({
+  serviceAccount: APPROVALS_SERVICE_ACCOUNT,
   region: "us-central1", schedule: "every 1 hours", maxInstances: 1,
   timeoutSeconds: 300, memory: "512MiB",
 }, async () => {

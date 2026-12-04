@@ -96,6 +96,15 @@ test("mixed-version review rejects atomically and approvals require every curren
   assert.equal(f.events().filter((e) => e.kind === "review_submitted").length, 1);
   assert.equal(f.events().filter((e) => e.kind === "completed").length, 1);
   assert.equal(f.events().find((e) => e.kind === "review_submitted").reviewOutcome, "approved");
+  const reviewEvent = f.events().find((event) => event.kind === "review_submitted");
+  assert.equal(reviewEvent.actorEmail, alice.email);
+  for (const ref of reviewEvent.itemRefs) {
+    const decision = f.db.data.get(`centralApprovalPackages/${pkg.id}/items/${ref.itemId}/decisions/${ref.decisionId}`);
+    assert.equal(decision.email, alice.email);
+    assert.equal(decision.version, ref.version);
+    assert.equal(decision.sequence, ref.decisionSequence);
+    assert.equal(decision.decision, "approved");
+  }
   assert.ok(f.events().filter((e) => e.kind === "review_submitted").every((e) => e.recipientEmail === owner.email && e.itemRefs.length === 2));
 });
 

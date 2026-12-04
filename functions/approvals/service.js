@@ -150,7 +150,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
   }
   function eventFor(pkg, actor, key, kind, recipient, titles, time, itemRefs) {
     const id = hash(`${pkg.id}:${key}:${kind}:${recipient.email}`);
-    return {id, packageId: pkg.id, kind, recipientEmail: recipient.email, recipientName: recipient.name || "", actorName: actor.name || actor.email, title: pkg.title, itemTitles: [...new Set(titles)], itemRefs: itemRefs || pkg.items.filter((item) => titles.includes(item.title)).map((item) => ({itemId: item.id, version: item.sentVersion})), createdAtMs: time, notBeforeMs: time + (kind === "reply" ? 60000 : 0), status: "pending", attempts: 0};
+    return {id, packageId: pkg.id, kind, recipientEmail: recipient.email, recipientName: recipient.name || "", actorEmail: actor.email, actorName: actor.name || actor.email, title: pkg.title, itemTitles: [...new Set(titles)], itemRefs: itemRefs || pkg.items.filter((item) => titles.includes(item.title)).map((item) => ({itemId: item.id, version: item.sentVersion})), createdAtMs: time, notBeforeMs: time + (kind === "reply" ? 60000 : 0), status: "pending", attempts: 0};
   }
   function owner(pkg) {
     return {email: pkg.ownerEmail, name: pkg.ownerName};
@@ -296,9 +296,11 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
             const version = reviewing.versions.find((v) => v.version === review.version);
             check(version?.sentAtMs != null && review.version === reviewing.currentVersion && review.version === reviewing.sentVersion && version.reviewers.some((r) => r.email === actor.email), 409, "stale_version", "This item changed. Refresh before submitting your review.");
             check(["approved", "changes_requested"].includes(review.decision), 400, "invalid_decision", "Choose approve or request changes.");
-            reviewing.decisions.push({id: hash(`${actor.uid}:${command.actionId}:${reviewing.id}`), email: actor.email, version: review.version, decision: review.decision, summary: text(review.summary || "", "Review summary", 10000), createdAtMs: time, sequence: pkg.revision + 1});
+            const decisionId = hash(`${actor.uid}:${command.actionId}:${reviewing.id}`);
+            const decisionSequence = pkg.revision + 1;
+            reviewing.decisions.push({id: decisionId, email: actor.email, version: review.version, decision: review.decision, summary: text(review.summary || "", "Review summary", 10000), createdAtMs: time, sequence: decisionSequence});
             titles.push(reviewing.title);
-            itemRefs.push({itemId: reviewing.id, version: review.version});
+            itemRefs.push({itemId: reviewing.id, version: review.version, decisionId, decisionSequence});
           }
           emit(events, pkg, actor, command.actionId, "review_submitted", owner(pkg), titles, time, itemRefs);
           for (const event of events.values()) if (event.kind === "review_submitted") event.reviewOutcome = command.reviews.some((r) => r.decision === "changes_requested") ? "changes_requested" : "approved";

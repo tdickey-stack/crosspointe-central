@@ -4,6 +4,10 @@ import test from "node:test";
 import {createApprovalsNotifications, buildApprovalNotification} from "./notifications.js";
 import {hash} from "./domain.js";
 import {memoryStore} from "./testing/memory-store.js";
+import {buildCentralGmailRawMessage_} from "../helpers/gmail-message.js";
+import {createPumbleChangeRequestTransport} from "../change-requests/pumble.js";
+import {createApprovalsService} from "./service.js";
+import {randomUUID} from "node:crypto";
 
 function fixture() {
   const firestore = memoryStore();
@@ -14,7 +18,7 @@ function fixture() {
   let failPumble = false;
   const reviewers = [{email: "alice@example.com"}, {email: "bob@example.com"}];
   firestore.data.set("centralApprovalPackages/pkg", {ownerUid: "owner", ownerEmail: "owner@example.com", status: "in_review", participantEmails: reviewers.map((r) => r.email), closedAtMs: null});
-  firestore.data.set("centralApprovalPackages/pkg/items/item", {reviewers, sentVersion: 1});
+  firestore.data.set("centralApprovalPackages/pkg/items/item", {reviewers, sentVersion: 1, currentVersion: 1, status: "in_review"});
   firestore.data.set("centralApprovalPackages/pkg/items/item/versions/1", {reviewers, sentAtMs: stamp});
   firestore.data.set("centralAdmin/root/users/owner", {active: true, email: "owner@example.com", pageAccess: {approvals: "edit"}});
   firestore.data.set("centralAdmin/root/users/alice", {active: true, email: "alice@example.com", notificationIntegrations: {pumble: {status: "linked", userId: "pumble-alice", botId: "bot", workspaceId: "workspace"}}});
@@ -35,6 +39,23 @@ function fixture() {
   }, failPumble: (value) => {
     failPumble = value;
   }, preferences: (value) => firestore.data.set(`centralApprovalPreferences/${hash("alice")}`, value), event: (id) => firestore.data.get(`centralApprovalEvents/${id}`)};
+}
+
+async function workflowFixture({otherReviewer = false, titles = ["Copy"]} = {}) {
+  const f = fixture();
+  const owner = {uid: "owner", email: "owner@example.com", name: "Owner", guest: false, canCreate: true};
+  const alice = {uid: "alice", email: "alice@example.com", name: "Alice", guest: true, canCreate: false};
+  const bob = {uid: "bob", email: "bob@example.com", name: "Bob", guest: true, canCreate: false};
+  // Every action deliberately shares a timestamp: immutable sequence must order it.
+  const workflow = createApprovalsService({firestore: f.firestore, now: () => 1800000000000});
+  const execute = (actor, action, fields) => workflow.execute(actor, {action, actionId: randomUUID(), ...fields});
+  let pkg = (await execute(owner, "createPackage", {title: "Campaign", brief: "Brief"})).package;
+  const reviewers = (otherReviewer ? [alice, bob] : [alice]).map((actor) => ({email: actor.email, name: actor.name}));
+  for (const title of titles) pkg = (await execute(owner, "saveItem", {packageId: pkg.id, title, type: "copy", reviewers, content: {text: title}})).package;
+  pkg = (await execute(owner, "sendItems", {packageId: pkg.id, itemIds: pkg.items.map((item) => item.id)})).package;
+  const review = (actor, reviews) => execute(actor, "submitReview", {packageId: pkg.id, reviews: reviews.map(([item, decision]) => ({itemId: item.id, version: item.currentVersion, decision}))});
+  const events = () => [...f.firestore.data].filter(([path, event]) => path.startsWith("centralApprovalEvents/") && event.packageId === pkg.id).map(([, event]) => event);
+  return {...f, pkg, owner, alice, bob, review, events};
 }
 
 test("delivery leases prevent simultaneous/repeated sends, removed assignments suppress queued content", async () => {
@@ -67,6 +88,8 @@ test("failed Pumble falls back to email, failed email retries without repeating 
   assert.equal(f.event("retry").status, "pending");
   assert.equal(f.event("retry").channels.pumble, "sent");
   assert.equal(f.pumble.length, 1);
+  assert.equal(f.pumble[0].recipientEmail, "alice@example.com");
+  assert.equal(f.pumble[0].recipientUserId, "pumble-alice");
   f.advance(120000);
   f.failEmail(false);
   await f.service.drain();
@@ -124,4 +147,165 @@ test("notification HTML escapes user input and subject excludes injected header 
   assert.doesNotMatch(message.subject, /[\r\n]/);
   assert.doesNotMatch(message.html, /<script>|<img/);
   assert.match(message.html, /&lt;script&gt;/);
+});
+
+test("mixed-item invitations retain currently assigned items without leaking removed titles", async () => {
+  const f = fixture();
+  const path = "centralApprovalPackages/pkg/items/remaining";
+  const reviewers = [{email: "alice@example.com"}];
+  await f.firestore.doc(path).set({reviewers, currentVersion: 1, sentVersion: 1, status: "in_review", title: "Still assigned"});
+  await f.firestore.doc(`${path}/versions/1`).set({reviewers, sentAtMs: 1800000000000, title: "Still assigned"});
+  f.seed("mixed", {itemTitles: ["Removed private title", "Still assigned"], itemRefs: [{itemId: "item", version: 1}, {itemId: "remaining", version: 1}]});
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item").update({reviewers: [{email: "bob@example.com"}]});
+  await f.service.dispatch(["mixed"]);
+  assert.equal(f.email.length, 1);
+  assert.match(f.email[0].text, /Still assigned/);
+  assert.doesNotMatch(f.email[0].text + f.email[0].html, /Removed private title/);
+  assert.equal(f.event("mixed").status, "sent");
+});
+
+test("new drafts, newer sent revisions, canceled requests and previous completion cycles suppress stale notifications", async () => {
+  const f = fixture();
+  f.seed("old invitation");
+  f.seed("old review", {kind: "review_submitted", recipientEmail: "owner@example.com", reviewOutcome: "changes_requested"});
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item").update({currentVersion: 2});
+  await f.service.dispatch(["old invitation", "old review"]);
+  assert.equal(f.email.length, 0);
+  assert.equal(f.event("old invitation").status, "skipped");
+  assert.equal(f.event("old review").status, "skipped");
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item").update({currentVersion: 2, sentVersion: 2});
+  f.seed("superseded revision", {kind: "revision"});
+  await f.service.dispatch(["superseded revision"]);
+  assert.equal(f.email.length, 0);
+  await f.firestore.doc("centralApprovalPackages/pkg/items/item").update({currentVersion: 1, sentVersion: 1});
+  await f.firestore.doc("centralApprovalPackages/pkg").update({status: "canceled"});
+  f.seed("canceled review", {kind: "review_submitted", recipientEmail: "owner@example.com"});
+  await f.service.dispatch(["canceled review"]);
+  assert.equal(f.email.length, 0);
+  await f.firestore.doc("centralApprovalPackages/pkg").update({status: "approved", closedAtMs: 1800000000001});
+  f.seed("previous completed", {kind: "completed", recipientEmail: "owner@example.com"});
+  await f.service.dispatch(["previous completed"]);
+  assert.equal(f.email.length, 0);
+});
+
+test("delivery retries stop after six provider failures and a manager retry uses current configured URL", async () => {
+  const f = fixture();
+  let baseUrl = "https://initial-preview.web.app";
+  let unavailable = true;
+  const service = createApprovalsNotifications({firestore: f.firestore, now: () => 1900000000000, baseUrl: async () => baseUrl, sendEmail: async (message) => {
+    if (unavailable) throw new Error("Provider unavailable"); f.email.push(message);
+  }, sendPumble: async () => {}});
+  f.seed("failed provider");
+  for (let index = 0; index < 6; index++) {
+    await f.firestore.doc("centralApprovalEvents/failed provider").update({notBeforeMs: 0});
+    await service.dispatch(["failed provider"]);
+  }
+  assert.equal(f.event("failed provider").status, "failed");
+  assert.equal(f.event("failed provider").attempts, 6);
+  unavailable = false;
+  baseUrl = "https://approved-preview.web.app";
+  await service.retry({uid: "owner", guest: false, canCreate: true}, {packageId: "pkg", eventId: "failed provider"});
+  await service.dispatch(["failed provider"]);
+  assert.equal(f.email.length, 1);
+  assert.match(f.email[0].text, /https:\/\/approved-preview.web.app\/approvals\?packageId=pkg/);
+  assert.equal(f.event("failed provider").status, "sent");
+});
+
+test("approval messages satisfy actual Central Gmail MIME and linked Pumble transport contracts", async () => {
+  const message = buildApprovalNotification(Array.from({length: 20}, (_, index) => ({kind: "reply", title: "A".repeat(240), actorName: `${index}${"B".repeat(150)}`, packageId: "pkg", itemTitles: Array.from({length: 40}, (_, item) => `${index}-${item}${"C".repeat(235)}`)})), "https://preview.web.app");
+  const sent = [];
+  const transport = createPumbleChangeRequestTransport({apiClient: {sendDirectMessage: async (input) => {
+    sent.push(input); return {id: "pumble-message"};
+  }}});
+  await transport.send({recipientUserId: "linked-alice", botUserId: "central-bot", text: message.text});
+  assert.equal(sent[0].userId, "linked-alice");
+  assert.ok(message.text.length <= 10000);
+  assert.match(message.text, /more items/);
+  assert.match(message.text, /https:\/\/preview.web.app\/approvals\?packageId=pkg$/);
+  const raw = Buffer.from(buildCentralGmailRawMessage_({...message, to: "alice@example.com", fromName: "CrossPointe Central", fromEmail: "central@crosspointe.tv"}), "base64url").toString();
+  assert.match(raw, /From: .*<central@crosspointe.tv>/);
+  assert.match(raw, /To: alice@example.com/);
+  assert.match(raw, /Content-Type: text\/plain/);
+  assert.match(raw, /Content-Type: text\/html/);
+  assert.match(raw, /Content-Transfer-Encoding: base64/);
+  assert.match(buildApprovalNotification([{kind: "review_submitted", title: "Package", packageId: "pkg"}]).subject, /^Review received:/);
+});
+
+test("real workflow skips queued changes-requested after same-version approval completes the package", async () => {
+  const f = await workflowFixture();
+  const item = f.pkg.items[0];
+  await f.review(f.alice, [[item, "changes_requested"]]);
+  const old = f.events().find((event) => event.kind === "review_submitted");
+  const result = await f.review(f.alice, [[item, "approved"]]);
+  assert.equal(result.package.status, "approved");
+  const completed = f.events().find((event) => event.kind === "completed");
+  await f.service.dispatch([old.id, completed.id]);
+  assert.equal(f.event(old.id).status, "skipped");
+  assert.equal(f.event(completed.id).status, "sent");
+  assert.equal(f.email.length, 1);
+  assert.match(f.email[0].subject, /^Approval complete:/);
+  assert.doesNotMatch(f.email[0].text, /requested changes/);
+});
+
+test("same-version decision provenance suppresses only obsolete submissions while another reviewer remains outstanding", async () => {
+  const f = await workflowFixture({otherReviewer: true});
+  const item = f.pkg.items[0];
+  await f.review(f.alice, [[item, "changes_requested"]]);
+  const old = f.events().find((event) => event.kind === "review_submitted");
+  const result = await f.review(f.alice, [[item, "approved"]]);
+  assert.equal(result.package.status, "in_review");
+  const current = f.events().find((event) => event.kind === "review_submitted" && event.id !== old.id);
+  assert.equal(current.createdAtMs, old.createdAtMs);
+  assert.ok(current.itemRefs[0].decisionSequence > old.itemRefs[0].decisionSequence);
+  await f.service.dispatch([old.id, current.id]);
+  assert.equal(f.event(old.id).status, "skipped");
+  assert.equal(f.event(current.id).status, "sent");
+  assert.equal(f.email.length, 1);
+  assert.match(f.email[0].subject, /^Items approved:/);
+  await f.review(f.bob, [[item, "changes_requested"]]);
+  const bob = f.events().find((event) => event.kind === "review_submitted" && event.actorEmail === f.bob.email);
+  await f.service.dispatch([bob.id]);
+  assert.equal(f.event(bob.id).status, "sent");
+  assert.match(f.email[1].subject, /^Changes requested:/);
+});
+
+test("partially superseded real review batch retains valid item decisions and recomputes its outcome", async () => {
+  const f = await workflowFixture({titles: ["Superseded item", "Still approved item"]});
+  const [first, second] = f.pkg.items;
+  await f.review(f.alice, [[first, "changes_requested"], [second, "approved"]]);
+  const old = f.events().find((event) => event.kind === "review_submitted");
+  assert.equal(old.reviewOutcome, "changes_requested");
+  await f.review(f.alice, [[first, "approved"]]);
+  await f.service.dispatch([old.id]);
+  assert.equal(f.event(old.id).status, "sent");
+  assert.equal(f.email.length, 1);
+  assert.match(f.email[0].subject, /^Items approved:/);
+  assert.match(f.email[0].text, /Still approved item/);
+  assert.doesNotMatch(f.email[0].text + f.email[0].html, /Superseded item|requested changes/);
+});
+
+test("removed reviewer and missing or mismatched immutable decision provenance fail closed", async () => {
+  const f = await workflowFixture({otherReviewer: true});
+  const item = f.pkg.items[0];
+  await f.review(f.alice, [[item, "changes_requested"]]);
+  const original = f.events().find((event) => event.kind === "review_submitted");
+  const malformed = [
+    {...original, actorEmail: ""},
+    {...original, itemRefs: [{itemId: item.id, version: 1}]},
+    {...original, itemRefs: [{...original.itemRefs[0], decisionId: "0".repeat(64)}]},
+    {...original, itemRefs: [{...original.itemRefs[0], decisionSequence: original.itemRefs[0].decisionSequence + 1}]},
+    {...original, itemRefs: [null]},
+    {...original, itemRefs: {}},
+  ];
+  for (let index = 0; index < malformed.length; index++) {
+    const id = `malformed_${index}`;
+    await f.firestore.doc(`centralApprovalEvents/${id}`).set({...malformed[index], id});
+    await f.service.dispatch([id]);
+    assert.equal(f.event(id).status, "skipped");
+  }
+  // Check live assignment independently of the normal version-bump mechanism.
+  await f.firestore.doc(`centralApprovalPackages/${f.pkg.id}/items/${item.id}`).update({reviewers: [{email: f.bob.email}]});
+  await f.service.dispatch([original.id]);
+  assert.equal(f.event(original.id).status, "skipped");
+  assert.equal(f.email.length, 0);
 });

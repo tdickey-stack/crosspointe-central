@@ -42,7 +42,8 @@
     "test:public-navigation": "node --test test/navlab-*.test.mjs test/central-public-*.test.mjs test/central-navigation.test.mjs",
     "build:approvals": "node scripts/build-approvals.mjs",
     "test:approvals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test functions/approvals/*.test.js test/approvals-client*.test.mjs",
-    "test:approvals-rules": "npx -y firebase-tools@latest emulators:exec --project demo-central-approvals --only firestore,storage,auth \"node --test --test-concurrency=1 test/approvals-security-rules.test.mjs test/approvals-integration.emulator.test.mjs\""
+    "test:approvals-rules": "npx -y firebase-tools@latest emulators:exec --project demo-central-approvals --only firestore,storage,auth \"node --test --test-concurrency=1 test/approvals-security-rules.test.mjs test/approvals-integration.emulator.test.mjs\"",
+    "test:approvals-setup": "node --test scripts/approvals-cloud-setup.test.mjs scripts/prepare-approvals-pilot.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.1",

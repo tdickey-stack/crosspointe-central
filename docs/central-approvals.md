@@ -69,6 +69,7 @@ Install root and Functions dependencies, then run:
 pnpm run build:approvals
 pnpm run test:approvals
 pnpm run test:approvals-rules
+pnpm run test:approvals-setup
 pnpm run test:admin-access
 pnpm run test:planner
 pnpm run check:syntax
@@ -94,42 +95,105 @@ Targeted Approvals ESLint checks pass. The repository-wide Functions lint has
 pre-existing parser/style failures in `index.js` and `helpers/helpers.js`;
 the existing JavaScript syntax and regression checks pass.
 
-## Cloud pilot setup still required
+## Delivery configuration
 
-This branch does not enable services, change IAM, configure the live bucket,
-send real messages, or deploy. The following work belongs to the cloud pilot:
+Approvals uses the existing `central@crosspointe.tv` Gmail sender and linked
+Pumble accounts. Both notification and verification-code emails use
+`CENTRAL_APPROVALS_BASE_URL` for their return links. Links contain the package ID,
+never the verification code or recipient address.
 
-1. Deploy the API, outbox trigger, three scheduled functions, Firestore indexes,
-   Firestore/Storage rules, and Hosting together. New indexes must be ready
-   before reviewers use the workspace. The API needs the existing Gmail secrets;
-   notification functions use the existing Gmail/Pumble secrets.
-2. Verify the actual runtime service account can sign short-lived Storage URLs
-   (`iam.serviceAccounts.signBlob`) and can read/write/delete the review objects.
-   The Service Account Credentials API must be enabled for keyless signing.
-   [Google's signed URL setup](https://docs.cloud.google.com/storage/docs/access-control/signing-urls-with-helpers)
-   describes the signing and object permissions.
-3. Enable Transcoder, grant the processing runtime job create/get/list access,
-   and verify its service agent can read sources and create review objects in
-   the bucket. Keep bucket access private.
-   [Transcoder access control](https://docs.cloud.google.com/transcoder/docs/access-control)
-   documents the runtime and service-agent roles.
-4. Add the actual Central origin to bucket CORS for signed-URL GET/HEAD and
-   Range requests, preserving any existing CORS configuration. Confirm PDF
-   fetches and video seeking work in browsers against the deployed bucket.
-5. Confirm the Planning Center People form-submission webhook subscription
-   delivers form `1138857` events to the existing endpoint. Historical requests
-   need a separate deliberate import if desired.
-6. Grant the initial creator's Approvals permission through Central Admin.
-   Test one staff reviewer and one external email address using a mixed package.
-   Verify real email, linked Pumble, fallback delivery, and feedback notifications.
-7. Test a typical landscape video and a portrait short that actually require
-   transcoding. Confirm orientation, audio, legibility, seeking, and retry after
-   a deliberately failed test job. Live Cloud Transcoder has not yet been run.
+`CENTRAL_APPROVALS_DELIVERY_MODE` defaults to `disabled`. `pilot` requires an
+explicit Central or Approvals preview origin and a nonempty
+`CENTRAL_APPROVALS_ALLOWED_RECIPIENTS` comma-separated list. Both Gmail and Pumble
+are checked against exact normalized addresses before delivery. Other Central
+notifications are unaffected. `live` enables delivery to assigned reviewers and
+requesters. Emulator messages are always captured locally.
 
-`CENTRAL_APPROVALS_BASE_URL` defaults to `https://central.crosspointe.tv`. A
-separate pilot environment must set its own canonical origin and use a separate
-Firebase project; the existing `dev` Hosting channel shares production services.
-Do not assume a Hosting preview isolates notifications or scheduled cleanup.
+Notifications recheck current assignment, sent version, and review decision
+before delivery. Removed or superseded parts of a batch are omitted without
+suppressing the remaining valid items. Long lists fit Pumble's message limit;
+HTML emails retain the full visible list. Per-channel success is preserved
+across retries, and a Pumble failure falls back to email.
+
+## Prepared cloud pilot — awaiting deployment approval
+
+Read-only checks on December 3, 2026 confirmed the existing Gmail configuration
+and private bucket `crosspointe-central.firebasestorage.app`. The Transcoder API
+still needs enabling; IAM Credentials is already enabled. The bucket has no CORS
+configuration. No cloud configuration has been changed, no real approval emails
+have been sent, and no preview has been published.
+
+The pilot uses the existing Firebase project `crosspointe-central` and a
+30-day `approvals` Hosting channel. This is a temporary frontend, **not an
+isolated backend**: its five new functions, security rules, indexes, storage,
+and Auth belong to the shared project. Delivery will be restricted to the
+user-selected test inbox, `tdickey@crosspointe.tv`. The pilot deploy does not
+publish live Hosting, modify the existing Planning Center webhook, or merge the
+feature branch. Access to approval content still requires authentication and
+current assignment or an Approvals management permission.
+
+The prepared setup is reviewable without making any changes:
+
+```sh
+node scripts/approvals-cloud-setup.mjs --origin=https://central.crosspointe.tv
+pnpm run test:approvals-setup
+```
+
+The cloud script defaults to read-only. With explicit `--apply`, it enables
+Transcoder, creates `central-approvals@crosspointe-central.iam.gserviceaccount.com`,
+and adds the required runtime permissions. Project grants are Datastore User,
+Firebase Authentication Viewer, Eventarc Event Receiver, Logs Writer, and
+Transcoder Admin. Bucket Object User is scoped to the existing bucket; secret
+access is scoped to the four existing Gmail/Pumble secrets. The account can sign
+its own short-lived Storage URLs and guest custom tokens. IAM bindings,
+conditions and concurrency tokens are preserved. CORS adds GET/HEAD and Range
+support for the selected origin while preserving existing rules. It does not
+change object ACLs or make the bucket public.
+
+After deployment approval:
+
+1. Create the `approvals` channel with the Firebase CLI and record its actual
+   HTTPS origin. Build the assets with `pnpm run build:approvals`.
+2. Run `node scripts/prepare-approvals-pilot.mjs --origin=ACTUAL_ORIGIN
+   --recipient=tdickey@crosspointe.tv --write` as one command. This only writes
+   ignored local files: a Functions source snapshot, a private environment file
+   with pilot overrides, an Approvals-only Hosting directory, a Firebase config,
+   and an ordered deployment plan. It never changes `functions/.env` or the live
+   Hosting configuration, and never runs a cloud command. Regenerate it after
+   any subsequent source changes.
+3. Review the generated `.firebase/approvals-pilot/plan.json`, then execute its
+   argv commands after approval. These apply cloud setup, deploy the outbox
+   trigger with retries, deploy the four remaining new functions plus rules and
+   indexes, and publish only the `approvals` preview channel. Wait for indexes
+   to be ready. Keep the generated environment file private.
+4. Verify the Transcoder service agent's automatic provisioning and bucket
+   access before the first transcode. Google notes that first use can take up to
+   seven minutes. Check keyless signing, Firebase Auth authorized domains, PDF
+   fetches, and video seeking against the real preview origin.
+5. Grant the initial creator's Approvals permission through Central Admin if
+   needed. Send the first invitation and verification-code test to the approved
+   inbox. Exercise feedback, changes requested, revised items, approval, linked
+   Pumble, and email fallback. Adding an external tester requires deliberately
+   extending the pilot allowlist; being assigned alone cannot bypass it.
+6. Test an ordinary landscape video and a portrait short that actually require
+   transcoding, plus an intentionally failed test job and retry. Check visual
+   quality, orientation, audio, seeking, source removal, and private outputs.
+   Cloud Transcoder and real provider delivery remain unverified until this step.
+
+The existing signed Planning Center integration is implemented and locally
+tested, but excluded from the initial email/media pilot deployment. Before the
+main release, confirm the People form-submission subscription includes Creative
+Request form `1138857` and deploy the updated `planningCenterPlannerWebhook`.
+No historical backfill or real PCO submission is needed for the initial pilot.
+For the approved main release, update the deployment environment secret
+`FIREBASE_FUNCTIONS_ENV` with `CENTRAL_APPROVALS_DELIVERY_MODE=live` and the
+production base URL, add the production origin to CORS, then merge/deploy using
+the usual workflow. Preview channel expiration does not remove shared functions
+or disable scheduled work; pause notification delivery explicitly if the pilot
+is abandoned.
+
+References: [Storage signed URL permissions](https://docs.cloud.google.com/storage/docs/access-control/signing-urls-with-helpers),
+[Transcoder runtime and service-agent access](https://docs.cloud.google.com/transcoder/docs/access-control).
 
 ## Implementation notes
 

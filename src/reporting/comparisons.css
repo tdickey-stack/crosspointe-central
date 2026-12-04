@@ -49,6 +49,18 @@
   font-weight: 750;
 }
 
+.scoreboard-delta [data-score-status='good'] {
+  color: var(--rp-good);
+}
+
+.scoreboard-delta [data-score-status='monitor'] {
+  color: var(--rp-warning);
+}
+
+.scoreboard-delta [data-score-status='bad'] {
+  color: var(--rp-error);
+}
+
 .scoreboard-periods {
   border-top: 1px solid var(--score-line);
   margin-top: 14px;

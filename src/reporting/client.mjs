@@ -89,6 +89,19 @@ function exampleData() {
       revision: 1,
     });
   }
+  for (const [date, values] of [
+    ['2026-11-02', { 'group-members': 215, 'groups-active': 17, 'group-memberships': 260 }],
+    ['2026-12-01', { 'group-members': 231, 'groups-active': 18, 'group-memberships': 283,
+      'groups-type-small': 7, 'groups-type-campus': 5, 'groups-type-community': 3,
+      'groups-type-support': 2, 'groups-type-unique': 1, 'groups-small-members': 72,
+      'groups-small-memberships': 81 }],
+    ['2026-11-27', { 'group-attendance': 88, 'groups-meetings-reported': 8, 'groups-meetings-eligible': 11 }],
+    ['2026-12-04', { 'group-attendance': 102, 'groups-meetings-reported': 9, 'groups-meetings-eligible': 12 }],
+  ]) {
+    for (const [metricId, value] of Object.entries(values)) {
+      observations.push({ metricId, date, value, source: 'Illustrative Groups data', revision: 1 });
+    }
+  }
   return {
     metrics,
     observations,
@@ -102,6 +115,11 @@ function readSavedExample(saved) {
     if (builtin && metric.revision === 0) return { ...builtin, revision: 0 };
     return canonicalMetricLabels(metric);
   });
+  // Older local previews saved a full catalog before Groups was available.
+  const existing = new Set(data.metrics.map(({ id }) => id));
+  for (const metric of BUILTIN_METRICS) {
+    if (!existing.has(metric.id)) data.metrics.push({ ...metric, revision: 0 });
+  }
   return data;
 }
 function readExample() {

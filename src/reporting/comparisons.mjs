@@ -1,6 +1,7 @@
 const DAY = 24 * 60 * 60 * 1000;
 export const WEEK = 7 * DAY;
 const snapshots = new Set(['offering-ytd', 'budget-ytd', 'baptisms']);
+const rosterMetrics = new Set(['group-members', 'group-memberships', 'groups-active', 'groups-worship-ratio']);
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const currencyFormat = new Intl.NumberFormat('en-US', {
@@ -15,6 +16,11 @@ export function formatValue(value, unit) {
 
 export function isSnapshotMetric(metric) {
   return snapshots.has(metric.id);
+}
+
+export function comparableRosterPoints(metric, points, reading) {
+  if (!rosterMetrics.has(metric.id)) return points;
+  return points.filter(({ scopeKey }) => (scopeKey || null) === (reading?.scopeKey || null));
 }
 
 export function timestamp(date) {
@@ -36,6 +42,11 @@ export function reportingSunday(date) {
 function firstSunday(date) {
   const sunday = reportingSunday(date);
   return sunday === date ? date : shiftDays(sunday, 7);
+}
+
+function firstWeekday(date, weekday) {
+  const day = new Date(timestamp(date)).getUTCDay();
+  return shiftDays(date, (weekday - day + 7) % 7);
 }
 
 function yearStart(date) {
@@ -88,7 +99,7 @@ function sundayLastYear(sunday) {
   return match <= lastOfYear(priorYearStart) ? match : null;
 }
 
-function lastYearRange(range, period, weekly) {
+function lastYearRange(range, period, weekly, firstReportDate = firstSunday) {
   if (period === 'week') {
     const start = sundayLastYear(range.start);
     return start && { start, end: dateString(timestamp(start) + timestamp(range.end) - timestamp(range.start)) };
@@ -98,9 +109,9 @@ function lastYearRange(range, period, weekly) {
   if (range.end === periodEnd(range.start, period)) return { start, end: priorEnd };
   if (!weekly) return { start, end: sameDateLastYear(range.end) };
 
-  // Match the number of Sundays elapsed, allowing the same weekdays into the last report week.
-  const elapsed = timestamp(range.end) - timestamp(firstSunday(range.start));
-  const match = dateString(timestamp(firstSunday(start)) + elapsed);
+  // Align elapsed report weeks and the weekday of each cutoff.
+  const elapsed = timestamp(range.end) - timestamp(firstReportDate(range.start));
+  const match = dateString(timestamp(firstReportDate(start)) + elapsed);
   return { start, end: [start, match, priorEnd].sort()[1], noReportingWeeks: elapsed < 0 };
 }
 
@@ -141,6 +152,39 @@ function periodReading(points, cadence, range) {
     expected,
     date: readings.length === 1 ? readings[0].date : null,
   };
+}
+
+function groupVisitReading(points, range, weekday) {
+  const first = firstWeekday(range.start, weekday);
+  const expected = range.noReportingWeeks ? 0 : Math.max(0, 1 + Math.floor((timestamp(range.end) - timestamp(first)) / WEEK));
+  const visits = expected ? points.filter(({ date }) => date >= first && date <= range.end
+    && new Date(timestamp(date)).getUTCDay() === weekday) : [];
+  return {
+    ...range,
+    value: visits.length ? visits.reduce((sum, { value }) => sum + value, 0) / visits.length : null,
+    date: visits.length === 1 ? visits[0].date : null,
+    expected,
+    reported: visits.length,
+    reportDates: visits.map(({ date }) => date),
+  };
+}
+
+export function groupAttendanceAverage(points, date, period, weekday) {
+  return groupVisitReading(points, rangeFor(date, period, false), weekday);
+}
+
+export function groupAttendanceCoverage(series, date) {
+  const onDate = (id) => series.get(id)?.find((row) => row.date === date);
+  const reported = onDate('groups-meetings-reported');
+  const eligible = onDate('groups-meetings-eligible');
+  return reported && eligible ? { reported: reported.value, eligible: eligible.value } : null;
+}
+
+export function hasCompleteGroupCoverage(series, dates) {
+  return dates.length > 0 && dates.every((date) => {
+    const coverage = date && groupAttendanceCoverage(series, date);
+    return coverage && coverage.eligible > 0 && coverage.reported === coverage.eligible;
+  });
 }
 
 export function weeklyAverage(points, cutoff, period, today = cutoff) {
@@ -219,6 +263,19 @@ export function supportsComparison(metric, period) {
 
 export function comparePeriods(metric, points, cutoff, period, full = false) {
   const current = rangeFor(cutoff, period, full);
+  if (metric.id === 'group-attendance' && period !== 'week') {
+    const closingDay = 6;
+    const priorYear = lastYearRange(current, period, true, (date) => firstWeekday(date, closingDay));
+    return {
+      kind: 'average',
+      current: groupVisitReading(points, current, closingDay),
+      priorYear: groupVisitReading(points, priorYear, closingDay),
+      priorWeek: null,
+    };
+  }
+  if (rosterMetrics.has(metric.id)) {
+    points = comparableRosterPoints(metric, points, latestSnapshot(points, current));
+  }
   const priorYear = lastYearRange(current, period, metric.cadence === 'weekly');
   const priorWeek = period === 'week' ? { start: shiftDays(current.start, -7), end: shiftDays(current.end, -7) } : null;
 

@@ -51,3 +51,17 @@ test('the private review uses the supplied archive and keeps edits out of browse
     delete globalThis.location;
   }
 });
+
+test('roster comparison uses unique people and dated worship Sundays within the same year', () => {
+  const row = (metricId, date, value) => ({metricId, date, value});
+  const rows = [
+    row('group-members', '2026-01-01', 30),
+    row('group-members', '2026-01-11', 120), row('group-memberships', '2026-01-11', 180),
+    row('archived-worship', '2025-12-28', 300), row('archived-worship', '2026-01-04', 100),
+    row('first-service', '2026-01-11', 35), row('second-service', '2026-01-11', 65),
+    row('children', '2026-01-11', 20), row('archived-worship', '2026-01-18', 400),
+  ];
+  const derived = deriveReportingObservations(rows).filter(r => r.metricId === 'groups-worship-ratio');
+  assert.deepEqual(derived.map(r => [r.date, r.value]), [['2026-01-11',120]]);
+  assert.match(derived[0].source, /2 Sundays/);
+});

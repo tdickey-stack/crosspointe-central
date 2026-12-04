@@ -22,6 +22,7 @@ const builtinMetrics = new Map(BUILTIN_METRICS.map((metric) =>
 const builtinBoardNames = new Map(BUILTIN_METRICS.flatMap((metric) =>
   metric.boards.map((board) => [foldLabel(board), board])));
 const metricIdPattern = /^[a-z][a-z0-9-]{0,79}$/;
+const scopeKeyPattern = /^[a-f0-9]{64}$/;
 
 export class ReportingError extends Error {
   constructor(status, code, message, details = {}) {
@@ -148,13 +149,15 @@ function readMetric(id, snapshot) {
   return canonicalMetricLabels({
     id, name, ministry, cadence, unit, featured, boards, revision,
     ...(builtin && builtin.derived ? {derived: true} : {}),
+    ...(builtin?.description ? {description: builtin.description} : {}),
     ...(stored.finance === true ? {finance: true} : {}),
   });
 }
 
 function readObservation(snapshot) {
-  const {metricId, date, value, source, revision} = snapshot.data();
-  return {metricId, date, value, source, revision};
+  const {metricId, date, value, source, revision, scopeKey} = snapshot.data();
+  return {metricId, date, value, source, revision,
+    ...(scopeKey ? {scopeKey} : {})};
 }
 
 function validateMeasurement(entry, metric, access) {
@@ -193,6 +196,15 @@ function validateSyncMetric(metric) {
       isFinanceMetric(metric)) {
     throw new ReportingError(400, "reporting-sync-metric-invalid",
         "Choose an existing nonfinancial weekly count metric for the sync.");
+  }
+  return metric;
+}
+
+function validateGroupsMetric(metric) {
+  if (!metric || metric.derived || metric.cadence !== "monthly" ||
+      metric.unit !== "count" || isFinanceMetric(metric)) {
+    throw new ReportingError(400, "reporting-sync-metric-invalid",
+        "Planning Center Groups requires nonfinancial monthly count metrics.");
   }
   return metric;
 }
@@ -261,6 +273,7 @@ export function createReportingStore(firestore) {
         writeObservation(transaction, rowRefs[index], entry, revision, {
           updatedAt,
           updatedByUid: actor.uid,
+          ...(previous?.scopeKey ? {scopeKey: previous.scopeKey} : {}),
         });
         if (previous) counts.changed++;
         else counts.added++;
@@ -350,36 +363,73 @@ export function createReportingStore(firestore) {
   }
 
   async function saveSyncedObservation(input) {
-    const [entry] = validateEntries([{...input, expectedRevision: 0}]);
-    const sourceKey = validateLabel(
-        input.sourceKey, "Integration source", 120,
-    );
-    const actorUid = validateLabel(input.actorUid, "Integration actor", 128);
-    const definitionRef = metrics.doc(entry.metricId);
-    const rowRef = observations.doc(entry.key);
+    const {sourceKey, actorUid} = input;
+    const [status] = await saveSyncedEntries([input], {sourceKey, actorUid},
+        validateSyncMetric);
+    return status;
+  }
+
+  async function saveGroupsSnapshot({date, scopeKey, members, memberships,
+    activeGroups}) {
+    if (typeof scopeKey !== "string" || !scopeKeyPattern.test(scopeKey)) {
+      throw invalid("A valid Planning Center Groups scope key is required.");
+    }
+    const entries = [
+      {metricId: "group-members", value: members},
+      {metricId: "group-memberships", value: memberships},
+      {metricId: "groups-active", value: activeGroups},
+    ].map((entry) => ({...entry, date, source: "Planning Center Groups"}));
+    const statuses = await saveSyncedEntries(entries, {
+      sourceKey: "pco-groups-roster", actorUid: "system:reporting-pco-groups",
+      scopeKey,
+    }, validateGroupsMetric);
+    return entries.map(({metricId}, index) =>
+      ({metricId, status: statuses[index]}));
+  }
+
+  async function saveSyncedEntries(inputs, integration, validateMetric) {
+    const changes = validateEntries(inputs.map((input) =>
+      ({...input, expectedRevision: 0})));
+    const sourceKey = validateLabel(integration.sourceKey,
+        "Integration source", 120);
+    const actorUid = validateLabel(integration.actorUid,
+        "Integration actor", 128);
+    const {scopeKey} = integration;
+    const definitionRefs = changes.map((entry) => metrics.doc(entry.metricId));
+    const rowRefs = changes.map((entry) => observations.doc(entry.key));
 
     return firestore.runTransaction(async (transaction) => {
-      const [definition, snapshot] = await transaction.getAll(
-          definitionRef, rowRef,
-      );
-      const metric = validateSyncMetric(readMetric(entry.metricId, definition));
-      validateMeasurement(entry, metric, {financeEdit: false});
-      const previous = snapshot.data();
-      if (previous && previous.sourceKey !== sourceKey) return "preserved";
-      if (previous && previous.value === entry.value) return "skipped";
+      const snapshots = await transaction.getAll(...definitionRefs, ...rowRefs);
+      const previousRows = snapshots.slice(changes.length)
+          .map((snapshot) => snapshot.data());
+      // A date holds a single roster snapshot. Preserve the whole batch if a
+      // different configured population has already been observed that day.
+      if (scopeKey && previousRows.some((row) => row &&
+        (row.scopeKey || row.sourceKey === sourceKey) &&
+        row.scopeKey !== scopeKey)) {
+        return changes.map(() => "preserved");
+      }
+      const updatedAt = new Date();
+      return changes.map((entry, index) => {
+        const metric = validateMetric(
+            readMetric(entry.metricId, snapshots[index]));
+        validateMeasurement(entry, metric, {financeEdit: false});
+        const previous = previousRows[index];
+        if (previous && previous.sourceKey !== sourceKey) return "preserved";
+        if (previous && previous.value === entry.value) return "skipped";
 
-      writeObservation(transaction, rowRef, entry,
-          previous ? previous.revision : 0, {
-            updatedAt: new Date(),
-            updatedByUid: actorUid,
-            sourceKey,
-          });
-      return previous ? "changed" : "added";
+        writeObservation(transaction, rowRefs[index], entry,
+            previous ? previous.revision : 0, {
+              updatedAt, updatedByUid: actorUid, sourceKey,
+              ...(scopeKey ? {scopeKey} : {}),
+            });
+        return previous ? "changed" : "added";
+      });
     });
   }
 
   return {
     list, save, createMetric, updatePlacement, requireSyncMetric,
-    saveSyncedObservation,
+    saveSyncedObservation, saveGroupsSnapshot,
   };
 }

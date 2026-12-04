@@ -34,12 +34,12 @@ const attendance = [
   row('children', sunday, 78),
 ];
 const findMetric = (id) => BUILTIN_METRICS.find((metric) => metric.id === id);
-function render(observations, access = {finance: true}, metrics = BUILTIN_METRICS, baseline) {
-  // SSR cannot change the select, so initialize its weekly comparison state for alternate selections.
-  const Display = baseline ? loadScoreboard({
+function render(observations, access = {finance: true}, metrics = BUILTIN_METRICS, baseline, view) {
+  // Initialize alternate view and comparison selections for static rendering.
+  const Display = baseline || view ? loadScoreboard({
     ...React,
     useState(initial) {
-      return React.useState(initial === 'year' || initial === 'week' ? baseline : initial);
+      return React.useState((initial === 'player' && view) || (initial === 'year' && baseline) || initial);
     },
   }).default : Scoreboard;
   return renderToStaticMarkup(React.createElement(Display, {metrics, observations, selectedDate: friday, access}));
@@ -155,6 +155,18 @@ test('boards with case variants share one tab and include every matching metric'
   assert.equal(visibleText(headlineValue(markup, 'Students serving')), '8');
 });
 
+test('the first ministry tabs keep Groups between Worship and Children’s Ministry', () => {
+  const metric = {unit: 'count', cadence: 'weekly', featured: true};
+  const names = ['Children’s Ministry', 'Custom', 'Groups', 'Worship', 'Whole Church'];
+  const metrics = names.map((name, index) => ({...metric, id: 'test-' + index, name, ministry: name, boards: [name]}));
+  const markup = render([], undefined, metrics);
+  const ministry = markup.match(/aria-label="Ministry">(.*?)<\/div>/)?.[1];
+  assert.ok(ministry);
+  assert.deepEqual([...ministry.matchAll(/<button[^>]*>([^<]+)<\/button>/g)].map(([, label]) => label), [
+    'Whole Church', 'Worship', 'Groups', 'Children’s Ministry', 'Custom',
+  ]);
+});
+
 test('giving labels budget status at the exact comparison thresholds', () => {
   for (const [actual, budget, status, numberStatus, label, percent, guide] of [
     [1_001, 1_000, 'met', 'good', 'Budget met', '100.1%', '100% or more'],
@@ -171,8 +183,15 @@ test('giving labels budget status at the exact comparison thresholds', () => {
     assert.ok(markup.includes(`data-budget-status="${status}"`));
     assert.ok(visibleText(markup).includes(`${percent} of budget`));
     assert.ok(markup.includes(`<strong>${label}</strong><span>${guide}</span>`));
-    const amount = actual.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 0});
-    assertNumberStatus(headlineValue(markup, 'Giving vs. budget'), amount, numberStatus);
+    const dollars = (value) => value.toLocaleString('en-US', {style: 'currency', currency: 'USD', minimumFractionDigits: 0});
+    const giving = articleWith(markup, 'Giving vs. budget');
+    assert.equal(headlineValue(giving, 'Giving vs. budget'), dollars(actual));
+    if (actual !== budget) {
+      assertNumberStatus(giving, (actual < budget ? '−' : '+') + dollars(Math.abs(actual - budget)), numberStatus);
+    } else {
+      assert.match(visibleText(giving), /On budget/);
+      assert.doesNotMatch(giving, /data-score-status/);
+    }
   }
 });
 
@@ -262,7 +281,7 @@ test('weekly giving distinguishes a reported zero, a missing Sunday, and a missi
   assert.doesNotMatch(only, /vs\.? prior Sunday|vs\.? same week last year/);
 });
 
-test('attendance statuses use the selected week and evaluate each displayed change independently', () => {
+test('attendance readings stay neutral while each signed change uses its own comparison', () => {
   const markup = render([
     ...attendance,
     row('first-service', '2026-11-22', 300),
@@ -272,42 +291,44 @@ test('attendance statuses use the selected week and evaluate each displayed chan
     row('second-service', '2025-11-30', 430),
     row('children', '2025-11-30', 109),
   ], undefined, undefined, 'week');
-  for (const [name, value, status] of [
-    ['Total Sunday Attendance', '509', 'bad'],
-    ['Combined Worship Attendance', '431', 'bad'],
-    ['Children’s Ministry Attendance', '78', 'good'],
-    ['First Service Attendance', '200', 'bad'],
-    ['Second Service Attendance', '231', 'monitor'],
+  for (const [name, value] of [
+    ['Total Sunday Attendance', '509'],
+    ['Combined Worship Attendance', '431'],
+    ['Children’s Ministry Attendance', '78'],
+    ['First Service Attendance', '200'],
+    ['Second Service Attendance', '231'],
   ]) {
-    assertNumberStatus(headlineValue(markup, name), value, status);
+    assert.equal(headlineValue(markup, name), value);
   }
   assertNumberStatus(markup, '−100', 'bad');
   assertNumberStatus(markup, '+100', 'good');
   assertNumberStatus(markup, '+18', 'good');
-  assertNumberStatus(markup, 'Flat', 'monitor');
+  assert.match(visibleText(markup), /Flat vs\. prior Sunday/);
+  assert.doesNotMatch(markup, /scoreboard-status-label|\bBad\b|<span[^>]*data-score-status[^>]*>Flat/);
 });
 
-test('the selected average controls the headline while weekly and year-over-year changes retain their own status', () => {
+test('weekly giving can beat the previous Sunday while trending below its selected average', () => {
   const observations = [
-    row('offering', '2025-11-30', 300), row('offering', '2026-11-08', 650),
-    row('offering', '2026-11-22', 100), row('offering', sunday, 150),
+    row('offering', '2025-11-30', 20500), row('offering', '2026-11-08', 32000),
+    row('offering', '2026-11-22', 16000), row('offering', sunday, 19000),
     ...['01-04', '01-11', '01-18', '01-25', '02-01', '02-08'].map((date) => row('offering', '2026-' + date, 0)),
   ];
   const yearly = articleWith(render(observations), 'Weekly Giving');
-  assertNumberStatus(headlineValue(yearly, 'Weekly Giving'), '$150', 'good');
-  assert.match(yearly, /<small\b[^>]*class="scoreboard-status-label"[^>]*data-score-status="good"[^>]*>Good<\/small>/);
-  assert.match(visibleText(yearly), /\+\$50 vs\. 2026 avg\. \(\$100\)/);
-  assertNumberStatus(yearly, '−$150', 'bad');
-  assert.match(visibleText(yearly), /−\$150 vs\. same week last year/);
+  assert.equal(headlineValue(yearly, 'Weekly Giving'), '$19,000');
+  assert.match(visibleText(yearly), /\+\$11,555\.56 vs\. 2026 avg\. \(\$7,444\.44\)/);
+  assertNumberStatus(yearly, '−$1,500', 'bad');
+  assert.match(visibleText(yearly), /−\$1,500 vs\. same week last year/);
 
   const monthly = articleWith(render(observations, undefined, undefined, 'month'), 'Weekly Giving');
-  assertNumberStatus(headlineValue(monthly, 'Weekly Giving'), '$150', 'bad');
-  assertNumberStatus(monthly, '−$150', 'bad');
-  assertNumberStatus(monthly, '+$50', 'good');
-  assert.match(visibleText(monthly), /−\$150 vs\. Nov avg\. \(\$300\).*\+\$50 vs\. prior Sunday.*−\$150 vs\. same week last year/);
+  assert.equal(headlineValue(monthly, 'Weekly Giving'), '$19,000');
+  assertNumberStatus(monthly, '−$3,333.33', 'bad');
+  assertNumberStatus(monthly, '+$3,000', 'good');
+  assert.match(visibleText(monthly), /−\$3,333\.33 vs\. Nov avg\. \(\$22,333\.33\).*\+\$3,000 vs\. prior Sunday.*−\$1,500 vs\. same week last year/);
+  assert.match(monthly, /scoreboard-sr-only">, Above comparison range/);
 
   const weekly = articleWith(render(observations, undefined, undefined, 'week'), 'Weekly Giving');
-  assertNumberStatus(headlineValue(weekly, 'Weekly Giving'), '$150', 'good');
+  assert.equal(headlineValue(weekly, 'Weekly Giving'), '$19,000');
+  assertNumberStatus(weekly, '+$3,000', 'good');
   assert.doesNotMatch(visibleText(weekly), /avg\./);
 });
 
@@ -330,25 +351,103 @@ test('an unavailable selected benchmark leaves the headline neutral without borr
   assert.doesNotMatch(restricted, /data-score-status|Weekly Giving|Stewardship|\$150|\$250/);
 });
 
-test('baptisms use a comparable YTD snapshot and YTD giving uses the paired budget for its headline', () => {
+test('baptisms and YTD giving label the comparison for their signed deltas', () => {
   const markup = render([
     row('baptisms', '2025-11-27', 40), row('baptisms', friday, 53),
     row('offering-ytd', '2025-11-30', 700), row('offering-ytd', sunday, 900), row('budget-ytd', sunday, 1_000),
   ]);
   const baptisms = articleWith(markup, 'Baptisms YTD');
-  assertNumberStatus(headlineValue(baptisms, 'Baptisms YTD'), '53', 'good');
+  assert.equal(headlineValue(baptisms, 'Baptisms YTD'), '53');
   assertNumberStatus(baptisms, '+13', 'good');
   const giving = articleWith(markup, 'Giving vs. budget');
-  assertNumberStatus(headlineValue(giving, 'Giving vs. budget'), '$900', 'bad');
+  assert.equal(headlineValue(giving, 'Giving vs. budget'), '$900');
+  assertNumberStatus(giving, '−$100', 'bad');
+  assert.match(visibleText(giving), /−\$100 vs\. budget/);
   assert.match(visibleText(giving), /\+\$200 vs\. same time last year/);
 });
 
-test('weekly status includes both five-percent endpoints in Monitor and compares before rounding', () => {
+test('weekly changes include both five-percent endpoints in the comparison band', () => {
   for (const [value, text, status] of [
-    [94.99, '$94.99', 'bad'], [95, '$95', 'monitor'], [100, '$100', 'monitor'],
-    [105, '$105', 'monitor'], [105.01, '$105.01', 'good'],
+    [94.99, '−$5.01', 'bad'], [95, '−$5', 'monitor'],
+    [105, '+$5', 'monitor'], [105.01, '+$5.01', 'good'],
   ]) {
     const markup = render([row('offering', '2026-11-22', 100), row('offering', sunday, value)], undefined, undefined, 'week');
-    assertNumberStatus(headlineValue(markup, 'Weekly Giving'), text, status);
+    assertNumberStatus(articleWith(markup, 'Weekly Giving'), text, status);
   }
+});
+
+test('Groups shows roster scope and only joins coverage dated with the displayed visits', () => {
+  const metrics = BUILTIN_METRICS.filter(({boards}) => boards.includes('Groups')).map((metric) => ({
+    ...metric, boards: ['Groups'],
+  }));
+  const observations = [
+    row('group-members', '2026-11-01', 300), row('group-members', '2026-12-01', 397),
+    row('groups-active', '2026-11-01', 16), row('groups-active', '2026-12-01', 27),
+    row('group-attendance', '2026-11-28', 95), row('group-attendance', friday, 129),
+    row('groups-meetings-reported', '2026-11-28', 8), row('groups-meetings-eligible', '2026-11-28', 13),
+    row('groups-meetings-eligible', '2026-12-03', 13), row('groups-meetings-reported', friday, 10),
+  ];
+  const incomplete = articleWith(render(observations, undefined, metrics), 'Group Meeting Attendance');
+  assert.doesNotMatch(visibleText(incomplete), /eligible meetings/i);
+  const withCoverage = [...observations, row('groups-meetings-eligible', friday, 14)];
+  const markup = render(withCoverage, undefined, metrics);
+  const visits = articleWith(markup, 'Group Meeting Attendance');
+  assert.equal(headlineValue(visits, 'Group Meeting Attendance'), '129');
+  assert.match(visibleText(visits), /Week to date through Dec 4, 2026/);
+  assert.match(visibleText(visits), /Records for 10 of 14 eligible meetings/);
+  assert.match(visibleText(visits), /Recorded visits/);
+  assert.match(visits, /<svg[^>]*role="img"/);
+  assert.doesNotMatch(visits, /scoreboard-delta/);
+
+  const withComparable = [...withCoverage, row('group-attendance', '2026-11-27', 90)];
+  const comparable = articleWith(render(withComparable, undefined, metrics), 'Group Meeting Attendance');
+  assert.doesNotMatch(comparable, /data-score-status/);
+  assert.match(visibleText(comparable), /\+39 vs\. prior week/);
+  assert.doesNotMatch(visibleText(comparable), /\+34 vs\. prior week/);
+  const completeCoverage = [...withComparable,
+    row('groups-meetings-reported', '2026-11-27', 8), row('groups-meetings-eligible', '2026-11-27', 8),
+    row('groups-meetings-reported', friday, 14, 2),
+  ];
+  const complete = articleWith(render(completeCoverage, undefined, metrics), 'Group Meeting Attendance');
+  assertNumberStatus(complete, '+39', 'good');
+  assertNumberStatus(complete, '+19.5', 'good');
+
+  const historical = renderToStaticMarkup(React.createElement(Scoreboard, {
+    metrics, observations: withCoverage, selectedDate: '2026-11-28', access: {finance: true},
+  }));
+  const closedWeek = articleWith(historical, 'Group Meeting Attendance');
+  assert.match(visibleText(closedWeek), /Week ended Nov 28, 2026/);
+  assert.match(visibleText(closedWeek), /Records for 8 of 13 eligible meetings/);
+
+  const roster = articleWith(markup, 'Unique Group Members');
+  assert.equal(headlineValue(roster, 'Unique Group Members'), '397');
+  assert.ok(visibleText(roster).includes(findMetric('group-members').description));
+  assertNumberStatus(roster, '+97', 'good');
+  const activeGroups = articleWith(markup, 'Active Groups');
+  assert.match(visibleText(activeGroups), /\+11 vs\. prior month/);
+  assert.doesNotMatch(activeGroups, /data-score-status/);
+});
+
+test('Groups roster headline does not compare population scopes that differ', () => {
+  const member = findMetric('group-members');
+  const markup = render([
+    {...row('group-members', '2026-11-01', 900), scopeKey: 'another'},
+    {...row('group-members', '2026-12-01', 397), scopeKey: 'selected'},
+    {...row('group-members', '2025-12-01', 350), scopeKey: 'selected'},
+  ], undefined, [member]);
+  const roster = articleWith(markup, 'Unique Group Members');
+  assert.match(visibleText(roster), /\+47 vs\. same month last year/);
+  assert.doesNotMatch(visibleText(roster), /vs\. prior month/);
+});
+
+test('Coach shows raw reported values and the scope of the selected metric', () => {
+  const groupMembers = {...findMetric('group-members'), boards: ['Groups']};
+  const markup = render([
+    row('group-members', '2026-11-01', 300), row('group-members', '2026-12-01', 397),
+  ], undefined, [groupMembers], undefined, 'coach');
+  assert.match(markup, /aria-pressed="true">Coach Mode<\/button>/);
+  assert.match(markup, /<td>397<\/td>/);
+  assert.match(markup, /<td>300<\/td>/);
+  assert.ok(visibleText(markup).includes(groupMembers.description));
+  assert.doesNotMatch(markup, /data-score-status|scoreboard-delta|Compare weekly values with/);
 });

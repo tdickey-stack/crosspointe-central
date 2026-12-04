@@ -2,8 +2,13 @@ import React from 'react';
 
 const higherIsBetter = new Set([
   'total-sunday', 'combined-worship', 'children', 'first-service', 'second-service', 'offering', 'baptisms',
+  'group-members', 'group-attendance', 'groups-small-members', 'groups-active-adults-90d',
+  'groups-small-attendees-90d', 'groups-small-visits-90d',
 ]);
-export const statusLabels = { good: 'Good', monitor: 'Monitor', bad: 'Bad' };
+export const changeDescriptions = {
+  good: 'Above comparison range', monitor: 'Within comparison range', bad: 'Below comparison range',
+};
+export const budgetDescriptions = { good: 'Budget met', monitor: 'Near target', bad: 'Below target' };
 export const monitorPercent = 5;
 
 export function changeStatus(metric, value, reference) {
@@ -25,10 +30,6 @@ export function budgetStatus(actual, budget) {
   return actualCents * 20n >= budgetCents * 19n ? 'monitor' : 'bad';
 }
 
-export function StatusNumber({ status, children }) {
-  return status ? <span data-score-status={status} title={statusLabels[status]}>{children}</span> : children;
-}
-
-export function StatusLabel({ status }) {
-  return status ? <small className="scoreboard-status-label" data-score-status={status}>{statusLabels[status]}</small> : null;
+export function DeltaNumber({ status, children }) {
+  return status ? <span data-score-status={status}>{children}</span> : children;
 }

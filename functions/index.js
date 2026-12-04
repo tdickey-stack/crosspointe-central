@@ -127,6 +127,7 @@ import {
 
 import admin from "firebase-admin";
 import {syncWorkflowReporting} from "./reporting/pco.js";
+import {syncGroupsReporting} from "./reporting/groups-sync.js";
 import {createReportingHandler} from "./reporting/handler.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
@@ -2164,6 +2165,24 @@ export const centralReportingWorkflowSync = onSchedule({
   });
   if (result.status === "synced") {
     console.info("Central Reporting workflow sync", result.weeks);
+  }
+});
+
+export const centralReportingGroupsSync = onSchedule({
+  schedule: "30 6 * * 1", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
+  secrets: PLANNING_CENTER_SECRETS,
+}, async () => {
+  const result = await syncGroupsReporting({
+    firestore,
+    fetchPage: (url) => fetchPcoJson_(url, {
+      redirect: "error", apiVersion: "2026-11-10",
+    }),
+    groupIds: process.env.REPORTING_PCO_GROUP_IDS,
+    groupTypeIds: process.env.REPORTING_PCO_GROUP_TYPE_IDS,
+  });
+  if (result.status === "synced") {
+    console.info("Central Reporting Groups sync", result.date, result.observations);
   }
 });
 
@@ -5792,7 +5811,7 @@ function getPlanningCenterCredentials_() {
   };
 }
 
-async function fetchPcoJson_(url, options = {}) {
+async function fetchPcoJson_(url, {apiVersion, ...options} = {}) {
   const credentials = getPlanningCenterCredentials_();
   if (!credentials.appId || !credentials.secret) {
     throw new Error(
@@ -5814,6 +5833,7 @@ async function fetchPcoJson_(url, options = {}) {
       headers: {
         Authorization: "Basic " + token,
         Accept: "application/json",
+        ...(apiVersion ? {"X-PCO-API-Version": apiVersion} : {}),
       },
     },
   });

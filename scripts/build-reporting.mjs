@@ -72,12 +72,11 @@ if (output) {
         throw Error('Invalid historical source list.');
       sources[year] = refs.map(({ title, url }) => {
         const parsed = new URL(url);
-        if (
-          parsed.origin !== 'https://mail.google.com' ||
-          typeof title !== 'string' ||
-          !title.trim()
-        ) {
-          throw Error('Choose a named Gmail source for the historical report.');
+        const trusted = parsed.origin === 'https://mail.google.com'
+          || (parsed.origin === 'https://docs.google.com' && parsed.pathname.startsWith('/spreadsheets/d/'))
+          || (parsed.origin === 'https://groups.planningcenteronline.com' && parsed.pathname === '/groups');
+        if (!trusted || parsed.username || parsed.password || typeof title !== 'string' || !title.trim()) {
+          throw Error('Choose a named report from Gmail, Google Sheets, or Planning Center Groups.');
         }
         return { title, url: parsed.href };
       });

@@ -152,9 +152,8 @@ function EntryForm({
             <div className="rp-entry" key={m.id}>
               <div>
                 <label htmlFor={'v-' + m.id}>{m.name}</label>
-                <small>
-                  {date} · {period}
-                </small>
+                <small>{date} · {period}</small>
+                {m.description && <small>{m.description}</small>}
               </div>
               <div className="rp-entry-value">
                 {row ? (

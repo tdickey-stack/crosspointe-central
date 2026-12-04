@@ -1,6 +1,7 @@
 /* eslint-disable require-jsdoc */
 
 export const WHOLE_CHURCH_BOARD = "Whole Church";
+export const GROUPS_BOARD = "Groups";
 export const STEWARDSHIP_BOARD = "Stewardship";
 export const MAX_SAVE_ENTRIES = 200;
 
@@ -11,6 +12,69 @@ const worship = "Worship";
 const children = "Children’s Ministry";
 const baptisms = "Baptisms";
 
+// Roster figures are dated snapshots. Meeting attendance counts recorded visits
+// during a Sunday–Saturday week and may be updated as leaders submit reports.
+function groupMetric(id, name, description, options = {}) {
+  return {id, name, description, ministry: GROUPS_BOARD, cadence: "monthly",
+    unit: "count", featured: false, boards: [GROUPS_BOARD], ...options};
+}
+
+const groupMetrics = [
+  groupMetric("group-members", "Unique Group Members",
+      "People on the active reporting groups’ rosters, including leaders. " +
+      "Each person counts once across those groups.",
+      {featured: true, boards: [WHOLE_CHURCH_BOARD, GROUPS_BOARD]}),
+  groupMetric("group-attendance", "Group Meeting Attendance",
+      "Recorded visits at group meetings this reporting week. " +
+      "Attending two meetings counts as two visits.",
+      {cadence: "weekly", featured: true}),
+  groupMetric("groups-active", "Active Groups",
+      "Active groups in CrossPointe’s reporting scope.",
+      {featured: true}),
+  groupMetric("group-memberships", "Group Memberships",
+      "Roster places across active groups. One person can hold " +
+      "multiple memberships."),
+  groupMetric("groups-meetings-reported", "Meetings With Attendance Records",
+      "Meetings with individual attendance records or an explicit " +
+      "visitor tally.",
+      {cadence: "weekly"}),
+  groupMetric("groups-meetings-eligible", "Eligible Group Meetings",
+      "Non-canceled meetings held through the report date in the " +
+      "reporting week.",
+      {cadence: "weekly"}),
+  groupMetric("groups-worship-ratio", "Group Roster vs. Average Worship",
+      "Unique group members as a percentage of the year-to-date " +
+      "average combined Sunday worship attendance through the roster " +
+      "date.",
+      {unit: "percent", derived: true}),
+  groupMetric("groups-type-small", "Small Groups",
+      "Active groups in the Small Groups category."),
+  groupMetric("groups-type-campus", "Campus Studies",
+      "Active groups in the Campus Studies category."),
+  groupMetric("groups-type-community", "Community Groups",
+      "Active groups in the Community Groups category."),
+  groupMetric("groups-type-support", "Support Groups",
+      "Active groups in the Support Groups category."),
+  groupMetric("groups-type-unique", "Unique Groups",
+      "Active groups in Planning Center’s Unique Groups category."),
+  groupMetric("groups-small-members", "Unique Small Group Members",
+      "People on active Small Groups rosters, counted once within " +
+      "that category. Includes leaders."),
+  groupMetric("groups-small-memberships", "Small Group Memberships",
+      "Roster places within the Small Groups category, including leaders."),
+  groupMetric("groups-small-attendees-90d", "Small Group Attendees (90 Days)",
+      "Distinct named people marked present in the Small Groups category " +
+      "over the past 90 days. Anonymous visitors count only in visits."),
+  groupMetric("groups-small-visits-90d", "Small Group Visits (90 Days)",
+      "Recorded visits in the Small Groups category over the past 90 " +
+      "days, including reported visitors."),
+  groupMetric("groups-active-adults-90d", "Active Adults in Pointe Groups",
+      "Adults counted once across eligible groups over 90 days. Use " +
+      "attendance where recorded, otherwise the group’s adult roster. " +
+      "Exclude children, youth, Pastor’s Study, Men’s Whetstone and " +
+      "Ladies Connect."),
+];
+
 export const BUILTIN_METRICS = [
   {id: "first-service", name: "First Service Attendance", ministry: worship,
     cadence: "weekly", unit: "count", featured: true,
@@ -18,6 +82,7 @@ export const BUILTIN_METRICS = [
   {id: "second-service", name: "Second Service Attendance", ministry: worship,
     cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, worship]},
+  ...groupMetrics,
   {id: "children", name: "Children’s Ministry Attendance", ministry: children,
     cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, children]},
@@ -80,8 +145,9 @@ export function isReportingSunday(date) {
     new Date(date + "T00:00:00.000Z").getUTCDay() === 0;
 }
 
-const builtInWeeklyIds = new Set(BUILTIN_METRICS
-    .filter((metric) => metric.cadence === "weekly")
+const sundayMetricIds = new Set(BUILTIN_METRICS
+    .filter((metric) => metric.cadence === "weekly" &&
+      metric.ministry !== GROUPS_BOARD)
     .map((metric) => metric.id));
 
 export function isYearEndSnapshotDate(metric, date) {
@@ -92,14 +158,16 @@ export function isYearEndSnapshotDate(metric, date) {
 
 export function isMetricDate(metric, date) {
   if (!isReportingDate(date)) return false;
-  if (!builtInWeeklyIds.has(metric.id) || isReportingSunday(date)) return true;
+  if (!sundayMetricIds.has(metric.id) || isReportingSunday(date)) return true;
   return isYearEndSnapshotDate(metric, date);
 }
 
 export function isMetricValue(metric, value) {
   if (typeof value !== "number" || !Number.isFinite(value)) return false;
   if (metric.unit === "count") return Number.isSafeInteger(value) && value >= 0;
-  if (metric.unit === "percent") return value >= 0 && value <= 100;
+  if (metric.unit === "percent") {
+    return value >= 0 && (value <= 100 || metric.id === "groups-worship-ratio");
+  }
   return metric.unit === "currency" &&
     Math.abs(value) <= Number.MAX_SAFE_INTEGER / 100 &&
     Number(value.toFixed(2)) === value;
@@ -144,6 +212,24 @@ export function deriveReportingObservations(observations) {
         derived.push({metricId, date, value: row.value, source: row.source,
           revision: 0});
       }
+    }
+  }
+  const worshipReadings = derived.filter((row) =>
+    row.metricId === "combined-worship");
+  const memberSnapshots = observations.filter((r) =>
+    r.metricId === "group-members");
+  for (const snapshot of memberSnapshots) {
+    const year = snapshot.date.slice(0, 4);
+    const readings = worshipReadings.filter((r) =>
+      r.date.startsWith(year) && r.date <= snapshot.date);
+    const sum = readings.reduce((n, r) => n + r.value, 0);
+    if (sum > 0) {
+      const average = sum / readings.length;
+      derived.push({metricId: "groups-worship-ratio", date: snapshot.date,
+        value: snapshot.value / average * 100, revision: 0,
+        ...(snapshot.scopeKey ? {scopeKey: snapshot.scopeKey} : {}),
+        source: `${snapshot.value} unique members / ${average.toFixed(1)} ` +
+          `average worship attendance (${readings.length} Sundays)`});
     }
   }
   return derived;

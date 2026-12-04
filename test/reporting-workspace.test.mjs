@@ -75,3 +75,22 @@ test('Reporting exposes the December 31 corrections and keeps weekly giving on S
   assert.equal((markup.match(/placeholder="Correction"/g) || []).length, 3);
   assert.doesNotMatch(markup, /\$1,000\.00/);
 });
+
+test('a saved preview gains Groups defaults and retains its existing custom metrics and observations', async () => {
+  globalThis.location = new URL('file:///legacy-preview.html');
+  const {BUILTIN_METRICS} = await import('../functions/reporting/model.js');
+  const custom = {id: 'custom-group-followups', name: 'Follow-ups', unit: 'count', cadence: 'weekly',
+    ministry: 'Groups', boards: ['Groups'], featured: true, revision: 1};
+  const metrics = [...BUILTIN_METRICS.filter(m => m.ministry !== 'Groups'), custom];
+  const observations = [{metricId: custom.id, date: '2026-12-01', value: 2, source: 'manual', revision: 1}];
+  globalThis.localStorage = {getItem: () => JSON.stringify({metrics, observations})};
+  try {
+    const {exampleClient} = await import('../src/reporting/client.mjs?legacy-groups');
+    const catalog = await exampleClient().load('2026');
+    assert.deepEqual(catalog.metrics.find(m => m.id === custom.id), custom);
+    assert.ok(catalog.metrics.some(m => m.id === 'group-members' && m.boards.includes('Groups')));
+    assert.deepEqual(catalog.observations, observations);
+  } finally {
+    delete globalThis.localStorage;
+  }
+});

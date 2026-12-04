@@ -304,3 +304,16 @@ test("archive checks reject oversized, damaged, and document-type-bearing workbo
   view.setUint32(firstDirectoryOffset + 24, 1, true);
   assert.throws(() => readReportingWorkbook(zip), /worksheet data is damaged/);
 });
+
+test("Groups imports keep meeting visits separate from dated roster snapshots and accept recorded zero", () => {
+  const imported = extractWorkbookObservations({sheets: [{name: "Groups", rows: [
+    row(1, {A: "Date", B: "Metric", C: "Value"}),
+    row(2, {A: "2026-12-01", B: "Unique Group Members", C: 125}),
+    row(3, {A: "2026-12-04", B: "group-attendance", C: 36}),
+    row(4, {A: "2026-11-28", B: "Group Meeting Attendance", C: 0}),
+  ]}]}, today);
+  const {entries} = eligibleWorkbookObservations(imported, {metrics: BUILTIN_METRICS});
+  assert.deepEqual(entries.map(({date, metricId, values}) => [date, metricId, values[0]]), [
+    ["2026-11-28", "group-attendance", 0], ["2026-12-01", "group-members", 125], ["2026-12-04", "group-attendance", 36],
+  ]);
+});

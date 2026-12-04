@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILTIN_METRICS } from '../functions/reporting/model.js';
-import { comparePeriods, periodEnd, previousMonthEnd, supportsComparison, weeklyAverage } from '../src/reporting/comparisons.mjs';
+import { comparePeriods, groupAttendanceAverage, periodEnd, previousMonthEnd, supportsComparison, weeklyAverage } from '../src/reporting/comparisons.mjs';
 
 const metric = (id) => BUILTIN_METRICS.find((item) => item.id === id);
 const points = (...pairs) => pairs.map(([date, value]) => ({ date, value }));
@@ -107,6 +107,61 @@ test('completed month comparisons cover every Sunday in each year', () => {
   assert.equal(comparison.current.end, '2026-05-31');
   assert.equal(comparison.priorYear.value, 210);
   assert.equal(comparison.priorYear.expected, 4);
+});
+
+test('completed visit reports belong to their Saturday month even when the week started in the previous month', () => {
+  const data = points(
+    ['2026-06-27', 95], ['2026-07-03', 97], ['2026-07-04', 120], ['2026-07-11', 140],
+    ['2025-07-05', 100], ['2025-07-12', 110],
+  );
+  const june = comparePeriods(metric('group-attendance'), data, '2026-06-30', 'month');
+  assert.equal(june.current.value, 95);
+  assert.equal(june.current.expected, 4);
+  const july = comparePeriods(metric('group-attendance'), data, '2026-07-04', 'month');
+  assert.equal(july.current.value, 120);
+  assert.equal(july.current.expected, 1);
+  assert.deepEqual(july.current.reportDates, ['2026-07-04']);
+  assert.equal(july.priorYear.end, '2025-07-05');
+  assert.equal(july.priorYear.expected, 1);
+  assert.equal(july.priorYear.value, 100);
+  const fullJuly = comparePeriods(metric('group-attendance'), data, '2026-07-04', 'month', true);
+  assert.equal(fullJuly.current.expected, 4);
+  assert.equal(fullJuly.priorYear.expected, 4);
+  assert.equal(fullJuly.current.value, 130);
+});
+
+test('completed visit reports belong to their Saturday year across New Year’s Day', () => {
+  const data = points(
+    ['2026-01-03', 80], ['2026-12-26', 90], ['2027-01-01', 70], ['2027-01-02', 120],
+    ['2027-01-09', 130],
+  );
+  const previous = comparePeriods(metric('group-attendance'), data, '2026-12-31', 'year');
+  assert.deepEqual(previous.current.reportDates, ['2026-01-03', '2026-12-26']);
+  const through = comparePeriods(metric('group-attendance'), data, '2027-01-02', 'year');
+  assert.equal(through.current.value, 120);
+  assert.equal(through.current.expected, 1);
+  assert.equal(through.priorYear.end, '2026-01-03');
+  assert.equal(through.priorYear.value, 80);
+  const average = groupAttendanceAverage(data, '2027-01-02', 'year', 6);
+  assert.deepEqual(average.reportDates, ['2027-01-02']);
+});
+
+test('roster comparisons and yearly averages use the selected population scope', () => {
+  const reports = [
+    {date: '2026-01-01', value: 300, scopeKey: 'known'},
+    {date: '2026-08-01', value: 800, scopeKey: 'different'},
+    {date: '2026-11-01', value: 375},
+    {date: '2026-12-01', value: 400, scopeKey: 'known'},
+    {date: '2025-11-01', value: 250, scopeKey: 'known'},
+    {date: '2025-12-01', value: 900, scopeKey: 'different'},
+  ];
+  const year = comparePeriods(metric('group-members'), reports, '2026-12-04', 'year');
+  assert.equal(year.current.value, 350);
+  assert.equal(year.current.reported, 2);
+  assert.equal(year.priorYear.value, 250);
+  const month = comparePeriods(metric('group-members'), reports, '2026-12-04', 'month');
+  assert.equal(month.current.value, 400);
+  assert.equal(month.priorYear.value, null);
 });
 
 test('previous month from a date before the first Sunday opens the last complete calendar month', () => {

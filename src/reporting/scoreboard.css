@@ -14,48 +14,6 @@
   min-width: 0;
 }
 
-.scoreboard [data-score-status='good'] {
-  --score-status-ink: var(--rp-good);
-  --score-status-tint: var(--rp-good-soft);
-}
-
-.scoreboard [data-score-status='monitor'] {
-  --score-status-ink: var(--rp-warning);
-  --score-status-tint: #fff3c6;
-  --score-status-edge: #dcae30;
-}
-
-.scoreboard [data-score-status='bad'] {
-  --score-status-ink: var(--rp-error);
-  --score-status-tint: var(--rp-error-soft);
-}
-
-.scoreboard span[data-score-status],
-.scoreboard .scoreboard-status-label[data-score-status] {
-  color: var(--score-status-ink);
-  font-weight: 750;
-}
-
-.scoreboard span[data-score-status='monitor'] {
-  text-decoration: underline var(--score-status-edge);
-  text-decoration-thickness: 0.1em;
-  text-underline-offset: 0.14em;
-}
-
-.scoreboard .scoreboard-status-label[data-score-status] {
-  align-self: flex-start;
-  background: var(--score-status-tint);
-  border: 1px solid var(--score-status-edge, transparent);
-  border-radius: 6px;
-  display: inline-block;
-  font-size: 0.72rem;
-  letter-spacing: normal;
-  line-height: 1.3;
-  margin: 0;
-  padding: 1px 5px;
-  vertical-align: middle;
-}
-
 .scoreboard-sr-only {
   position: absolute;
   width: 1px;
@@ -63,13 +21,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-
-.scoreboard-status-guide {
-  color: var(--score-muted);
-  font-size: 0.78rem;
-  line-height: 1.45;
-  margin: 5px 0 0;
 }
 
 .scoreboard-controls,
@@ -312,7 +263,7 @@
   vertical-align: middle;
 }
 
-.scoreboard-weekly-giving-trend {
+.scoreboard-metric-trend {
   background: var(--score-raised);
   border: 1px solid var(--score-line);
   border-radius: 9px;
@@ -320,7 +271,7 @@
   padding: 8px 10px;
 }
 
-.scoreboard-weekly-giving-trend h4 {
+.scoreboard-metric-trend h4 {
   font-size: 0.76rem;
   margin: 0 0 5px;
 }
@@ -340,26 +291,6 @@
   font-size: 0.74rem;
 }
 
-.scoreboard-giving {
-  --budget-text: var(--score-muted);
-  --budget-surface: var(--score-raised);
-}
-
-.scoreboard-giving[data-budget-status='met'] {
-  --budget-text: var(--rp-good);
-  --budget-surface: var(--rp-good-soft);
-}
-
-.scoreboard-giving[data-budget-status='near'] {
-  --budget-text: var(--rp-warning);
-  --budget-surface: var(--rp-warning-soft);
-}
-
-.scoreboard-giving[data-budget-status='below'] {
-  --budget-text: var(--rp-error);
-  --budget-surface: var(--rp-error-soft);
-}
-
 .scoreboard-giving-track {
   background: var(--score-line);
   border-radius: 999px;
@@ -368,7 +299,7 @@
 }
 
 .scoreboard-giving-track span {
-  background: var(--budget-text);
+  background: var(--score-series);
   border-radius: inherit;
   display: block;
   height: 100%;
@@ -383,15 +314,23 @@
   margin: 8px 0 6px;
 }
 
-.scoreboard-giving-status strong {
-  background: var(--budget-surface);
-  border-radius: 6px;
-  color: var(--budget-text);
-  padding: 2px 6px;
-}
-
 .scoreboard-giving-status span {
   color: var(--score-muted);
+}
+
+.scoreboard-budget-variance,
+.scoreboard-card .scoreboard-metric-description {
+  color: var(--score-muted);
+  font-size: 0.73rem;
+  line-height: 1.45;
+}
+
+.scoreboard-card .scoreboard-metric-description {
+  margin-top: 6px;
+}
+
+.scoreboard-history .scoreboard-metric-description {
+  margin-inline: 22px;
 }
 
 .scoreboard-trend-empty,
@@ -436,7 +375,7 @@
 }
 
 .scoreboard-attendance-trend svg,
-.scoreboard-weekly-giving-trend svg {
+.scoreboard-metric-trend svg {
   height: 56px;
 }
 

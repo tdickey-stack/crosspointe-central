@@ -250,14 +250,43 @@ Verification so far:
   receiver is deployed. User-approved submission `48334106` created source
   `pco_1138857_48334106` with the correct title and answers. No history was imported.
 - That source created labeled test package `pkg_ddd3a80c775e59783b18b7a7e108f79e`.
-  Riley Baker's copy and image items are sent, with the email invitation recorded
-  as delivered. A separate Tyler-only item was approved by the test harness and
-  explicitly labeled as an automated assignment check. Riley's decisions have
-  not been simulated: changes requested, revision, and final approval await him.
+  Riley Baker received the initial copy and image review invitation. A separate
+  Tyler-only item was approved by the test harness and explicitly labeled as an
+  automated assignment check. Riley's actual review and the revision checks are
+  recorded below; his decisions have not been simulated.
 - Tyler's Approvals preference is temporarily email plus Pumble for this test.
   Restore his previous email-only preference after the review cycle. Riley has
   no linked Pumble account and receives email.
 - Real CATM footage passed the deployed pipeline and browser checks described below.
+
+### Revision cycle verification — December 4, 2026
+
+- Riley submitted a combined review: copy v1 requested changes and image v1 was
+  approved. The copy comment selects exactly `Saturday` and requests `Sunday`;
+  the image comment retains its normalized pin location. Both decisions were
+  saved together, while the Tyler-only item remained approved.
+- The requester notification was delivered once, on its first attempt, through
+  both email and Pumble. The actual Gmail message and Pumble message were inspected:
+  both report changes requested and name the copy and image items. No unrelated
+  reviewer was notified. Delivery was verified before revising, since obsolete
+  notification content is intentionally suppressed after a version changes.
+- At 10:00 a.m. Central, only the copy was revised from `Saturday` to `Sunday` and
+  sent as v2. A before/after comparison confirmed the image and Tyler-only item,
+  including their decisions and versions, were identical. Copy v1 and its comment
+  and changes-requested decision remain in history.
+- Exactly one revision event was created for Riley, containing only copy v2.
+  Email delivery succeeded on attempt one at 10:00:34 a.m. Central. Riley has no
+  linked Pumble account. His mailbox receipt and v2 approval still require his
+  participation; the delivered event alone is not evidence that he read it.
+- Independent code review found no actionable delivery issue; six focused existing
+  tests passed. These cover revision isolation, stale-version rejection, notification
+  routing, and completion behavior. An original invitation link stays package-scoped
+  and reusable; submitting an obsolete item version must be rejected.
+- Remaining live step: Riley approves copy v2 and submits his review. Then verify
+  package completion and the single requester completion event on email/Pumble,
+  and restore Tyler's saved email-only notification preference. Keep the PR in
+  draft until those checks complete. GitHub reports no merge conflicts; the deploy
+  workflow runs on main/dev, so this feature branch has no required CI status rollup.
 
 ### Real CATM video verification
 

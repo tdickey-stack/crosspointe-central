@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {syncCreativeReporting} from "../functions/reporting/creative-sync.js";
 import {checkCreativeGoogle} from "../functions/scripts/check-creative-google.mjs";
 
 const headings = [
@@ -17,12 +18,20 @@ const central = "545111768";
 const env = {REPORTING_CREATIVE_SHEET_ID: "test-sheet",
   REPORTING_GA4_WEBSITE_PROPERTY_ID: website, REPORTING_GA4_CENTRAL_PROPERTY_ID: central};
 
-function run({rowChange = {}, denyWebsite = false} = {}) {
+function run({rowChange = {}, denyWebsite = false, runtime, clearCount = 1} = {}) {
   const row = Array(29).fill("");
   Object.assign(row, {0: "2026-11-01", 1: 0, 2: 2, 3: 3, 27: 4, 28: 5}, rowChange);
-  return checkCreativeGoogle({month: "2026-11", now: new Date("2027-02-15"), env,
-    getToken: () => "test-only",
+  const options = {now: new Date("2027-02-15"), env,
     fetchImpl: async (url, init) => {
+      if (new URL(url).hostname === "api.getclearstream.com") {
+        assert.equal(url.searchParams.get("filter[start]"), "2026-11-01");
+        assert.equal(url.searchParams.get("filter[end]"), "2026-11-30");
+        assert.equal(init.headers["X-Api-Key"], "test-only-key");
+        assert.equal(init.headers["X-Account-Id"], "43");
+        return Response.json({totals: {uses: {count: clearCount}}, meta: {
+          timezone: "America/Chicago", start: "2026-11-01T00:00:00-05:00",
+          end: "2026-11-30T23:59:59-06:00"}});
+      }
       assert.equal(init.headers.Authorization, "Bearer test-only");
       if (new URL(url).hostname === "sheets.googleapis.com") {
         assert.equal(init.method, "GET");
@@ -39,7 +48,10 @@ function run({rowChange = {}, denyWebsite = false} = {}) {
       return Response.json({metadata: {timeZone: "America/Chicago"},
         rowCount: 1, metricHeaders: metrics.map(({name}) => ({name, type: "TYPE_INTEGER"})),
         rows: [{metricValues: counts.map((n) => ({value: String(n)}))}]});
-    }});
+    }};
+  if (runtime) return syncCreativeReporting({...options, ...runtime,
+    env: {...env, REPORTING_CREATIVE_VERIFY_MONTH: "2026-11", ...runtime.env}});
+  return checkCreativeGoogle({...options, month: "2026-11", getToken: () => "test-only"});
 }
 
 test("compares the five actual collector outputs for a completed month, including zero", async () => {
@@ -66,4 +78,56 @@ test("reports both property responses and retains independent sheet results", as
   assert.deepEqual(report.comparison[1], {metric: "creative-web-sessions",
     tracker: 2, ga4: null, status: "source unavailable"});
   assert.doesNotMatch(JSON.stringify(report), /private response|test-only/);
+});
+
+test("scheduled verification uses each read scope and only the configured Clearstream secret", async () => {
+  const calls = [];
+  let writes = 0;
+  const runtime = {
+    store: {saveCreativeSnapshot() { writes++; }},
+    env: {REPORTING_CLEARSTREAM_ACCOUNT_ID: "43",
+      REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago", REPORTING_YOUTUBE_CHANNEL_ID: "ignored"},
+    getToken: (scope) => () => { calls.push(scope); return "test-only"; },
+    readSecret: (name) => { calls.push(name); return "test-only-key"; },
+  };
+  const matched = await run({runtime, rowChange: {8: 0}, clearCount: 0});
+  assert.equal(matched.mode, "verification");
+  assert.equal(matched.readStatus, "complete");
+  assert.equal(matched.status, "matched");
+  assert.deepEqual(matched.clearstream, {metric: "creative-sms-keyword-uses",
+    tracker: 0, clearstream: 0, status: "match"});
+  assert.deepEqual(calls.sort(), ["REPORTING_CLEARSTREAM_API_KEY", "analytics.readonly",
+    "spreadsheets.readonly"]);
+  const different = await run({runtime, rowChange: {8: 2}});
+  assert.equal(different.readStatus, "complete");
+  assert.equal(different.status, "needs review");
+  assert.equal(different.clearstream.status, "different");
+  assert.equal(writes, 0);
+});
+
+test("source and credential failures keep verification read-only and redact provider details", async () => {
+  let writes = 0;
+  const runtime = {
+    store: {saveCreativeSnapshot() { writes++; }},
+    env: {REPORTING_CLEARSTREAM_ACCOUNT_ID: "43", REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago"},
+    getToken: (scope) => () => {
+      if (scope === "analytics.readonly") throw Error("private-oauth-message");
+      return "test-only";
+    },
+    readSecret: () => { throw Error("private-secret-message"); },
+  };
+  const failed = await run({runtime, rowChange: {8: 2}});
+  assert.equal(failed.readStatus, "failed");
+  assert.equal(failed.clearstream.status, "source unavailable");
+  assert.equal(failed.clearstream.tracker, 2);
+  assert.equal(failed.clearstream.clearstream, null);
+  assert.equal(failed.comparison[0].tracker, 0);
+  assert.equal(failed.ga4.error, "Could not read or validate GA4.");
+  assert.doesNotMatch(JSON.stringify(failed), /private-|test-only/);
+
+  const disabled = await run({runtime: {...runtime, env: {}}});
+  assert.deepEqual(disabled.clearstream, {status: "disabled"});
+  await assert.rejects(run({runtime: {...runtime, env: {REPORTING_CREATIVE_VERIFY_MONTH: " "}}}),
+      /completed reporting month/);
+  assert.equal(writes, 0);
 });

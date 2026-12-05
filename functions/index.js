@@ -138,6 +138,7 @@ import {
 } from "firebase-functions/v2/firestore";
 import {onRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
+import {info as logInfo} from "firebase-functions/logger";
 import {defineSecret} from "firebase-functions/params";
 
 import {mergePreviewSingletonPayload} from "./preview-publish.js";
@@ -2195,7 +2196,12 @@ export const centralReportingCreativeSync = onSchedule({
   const results = await syncCreativeReporting({
     store: createReportingStore(firestore), now: new Date(event.scheduleTime),
   });
-  if (Object.keys(results).length) console.info("Central Reporting Creative sync", results);
+  if (results.mode === "verification") {
+    logInfo("Central Reporting Creative verification", results);
+    if (results.readStatus === "failed") throw new Error("Creative verification source read failed.");
+  } else if (Object.keys(results).length) {
+    console.info("Central Reporting Creative sync", results);
+  }
 });
 
 export const centralApprovalsApi = onRequest({

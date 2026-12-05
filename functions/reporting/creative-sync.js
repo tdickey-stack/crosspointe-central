@@ -1,4 +1,5 @@
 import {GoogleAuth} from "google-auth-library";
+import {verifyCreativeSources} from "./creative-verification.js";
 import {syncCreativeSheet} from "./creative-sheet-sync.js";
 import {syncCreativeGa4Reporting} from "./creative-ga4.js";
 import {syncCreativeYouTubeReporting} from "./creative-youtube.js";
@@ -42,6 +43,10 @@ function previousMonthEnd(now, timeZone) {
 export async function syncCreativeReporting({store, env = process.env,
   now = new Date(), readSecret = loadSecret, getToken = tokenFor,
   fetchImpl = fetch}) {
+  if (env.REPORTING_CREATIVE_VERIFY_MONTH) {
+    return verifyCreativeSources({month: env.REPORTING_CREATIVE_VERIFY_MONTH,
+      env, now, readSecret, getAccessToken: (scope) => getToken(scope)(), fetchImpl});
+  }
   const sheet = env.REPORTING_CREATIVE_SHEET_ID?.trim();
   const web = env.REPORTING_GA4_WEBSITE_PROPERTY_ID?.trim();
   const central = env.REPORTING_GA4_CENTRAL_PROPERTY_ID?.trim();

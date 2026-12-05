@@ -138,7 +138,8 @@ function EntryForm({
       );
     } catch (e) {
       if (e.status === 409) {
-        const conflict = entries.find((entry) => entry.metricId === e.details?.metricId && entry.date === e.details.date);
+        const conflict = entries.find((entry) =>
+          entry.metricId === e.details?.metricId && entry.date === e.details?.date);
         const outdated = new Set((conflict ? [conflict] : entries).map((entry) => entry.metricId));
         setChanges((old) => Object.fromEntries(Object.entries(old).filter(([id]) => !outdated.has(id))));
         const metric = conflict && metrics.find((m) => m.id === conflict.metricId);
@@ -298,7 +299,7 @@ function MetricManager({ metrics, onWrite, access, ready }) {
   const savedBoards = selectedMetric ? otherBoards(selectedMetric).join(', ') : '';
   const changed = selectedMetric && (choices.church !== savedChoices.church ||
     choices.ministry !== savedChoices.ministry || boards !== savedBoards ||
-    (boards.trim() && featured !== selectedMetric.featured));
+    (!!boards.trim() && featured !== selectedMetric.featured));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -320,8 +321,11 @@ function MetricManager({ metrics, onWrite, access, ready }) {
     setBusy(true);
     try {
       const list = otherBoards({ ministry: owner, boards: boardsFor(boards) });
+      const allBoards = new Set(list);
+      if (choices.ministry && owner && boardKey(owner) !== boardKey(WHOLE_CHURCH_BOARD)) allBoards.add(owner);
+      if (choices.church) allBoards.add(WHOLE_CHURCH_BOARD);
       const placement = {
-        boards: [...new Set([...list, ...(choices.ministry && owner ? [owner] : []), ...(choices.church ? [WHOLE_CHURCH_BOARD] : [])])],
+        boards: [...allBoards],
         featured: list.length ? featured : choices.ministry || choices.church,
         scoreboardFeatures: choices,
       };

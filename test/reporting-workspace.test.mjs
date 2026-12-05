@@ -23,7 +23,8 @@ test('the standalone workspace shares manual corrections, derived totals and new
   assert.equal(find(await scoreboard.load('2026'), 'total-sunday').value, 515);
   const duplicate = await reporting.write({action:'save',entries:[{...correction,source:'excel'}]});
   assert.equal(duplicate.skipped, 1);
-  await assert.rejects(reporting.write({action:'save', entries:[{...correction, value:80}]}), error => error.status === 409);
+  await assert.rejects(reporting.write({action:'save', entries:[{...correction, value:80}]}), error =>
+    error.status === 409 && error.details?.metricId === 'children' && error.details.date === date);
   const offering = find(current, 'offering');
   const weeklyGiving = current.metrics.find(m => m.id === 'offering');
   assert.equal(weeklyGiving.name, 'Weekly Giving');

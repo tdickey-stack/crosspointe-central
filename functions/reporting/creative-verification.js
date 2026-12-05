@@ -1,8 +1,9 @@
 import {currentReportingDate} from "./calendar.js";
 import {CREATIVE_COLUMN_METRICS} from "./creative-model.js";
-import {syncCreativeClearstreamReporting} from "./creative-clearstream.js";
+import {ClearstreamReadError, syncCreativeClearstreamReporting} from "./creative-clearstream.js";
 import {syncCreativeGa4Reporting} from "./creative-ga4.js";
 import {syncCreativeSheet} from "./creative-sheet-sync.js";
+import {YouTubeReadError, syncCreativeYouTubeReporting} from "./creative-youtube.js";
 
 function comparisonStatus(tracker, native, available) {
   if (!available) return "source unavailable";
@@ -50,30 +51,55 @@ export async function verifyCreativeSources({month, env, now,
     return request;
   }
 
-  // These three local objects are the collectors' only snapshot destinations.
-  const snapshots = {sheet: {}, ga4: {}, clearstream: {}};
+  // Verification keeps all four collectors’ snapshots in memory.
+  const snapshots = {sheet: {}, ga4: {}, clearstream: {}, youtube: {}};
   const capture = (source) => ({date, values}) => {
     if (date.slice(0, 7) === month) snapshots[source] = values;
   };
   const clearstreamId = env.REPORTING_CLEARSTREAM_ACCOUNT_ID?.trim();
   async function readClearstream() {
     if (!readSecret || !clearstreamId) return {status: "disabled"};
+    let apiKey;
+    try {
+      apiKey = await readSecret("REPORTING_CLEARSTREAM_API_KEY");
+    } catch {
+      throw new ClearstreamReadError("secret_read", "Could not read the Clearstream API key.");
+    }
     return syncCreativeClearstreamReporting({month, now, accountId: clearstreamId,
       timeZone: env.REPORTING_CLEARSTREAM_TIME_ZONE,
-      apiKey: await readSecret("REPORTING_CLEARSTREAM_API_KEY"),
+      apiKey,
       fetchImpl, saveSnapshot: capture("clearstream")});
   }
-  const [sheet, ga4, clear] = await Promise.allSettled([
+  const channelId = env.REPORTING_YOUTUBE_CHANNEL_ID?.trim();
+  async function readYouTube() {
+    if (!readSecret || !channelId) return {status: "disabled"};
+    const clientId = env.REPORTING_YOUTUBE_CLIENT_ID?.trim();
+    if (!clientId) throw new Error("Configure the YouTube client ID.");
+    const secretFor = async (name) => {
+      try {
+        return await readSecret(name);
+      } catch {
+        throw new YouTubeReadError("Could not read a YouTube credential.", "secret_read", name);
+      }
+    };
+    const [clientSecret, refreshToken] = await Promise.all([
+      secretFor("REPORTING_YOUTUBE_CLIENT_SECRET"),
+      secretFor("REPORTING_YOUTUBE_REFRESH_TOKEN"),
+    ]);
+    return syncCreativeYouTubeReporting({month, now, channelId, clientId,
+      clientSecret, refreshToken, fetchImpl, saveSnapshot: capture("youtube")});
+  }
+  const [sheet, ga4, clear, yt] = await Promise.allSettled([
     syncCreativeSheet({spreadsheetId, now: sheetNow, fetchImpl,
       getAccessToken: () => getAccessToken("spreadsheets.readonly"), saveSnapshot: capture("sheet")}),
     syncCreativeGa4Reporting({websitePropertyId, centralPropertyId, month, now,
       getAccessToken: () => getAccessToken("analytics.readonly"), fetchImpl: fetchGa4,
       saveSnapshot: capture("ga4")}),
-    readClearstream(),
+    readClearstream(), readYouTube(),
   ]);
   // A denied property can reject the combined report before its peer replies.
   await Promise.allSettled(pending);
-  const readComplete = [sheet, ga4, clear].every(({status}) => status === "fulfilled");
+  const readComplete = [sheet, ga4, clear, yt].every(({status}) => status === "fulfilled");
   const comparison = ["B", "C", "D", "AB", "AC"].map((column) => {
     const metric = CREATIVE_COLUMN_METRICS[column];
     const tracker = snapshots.sheet[metric] ?? null;
@@ -90,17 +116,48 @@ export async function verifyCreativeSources({month, env, now,
     const status = comparisonStatus(tracker, native,
         sheet.status === "fulfilled" && clear.status === "fulfilled");
     clearstream = {metric, tracker, clearstream: native, status};
-    if (clear.status === "rejected") clearstream.error = readFailure("Clearstream", clear.reason);
+    if (clear.status === "rejected") {
+      clearstream.error = readFailure("Clearstream", clear.reason);
+      clearstream.diagnostic = clear.reason instanceof ClearstreamReadError ?
+        clear.reason.diagnostic : {category: "unknown"};
+    }
+  }
+  let youtube = {status: "disabled"};
+  if (readSecret && channelId) {
+    const providerPending = yt.status === "fulfilled" && yt.value.status === "pending";
+    const available = yt.status === "fulfilled" && sheet.status === "fulfilled";
+    const rows = ["S", "T", "U", "V", "Y", "Z", "AA"].map((column) => {
+      const metric = CREATIVE_COLUMN_METRICS[column];
+      const tracker = snapshots.sheet[metric] ?? null;
+      const native = snapshots.youtube[metric] ?? null;
+      return {metric, tracker, youtube: native, status: providerPending ?
+        "provider pending" : comparisonStatus(tracker, native, available)};
+    });
+    let status = "source unavailable";
+    if (providerPending) status = "pending";
+    else if (available) {
+      status = rows.every((row) => row.status === "match") ? "matched" : "needs review";
+    }
+    youtube = {status, comparison: rows};
+    if (yt.status === "rejected") {
+      youtube.error = readFailure("YouTube", yt.reason);
+      if (yt.reason instanceof YouTubeReadError) {
+        youtube.diagnostic = {category: yt.reason.category, field: yt.reason.field || null};
+      }
+    }
   }
   const matched = comparison.every((row) => row.status === "match") &&
-    ["match", "disabled"].includes(clearstream.status);
+    ["match", "disabled"].includes(clearstream.status) &&
+    ["matched", "disabled"].includes(youtube.status);
 
-  return {mode: "verification", month, readStatus: readComplete ? "complete" : "failed",
+  let readStatus = youtube.status === "pending" ? "pending" : "complete";
+  if (!readComplete) readStatus = "failed";
+  return {mode: "verification", month, readStatus,
     status: matched ? "matched" : "needs review",
     sheet: sheet.status === "fulfilled" ?
       {observationsForMonth: Object.keys(snapshots.sheet).length,
         invalidAcrossTracker: sheet.value.invalid} : {error: readFailure("Sheets", sheet.reason)},
     ga4: {properties: observed, ...(ga4.status === "rejected" ?
       {error: readFailure("GA4", ga4.reason)} : {observationsForMonth: comparison.length})},
-    comparison, ...(readSecret ? {clearstream} : {})};
+    comparison, ...(readSecret ? {clearstream, youtube} : {})};
 }

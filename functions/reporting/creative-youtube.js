@@ -2,6 +2,14 @@
 
 export const CREATIVE_YOUTUBE_CHANNEL_ID = "UCPwx3EYPO6Urb5LwWuCfWDQ";
 
+export class YouTubeReadError extends Error {
+  constructor(message, category, field) {
+    super(message);
+    this.category = category;
+    this.field = field;
+  }
+}
+
 const metricIds = {
   views: "creative-yt-views",
   likes: "creative-yt-likes",
@@ -39,16 +47,16 @@ async function fetchJson(fetchImpl, url, options, label) {
     response = await fetchImpl(url, {...options, redirect: "error",
       signal: AbortSignal.timeout(30000)});
   } catch {
-    throw new Error(label + " request failed.");
+    throw new YouTubeReadError(label + " request failed.", label + " transport");
   }
   // Neither provider error bodies nor OAuth payloads belong in job logs.
   if (!response.ok) {
-    throw new Error(label + " request failed (HTTP " + response.status + ").");
+    throw new YouTubeReadError(label + " request failed (HTTP " + response.status + ").", label + " HTTP " + response.status);
   }
   try {
     return await response.json();
   } catch {
-    throw new Error(label + " returned invalid JSON.");
+    throw new YouTubeReadError(label + " returned invalid JSON.", label + " JSON");
   }
 }
 
@@ -56,40 +64,47 @@ function sumCompleteReport(report, period) {
   const invalid = "YouTube Analytics returned an invalid daily report.";
   const headers = report?.columnHeaders;
   if (!Array.isArray(headers) || headers.length !== metrics.length + 1) {
-    throw new Error(invalid);
+    throw new YouTubeReadError(invalid, "invalid_headers");
   }
   const columns = new Map(headers.map((header, index) =>
     [header?.name, index]));
   const dayColumn = columns.get("day");
   if (dayColumn === undefined || metrics.some((name) => !columns.has(name))) {
-    throw new Error(invalid);
+    throw new YouTubeReadError(invalid, "invalid_headers");
   }
   // YouTube omits rows when no data is available and can truncate the end
   // of a requested period while it processes recent activity.
   const rows = report.rows === undefined ? [] : report.rows;
-  if (!Array.isArray(rows)) throw new Error(invalid);
+  if (!Array.isArray(rows)) throw new YouTubeReadError(invalid, "invalid_rows");
   const dates = new Set();
   const totals = Object.fromEntries(Object.values(metricIds)
       .map((id) => [id, 0]));
   for (const row of rows) {
     if (!Array.isArray(row) || row.length !== headers.length) {
-      throw new Error(invalid);
+      throw new YouTubeReadError(invalid, "invalid_row_width");
     }
     const date = row[dayColumn];
     if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
         date < period.startDate || date > period.endDate || dates.has(date)) {
-      throw new Error(invalid);
+      throw new YouTubeReadError(invalid, "invalid_date");
     }
     dates.add(date);
     for (const name of metrics) {
       const value = row[columns.get(name)];
       const id = metricIds[name];
-      if (!Number.isSafeInteger(value) || value < 0 ||
-          !Number.isSafeInteger(totals[id] + value)) throw new Error(invalid);
+      // YouTube reports removed likes as negative daily adjustments.
+      if (!Number.isSafeInteger(value) || (value < 0 && name !== "likes") ||
+          !Number.isSafeInteger(totals[id] + value)) {
+        const category = Number.isSafeInteger(value) && value < 0 ? "negative_day" : "invalid_count";
+        throw new YouTubeReadError(invalid, category, name);
+      }
       totals[id] += value;
     }
   }
   if (dates.size !== period.days) return null;
+  if (totals[metricIds.likes] < 0) {
+    throw new YouTubeReadError(invalid, "negative_month", "likes");
+  }
   totals["creative-yt-net"] =
     totals["creative-yt-gained"] - totals["creative-yt-lost"];
   return totals;
@@ -101,11 +116,11 @@ export async function syncCreativeYouTubeReporting({channelId, clientId,
   const channel = String(channelId ?? "").trim();
   if (!channel) return {status: "disabled"};
   if (channel !== CREATIVE_YOUTUBE_CHANNEL_ID) {
-    throw new Error("Configure the CrossPointe YouTube channel ID.");
+    throw new YouTubeReadError("Configure the CrossPointe YouTube channel ID.", "channel_config");
   }
   if (![clientId, clientSecret, refreshToken].every((value) =>
     typeof value === "string" && value.trim())) {
-    throw new Error("YouTube reporting needs channel-owner OAuth credentials.");
+    throw new YouTubeReadError("YouTube reporting needs channel-owner OAuth credentials.", "credential_config");
   }
   const period = reportPeriod(month, now);
   const token = await fetchJson(fetchImpl, "https://oauth2.googleapis.com/token",
@@ -114,7 +129,7 @@ export async function syncCreativeYouTubeReporting({channelId, clientId,
         refresh_token: refreshToken.trim(), grant_type: "refresh_token",
       })}, "YouTube OAuth");
   if (typeof token?.access_token !== "string" || !token.access_token.trim()) {
-    throw new Error("YouTube OAuth returned no access token.");
+    throw new YouTubeReadError("YouTube OAuth returned no access token.", "empty_access_token");
   }
   const url = new URL("https://youtubeanalytics.googleapis.com/v2/reports");
   url.search = new URLSearchParams({ids: "channel==" + channel,

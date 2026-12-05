@@ -116,6 +116,20 @@ test("processing lag, empty reports and missing days leave the month pending",
       }
     });
 
+test("retains daily like removals in the closed month's total", async () => {
+  const rows = february.map((row) => [...row]);
+  rows[0][0] = -2;
+  const {options, writes} = harness(report(rows));
+  await syncCreativeYouTubeReporting(options);
+  assert.equal(writes[0].values["creative-yt-likes"], 26);
+
+  rows[0][0] = -29;
+  const negative = harness(report(rows));
+  await assert.rejects(syncCreativeYouTubeReporting(negative.options),
+      /invalid daily report/);
+  assert.equal(negative.writes.length, 0);
+});
+
 test("a complete month of explicit zeroes is a valid measurement", async () => {
   const zeros = february.map((row) =>
     row.map((value) => typeof value === "string" ? value : 0));

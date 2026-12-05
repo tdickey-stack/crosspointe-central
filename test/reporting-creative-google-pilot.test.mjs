@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import {CREATIVE_YOUTUBE_CHANNEL_ID} from "../functions/reporting/creative-youtube.js";
 import {syncCreativeReporting} from "../functions/reporting/creative-sync.js";
 import {checkCreativeGoogle} from "../functions/scripts/check-creative-google.mjs";
 
@@ -18,11 +19,30 @@ const central = "545111768";
 const env = {REPORTING_CREATIVE_SHEET_ID: "test-sheet",
   REPORTING_GA4_WEBSITE_PROPERTY_ID: website, REPORTING_GA4_CENTRAL_PROPERTY_ID: central};
 
-function run({rowChange = {}, denyWebsite = false, runtime, clearCount = 1} = {}) {
+function run({rowChange = {}, denyWebsite = false, runtime, clearCount = 1,
+  youtubeDays = 30, youtubeHttp = 200, cliEnv = {}} = {}) {
   const row = Array(29).fill("");
   Object.assign(row, {0: "2026-11-01", 1: 0, 2: 2, 3: 3, 27: 4, 28: 5}, rowChange);
   const options = {now: new Date("2027-02-15"), env,
     fetchImpl: async (url, init) => {
+      if (new URL(url).hostname === "oauth2.googleapis.com") {
+        assert.equal(init.body.get("grant_type"), "refresh_token");
+        assert.equal(init.body.get("refresh_token"), "test-refresh");
+        assert.equal(init.body.get("client_secret"), "test-client-secret");
+        return Response.json({access_token: "test-youtube-access"});
+      }
+      if (new URL(url).hostname === "youtubeanalytics.googleapis.com") {
+        assert.equal(url.searchParams.get("startDate"), "2026-11-01");
+        assert.equal(url.searchParams.get("endDate"), "2026-11-30");
+        assert.equal(url.searchParams.get("ids"), "channel==" + CREATIVE_YOUTUBE_CHANNEL_ID);
+        assert.equal(url.searchParams.get("dimensions"), "day");
+        assert.equal(init.headers.Authorization, "Bearer test-youtube-access");
+        if (youtubeHttp !== 200) return new Response("private-response", {status: youtubeHttp});
+        const columns = ["day", "views", "likes", "shares", "comments", "subscribersGained", "subscribersLost"];
+        return Response.json({columnHeaders: columns.map((name) => ({name})),
+          rows: Array.from({length: youtubeDays}, (_, i) =>
+            ["2026-11-" + String(i + 1).padStart(2, "0"), 5, 4, 3, 0, 1, 2])});
+      }
       if (new URL(url).hostname === "api.getclearstream.com") {
         assert.equal(url.searchParams.get("filter[start]"), "2026-11-01");
         assert.equal(url.searchParams.get("filter[end]"), "2026-11-30");
@@ -51,7 +71,7 @@ function run({rowChange = {}, denyWebsite = false, runtime, clearCount = 1} = {}
     }};
   if (runtime) return syncCreativeReporting({...options, ...runtime,
     env: {...env, REPORTING_CREATIVE_VERIFY_MONTH: "2026-11", ...runtime.env}});
-  return checkCreativeGoogle({...options, month: "2026-11", getToken: () => "test-only"});
+  return checkCreativeGoogle({...options, env: {...env, ...cliEnv}, month: "2026-11", getToken: () => "test-only"});
 }
 
 test("compares the five actual collector outputs for a completed month, including zero", async () => {
@@ -86,7 +106,7 @@ test("scheduled verification uses each read scope and only the configured Clears
   const runtime = {
     store: {saveCreativeSnapshot() { writes++; }},
     env: {REPORTING_CLEARSTREAM_ACCOUNT_ID: "43",
-      REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago", REPORTING_YOUTUBE_CHANNEL_ID: "ignored"},
+      REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago", REPORTING_FACEBOOK_PAGE_ID: "ignored"},
     getToken: (scope) => () => { calls.push(scope); return "test-only"; },
     readSecret: (name) => { calls.push(name); return "test-only-key"; },
   };
@@ -121,6 +141,7 @@ test("source and credential failures keep verification read-only and redact prov
   assert.equal(failed.clearstream.status, "source unavailable");
   assert.equal(failed.clearstream.tracker, 2);
   assert.equal(failed.clearstream.clearstream, null);
+  assert.deepEqual(failed.clearstream.diagnostic, {category: "secret_read"});
   assert.equal(failed.comparison[0].tracker, 0);
   assert.equal(failed.ga4.error, "Could not read or validate GA4.");
   assert.doesNotMatch(JSON.stringify(failed), /private-|test-only/);
@@ -130,4 +151,41 @@ test("source and credential failures keep verification read-only and redact prov
   await assert.rejects(run({runtime: {...runtime, env: {REPORTING_CREATIVE_VERIFY_MONTH: " "}}}),
       /completed reporting month/);
   assert.equal(writes, 0);
+});
+
+test("YouTube verification compares all seven same-month daily totals and keeps missing cells distinct", async () => {
+  const runtime = {
+    env: {REPORTING_YOUTUBE_CHANNEL_ID: CREATIVE_YOUTUBE_CHANNEL_ID, REPORTING_YOUTUBE_CLIENT_ID: "test-client"},
+    getToken: () => () => "test-only",
+    readSecret: (name) => ({
+      REPORTING_YOUTUBE_CLIENT_SECRET: "test-client-secret", REPORTING_YOUTUBE_REFRESH_TOKEN: "test-refresh",
+    })[name],
+  };
+  const rowChange = {18: 150, 19: 120, 20: 90, 21: 0, 24: 30, 25: 60, 26: -30};
+  const matched = await run({runtime, rowChange});
+  assert.equal(matched.status, "matched");
+  assert.equal(matched.youtube.status, "matched");
+  assert.deepEqual(matched.youtube.comparison.map(({metric, youtube}) => [metric, youtube]), [
+    ["creative-yt-views", 150], ["creative-yt-likes", 120], ["creative-yt-shares", 90],
+    ["creative-yt-comments", 0], ["creative-yt-gained", 30], ["creative-yt-lost", 60], ["creative-yt-net", -30],
+  ]);
+  const changed = await run({runtime, rowChange: {...rowChange, 18: "", 21: 4}});
+  assert.equal(changed.status, "needs review");
+  assert.equal(changed.readStatus, "complete");
+  assert.deepEqual(changed.youtube.comparison.map(({status}) => status),
+      ["missing tracker value", "match", "match", "different", "match", "match", "match"]);
+
+  const partial = await run({runtime, rowChange, youtubeDays: 29});
+  assert.equal(partial.readStatus, "pending");
+  assert.equal(partial.youtube.status, "pending");
+  assert.ok(partial.youtube.comparison.every((row) => row.youtube === null && row.status === "provider pending"));
+  const denied = await run({runtime, rowChange, youtubeHttp: 403});
+  assert.equal(denied.readStatus, "failed");
+  assert.equal(denied.youtube.error, "YouTube returned HTTP 403.");
+  assert.ok(denied.youtube.comparison.every((row) => row.youtube === null && row.status === "source unavailable"));
+  assert.ok(denied.comparison.every((row) => row.status === "match"));
+  assert.doesNotMatch(JSON.stringify(denied), /private-response|test-client|test-refresh|test-youtube/);
+  const standalone = await run({cliEnv: runtime.env});
+  assert.equal(standalone.status, "matched");
+  assert.equal(standalone.youtube, undefined);
 });

@@ -135,3 +135,61 @@ test("provider failures stay retriable and private", async () => {
   await syncCreativeClearstreamReporting(options);
   assert.equal(writes.length, 1);
 });
+
+test("a successful response for another period retries once and saves only the confirmed month", async () => {
+  const wrong = november(999);
+  wrong.meta.start = "2026-12-01T00:00:00-06:00";
+  wrong.meta.end = "2026-12-05T23:59:59-06:00";
+  const {options, writes} = harness(november(4));
+  const spelling = [];
+  const fetchImpl = (url) => {
+    spelling.push(url.searchParams.has("start") ? "flat" : "nested");
+    return Response.json(spelling.length === 1 ? wrong : november(4));
+  };
+  await syncCreativeClearstreamReporting({...options, fetchImpl});
+  assert.deepEqual(spelling, ["nested", "flat"]);
+  assert.deepEqual(writes.map(({values}) => values), [{"creative-sms-keyword-uses": 4}]);
+
+  const rejected = harness(wrong);
+  await assert.rejects(syncCreativeClearstreamReporting(rejected.options), (error) => {
+    const {diagnostic} = error;
+    assert.equal(diagnostic.category, "date_bounds");
+    assert.equal(diagnostic.reportedStart, wrong.meta.start);
+    assert.equal(diagnostic.expectedEnd, "2026-11-30T23:59:59");
+    assert.equal(diagnostic.firstAttempt.category, "date_bounds");
+    return true;
+  });
+  assert.equal(rejected.requests.length, 2);
+  assert.equal(rejected.writes.length, 0);
+});
+
+test("diagnostics identify configuration, transport, response and schema failures with closed fields", async () => {
+  const badMeta = {timezone: "secret-zone", start: "private-start", end: "private-end"};
+  const nested = {data: november(0), keyword: "private-keyword"};
+  for (const [expected, override, response] of [
+    ["key_config", {apiKey: ""}],
+    ["account_config", {accountId: "private-id"}],
+    ["timezone_config", {timeZone: "secret-zone"}],
+    ["transport", {fetchImpl: () => { throw Error("private-transport"); }}],
+    ["http", {fetchImpl: () => new Response("private-body", {status: 401})}],
+    ["json", {fetchImpl: () => new Response("private-body")}],
+    ["timezone", {}, {...november(4), meta: {...november(4).meta, timezone: "UTC"}}],
+    ["date_shape", {}, {meta: badMeta, totals: {uses: {count: "secret-string"}}}],
+    ["date_shape", {}, nested],
+    ["total", {}, november("private-count")],
+  ]) {
+    const {options, writes} = harness(response);
+    await assert.rejects(syncCreativeClearstreamReporting({...options, ...override}), (error) => {
+      const {diagnostic} = error;
+      assert.equal(diagnostic.category, expected);
+      assert.doesNotMatch(JSON.stringify(diagnostic), /private|secret|test-key/);
+      if (expected === "http") assert.equal(diagnostic.httpStatus, 401);
+      if (expected === "timezone") assert.equal(diagnostic.reportedTimezone, "UTC");
+      if (expected === "total") assert.equal(diagnostic.countType, "string");
+      if (expected === "date_shape") assert.equal(diagnostic.reportedStart, null);
+      if (response === nested) assert.equal(diagnostic.dataTotalsType, "object");
+      return true;
+    });
+    assert.equal(writes.length, 0);
+  }
+});

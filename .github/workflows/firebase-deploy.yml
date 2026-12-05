@@ -159,6 +159,9 @@ jobs:
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
 
+      - name: Preserve deployed Creative reporting source settings
+        run: node functions/scripts/prepare-creative-release.mjs
+
       # Explicitly accept retries for these idempotent outbox triggers only.
       # Keep --force away from broad deploys and function deletions.
       - name: Deploy notification triggers with retries
@@ -315,6 +318,9 @@ jobs:
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
+
+      - name: Preserve deployed Creative reporting source settings
+        run: node functions/scripts/prepare-creative-release.mjs
 
       - name: Deploy shared Firestore and Storage rules
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only firestore:rules,firestore:indexes,storage --non-interactive

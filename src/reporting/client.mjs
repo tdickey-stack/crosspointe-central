@@ -46,7 +46,12 @@ function exampleData() {
       observations: privateHistory.observations.map((row) => ({ ...row })),
     };
   const weeks = [
+    ['2025-11-09', 197, 205, 67, 17100],
+    ['2025-11-16', 195, 213, 69, 17400],
+    ['2025-11-23', 198, 206, 66, 17800],
     ['2025-11-30', 196, 211, 65, 17250],
+    ['2026-11-08', 209, 220, 72, 18400],
+    ['2026-11-15', 207, 218, 74, 18500],
     ['2026-11-22', 207, 217, 71, 17400],
     ['2026-11-29', 211, 225, 75, 18000],
   ];
@@ -222,7 +227,7 @@ export function exampleClient() {
           }
         }
       } else if (request.action === 'metric') {
-        const m = canonicalMetricLabels(request.metric);
+        const m = canonicalMetricLabels({ featured: false, boards: [], ...request.metric });
         const id = ('custom-' + m.ministry + '-' + m.name)
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
@@ -237,7 +242,7 @@ export function exampleClient() {
         const metric = { ...m, id, revision: 1 };
         data.metrics.push(metric);
         result = { metric };
-      } else if (request.action === 'placement') {
+      } else if (request.action === 'placement' || request.action === 'features') {
         const metric = data.metrics.find((m) => m.id === request.metricId);
         if (!metric || (metric.revision || 0) !== request.expectedRevision)
           throw Object.assign(
@@ -246,8 +251,9 @@ export function exampleClient() {
           );
         const next = canonicalMetricLabels({
           ...metric,
-          boards: request.boards,
-          featured: request.featured,
+          ...(request.action === 'features'
+            ? { scoreboardFeatures: { ministry: request.ministry, church: request.church } }
+            : { boards: request.boards, featured: request.featured, scoreboardFeatures: request.scoreboardFeatures }),
           revision: (metric.revision || 0) + 1,
         });
         if (isFinanceMetric(metric) || isFinanceMetric(next)) next.finance = true;

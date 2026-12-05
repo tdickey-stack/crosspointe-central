@@ -333,6 +333,7 @@ function Workspace({ client, auth }) {
               observations={[...snapshot.previous, ...snapshot.observations]}
               selectedDate={date}
               today={today}
+              onWrite={write}
               creativeSources={snapshot.creativeSources}
               access={snapshot.access}
             />

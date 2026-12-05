@@ -3,6 +3,8 @@ import {
   creativeMetricChannel, isCreativeEngagementMetric, isCreativeMetricId, isCreativeNetMetric,
 } from '../../functions/reporting/creative-model.js';
 import {
+  boardKey,
+  WHOLE_CHURCH_BOARD,
   isFinanceMetric,
   isMetricDate,
   isMetricValue,
@@ -12,6 +14,7 @@ import {
 import { precedingSunday } from './client.mjs';
 import { lastClosedMonthEnd, monthLabel } from './comparisons.mjs';
 import { canEditReportMetric, canViewReportMetric, formatReportValue, reportGroup } from './history.mjs';
+import { choicesFor, FeatureChoices } from './ScoreboardPlacement.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
 
@@ -276,8 +279,10 @@ function MetricManager({ metrics, onWrite, access }) {
   const [ministry, setMinistry] = useState('');
   const [unit, setUnit] = useState('count');
   const [cadence, setCadence] = useState('weekly');
-  const [boards, setBoards] = useState('Whole Church');
-  const [featured, setFeatured] = useState(true);
+  const [boards, setBoards] = useState('');
+  const [featured, setFeatured] = useState(false);
+  const [choices, setChoices] = useState({ ministry: false, church: false });
+  const owner = metrics.find((m) => m.id === id)?.ministry ?? ministry.trim();
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -286,8 +291,9 @@ function MetricManager({ metrics, onWrite, access }) {
     const m = metrics.find((m) => m.id === id);
     setId(id);
     setRevision(m?.revision ?? 0);
-    setBoards(m ? m.boards.join(', ') : 'Whole Church');
-    setFeatured(m?.featured ?? true);
+    setBoards(m ? m.boards.filter((board) => ![boardKey(m.ministry), boardKey(WHOLE_CHURCH_BOARD)].includes(boardKey(board))).join(', ') : '');
+    setFeatured(m?.featured ?? false);
+    setChoices(m ? choicesFor(m) : { ministry: false, church: false });
     setNotice('');
     setError('');
   }
@@ -297,14 +303,18 @@ function MetricManager({ metrics, onWrite, access }) {
     setError('');
     setBusy(true);
     try {
-      const list = boardsFor(boards);
+      const list = boardsFor(boards).filter((board) => ![boardKey(owner), boardKey(WHOLE_CHURCH_BOARD)].includes(boardKey(board)));
+      const placement = {
+        boards: [...list, ...(choices.ministry && owner ? [owner] : []), ...(choices.church ? [WHOLE_CHURCH_BOARD] : [])],
+        featured: list.length ? featured : choices.ministry || choices.church,
+        scoreboardFeatures: choices,
+      };
       const payload = id
         ? {
             action: 'placement',
             metricId: id,
             expectedRevision: revision,
-            boards: list,
-            featured,
+            ...placement,
           }
         : {
             action: 'metric',
@@ -313,8 +323,7 @@ function MetricManager({ metrics, onWrite, access }) {
               ministry: ministry.trim(),
               unit,
               cadence,
-              featured,
-              boards: list,
+              ...placement,
             },
           };
       const result = await onWrite(payload);
@@ -322,6 +331,7 @@ function MetricManager({ metrics, onWrite, access }) {
       else {
         setName('');
         setMinistry('');
+        select('');
       }
       setNotice(
         id
@@ -412,25 +422,15 @@ function MetricManager({ metrics, onWrite, access }) {
               </label>
             </div>
           )}
-          <label>
-            Scoreboard tabs
-            <input
-              value={boards}
-              onChange={(e) => setBoards(e.target.value)}
-              aria-describedby="board-hint"
-            />
-          </label>
-          <small id="board-hint">
-            Separate tab names with commas. A new name creates a tab.
-          </small>
-          <label className="rp-check">
-            <input
-              type="checkbox"
-              checked={featured}
-              onChange={(e) => setFeatured(e.target.checked)}
-            />
-            Feature on the staff scoreboard
-          </label>
+          <FeatureChoices ministry={owner} choices={choices} onChange={setChoices} />
+          <small>Every measure is available in Coach Mode.</small>
+          <details className="rp-other-tabs">
+            <summary>Additional scoreboard tabs</summary>
+            <label>Other tab names<input value={boards} onChange={(e) => setBoards(e.target.value)} /></label>
+            <small>Separate tab names with commas. A new name creates a tab.</small>
+            <label className="rp-check"><input type="checkbox" checked={featured}
+              onChange={(e) => setFeatured(e.target.checked)} />Feature on these additional tabs</label>
+          </details>
           <button className="reporting-primary">
             {busy ? 'Saving…' : id ? 'Save placement' : 'Create measure'}
           </button>

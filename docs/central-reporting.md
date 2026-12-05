@@ -1,10 +1,16 @@
 # Central Reporting and Central Scoreboard
 
-The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same metric definitions and dated observations. A Central admin can grant Scoreboard viewing, Reporting editing or management, and Stewardship access individually in Admin Users. Giving figures require the Reporting stewardship permission. Coach Mode shows the metrics assigned to the selected tab and available to the signed-in staff member.
+The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same metric definitions and dated observations. A Central admin can grant Scoreboard viewing, Reporting editing or management, and Stewardship access individually in Admin Users. Giving figures require the Reporting stewardship permission. Whole Church Coach Mode includes every measure the signed-in staff member can view. Each ministry’s Coach Mode includes all its measures.
 
 ## Try the working model
 
 Run `npm run build:reporting -- /tmp/central-scoreboard-preview.html` from the repository root with dependencies installed. Open the resulting HTML file locally. Its Reporting and Scoreboard screens share practice data in the browser. Giving numbers in the preview are illustrative. On a local Hosting emulator the same preview is available at `/scoreboard?preview=1`. Authenticated Hosting uses the reporting API and Firestore. The live store starts empty.
+
+## Choose featured measures
+
+New measures start in Coach Mode. In **Scoreboard → Coach Mode**, select a measure, then use **Scoreboard placement** to feature it on its ministry scoreboard, Whole Church, both, or neither. Save the placement to update Player Mode. Reports and history stay in Coach Mode. Previously featured measures keep their placement until someone changes it. Reporting admins can also choose the placements in **Reporting → Manage measures**.
+
+In **Admin Users**, grant the ministry leader Scoreboard Edit access and enter the ministry name under **Scoreboard ministries**. They can feature that ministry’s measures on either board. Reporting admins can manage all placements. Stewardship measures still require Stewardship editing access.
 
 ## Browse weekly reports
 
@@ -80,7 +86,9 @@ Run `npm run test:reporting` for reporting, workbook and workflow tests.
 
 In Player Mode, each reported weekly value can show the signed change from the prior week and from the same reporting week last year. Sundays are matched by their order in the year. Holidays such as Easter can fall in different reporting weeks. A missing comparison report leaves that change blank.
 
-Reported figures use neutral text. Each signed attendance, participation or Weekly Giving change is colored against the reference beside it. Green means more than 5% above that reference, amber includes both ends of the 5% band, and red means more than 5% below. A gain from the prior Sunday can show green alongside a red change from the yearly average. The default reference is the year-to-date weekly average. **Compare weekly values with** also offers the monthly average and prior week. A missing or nonpositive reference leaves the number neutral. An average needs at least two reports before it can color a weekly reading. The period follows the reporting Sunday, so a Friday in early December can still show the last Sunday in November against the November average. The same-week-last-year difference appears when both reports exist.
+Attendance and Weekly Giving default to the average of the latest four reporting Sundays through the selected cutoff, compared with the same four reporting Sundays last year. Each Sunday is matched by its ordinal within its own year. A comparison needs all four reports on both sides. A recorded zero counts. With missing Sundays the card shows the coverage and leaves the change unscored.
+
+The Sunday figure stays neutral. In the four-week view, the change between the averages uses the existing 5% comparison band. Prior-Sunday and single-Sunday year-over-year changes remain visible in neutral text. On Whole Church the attendance total carries the trend color when featured, and its component breakdown stays neutral. **Compare weekly values with** also offers the prior week, monthly average and yearly average. Budget status continues to compare giving with the actual reported budget.
 
 Open **Monthly and yearly averages** on an attendance or Weekly Giving card for the underlying averages, comparison with last year and number of weeks reported. A recorded zero contributes to the average. A missing report is excluded. Use **Previous month** to view the last completed calendar month.
 

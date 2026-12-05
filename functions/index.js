@@ -7938,6 +7938,17 @@ async function verifyAdminUserManagerAccess_(decodedToken) {
   };
 }
 
+function scoreboardMinistriesForWrite_(payload, previous = []) {
+  if (payload.scoreboardMinistries === undefined) return previous;
+  const names = payload.scoreboardMinistries;
+  if (!Array.isArray(names) || names.length > 80 || names.some((name) =>
+    typeof name !== "string" || !name.trim() || name.trim().length > 60)) {
+    throw createAdminUserManagementError_("invalid-admin-permissions",
+        "Enter ministry names of up to 60 characters each.");
+  }
+  return [...new Set(names.map((name) => name.trim()))];
+}
+
 async function upsertAdminUserRecord_(manager, requestBody, request) {
   const payload = requestBody && typeof requestBody === "object" ?
     requestBody :
@@ -8074,6 +8085,9 @@ async function upsertAdminUserRecord_(manager, requestBody, request) {
     photoUrl: nextPhotoUrl,
     active: payload.active !== false,
     roleIds: nextRoleIds,
+    scoreboardMinistries: scoreboardMinistriesForWrite_(
+        payload, existingData.scoreboardMinistries,
+    ),
     pageAccess: nextPageAccess,
     createdAt: existingData.createdAt ||
       admin.firestore.FieldValue.serverTimestamp(),
@@ -8166,6 +8180,9 @@ async function upsertPendingAdminInvite_(
 
   await inviteRef.set({
     invitedEmail: requestedEmail,
+    scoreboardMinistries: scoreboardMinistriesForWrite_(
+        payload, existingData.scoreboardMinistries,
+    ),
     displayName: nextDisplayName,
     active: payload.active !== false,
     pageAccess: nextPageAccess,
@@ -8411,6 +8428,9 @@ async function claimAdminInvite_(decodedToken, requestBody) {
           "",
       ).trim(),
       active: inviteData.active !== false,
+      scoreboardMinistries: scoreboardMinistriesForWrite_(
+          inviteData, existingUserData.scoreboardMinistries,
+      ),
       roleIds: Array.isArray(existingUserData.roleIds) ?
         existingUserData.roleIds :
         [],
@@ -8577,6 +8597,7 @@ function normalizeManagedAdminUserResponse_(docSnapshot) {
     photoUrl: String(data.photoUrl || "").trim(),
     active: data.active === true,
     roleIds: Array.isArray(data.roleIds) ? data.roleIds : [],
+    scoreboardMinistries: data.scoreboardMinistries || [],
     pageAccess: normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
         createManagedAdminPageAccessTemplate_("none"),
@@ -8598,6 +8619,7 @@ function normalizeManagedAdminInviteResponse_(docSnapshot) {
     photoUrl: "",
     active: data.active !== false,
     roleIds: [],
+    scoreboardMinistries: data.scoreboardMinistries || [],
     pageAccess: normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
         createManagedAdminPageAccessTemplate_("none"),

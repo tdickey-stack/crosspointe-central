@@ -259,6 +259,12 @@ test("uses deterministic custom metric identity and manages board placement by r
   const create = (token, metric = customMetric) => post(token, {action: "metric", metric});
   assert.equal((await create("editor")).status, 403);
   assert.equal((await create("admin", {...customMetric, cadence: "daily"})).status, 400);
+  const coachOnly = await create("admin", {
+    name: "Volunteer follow-ups", ministry: "Groups", cadence: "weekly", unit: "count",
+  });
+  assert.equal(coachOnly.status, 200);
+  assert.equal(coachOnly.body.metric.featured, false);
+  assert.deepEqual(coachOnly.body.metric.boards, []);
   const first = await create("admin", {...customMetric, id: "baptisms", derived: true});
   assert.equal(first.status, 200);
   const {metric} = first.body;
@@ -305,4 +311,32 @@ test("retains finance protection after a metric is removed from the Stewardship 
   const viewer = (await request("viewer")).body;
   assert.equal(viewer.metrics.some((metric) => metric.id === id), false);
   assert.equal(viewer.observations.some((record) => record.metricId === id), false);
+});
+
+test("ministry leaders feature their own measures independently while history and restricted measures stay protected", async () => {
+  const {firestore, post, request, save} = fixture();
+  const profile = firestore.records.get(profilePath + "editor");
+  profile.pageAccess.scoreboard = "edit";
+  profile.scoreboardMinistries = ["groups", "Stewardship"];
+  const change = (uid, opts = {}) => post(uid, {action: "features", metricId: "group-memberships",
+    expectedRevision: 0, ministry: false, church: true, ...opts});
+  assert.equal((await change("viewer")).status, 403);
+  assert.equal((await change("editor", {metricId: "first-service"})).status, 403);
+  assert.equal((await change("editor", {metricId: "offering"})).status, 403);
+  assert.equal((await change("editor", {church: "true"})).status, 400);
+  assert.equal((await save("editor", row("group-memberships", 72))).status, 200);
+  const first = await change("editor");
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.body.metric.scoreboardFeatures, {ministry: false, church: true});
+  assert.equal((await change("editor")).body.metric.revision, 1);
+  assert.equal((await change("editor", {ministry: true})).status, 409);
+  assert.equal((await change("editor", {expectedRevision: 1, church: false})).status, 200);
+  const report = (await request("viewer")).body;
+  assert.deepEqual(report.metrics.find((m) => m.id === "group-memberships").scoreboardFeatures,
+      {ministry: false, church: false});
+  assert.equal(report.observations.find((r) => r.metricId === "group-memberships").value, 72);
+  const legacy = await post("admin", {action: "placement", metricId: "group-memberships",
+    expectedRevision: 2, featured: true, boards: ["Groups"]});
+  assert.equal(legacy.status, 200);
+  assert.ok(!legacy.body.metric.scoreboardFeatures);
 });

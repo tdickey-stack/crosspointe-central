@@ -219,7 +219,7 @@
 
 .scoreboard-total > strong,
 .scoreboard-metric > strong,
-.scoreboard-attendance-details dd:not(.scoreboard-reading-changes) {
+.scoreboard-attendance-details dd:not(.scoreboard-reading-changes, .scoreboard-detail-average) {
   font-variant-numeric: tabular-nums;
   font-weight: 750;
   letter-spacing: -0.055em;
@@ -278,7 +278,7 @@
   color: var(--score-muted);
 }
 
-.scoreboard-attendance-details dd:not(.scoreboard-reading-changes) {
+.scoreboard-attendance-details dd:not(.scoreboard-reading-changes, .scoreboard-detail-average) {
   color: var(--score-ink);
   display: inline-block;
   font-size: clamp(1.6rem, 3vw, 2.15rem);
@@ -650,3 +650,25 @@
     margin-inline: 16px;
   }
 }
+
+.scoreboard-four-week {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  margin: 5px 0 7px;
+  font-size: .86rem;
+  letter-spacing: normal;
+  line-height: 1.4;
+}
+.scoreboard-four-week-label, .scoreboard-four-week > small { color: var(--score-muted); }
+.scoreboard-four-week > small { flex-basis: 100%; font-size: .76rem; }
+.scoreboard-attendance-details dd.scoreboard-detail-average { margin: 0; font-size: inherit; font-weight: 400; }
+.scoreboard-placement { padding: 16px 20px; margin-bottom: 12px; }
+.scoreboard-placement fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.scoreboard-placement legend { padding: 0; font-size: .9rem; font-weight: 700; }
+.scoreboard-placement .reporting-primary { margin-top: 8px; }
+.rp-feature-choices { display: grid; gap: 6px; margin: 9px 0; }
+.rp-feature-choices .rp-check { display: flex; align-items: center; gap: 8px; font-size: .85rem; }
+.rp-other-tabs { margin: 12px 0; }
+.rp-other-tabs summary { cursor: pointer; }

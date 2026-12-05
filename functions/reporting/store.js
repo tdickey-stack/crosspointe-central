@@ -5,7 +5,10 @@ import {
   BUILTIN_METRICS,
   MAX_SAVE_ENTRIES,
   STEWARDSHIP_BOARD,
+  canFeatureMetric,
   canonicalMetricLabels,
+  featuredOnBoard,
+  WHOLE_CHURCH_BOARD,
   canonicalReportingTag,
   deriveReportingObservations,
   isFinanceMetric,
@@ -79,7 +82,18 @@ function validatePlacement(input) {
     const key = foldLabel(label);
     if (!boards.has(key)) boards.set(key, builtinBoardNames.get(key) || label);
   }
-  return {featured: input.featured, boards: [...boards.values()]};
+  const flags = input.scoreboardFeatures;
+  if (flags !== undefined && (!flags || typeof flags.ministry !== "boolean" ||
+      typeof flags.church !== "boolean")) {
+    throw invalid("Choose both scoreboard placements.");
+  }
+  const placement = {featured: input.featured, boards: [...boards.values()]};
+  if (flags) {
+    placement.scoreboardFeatures = {
+      ministry: flags.ministry, church: flags.church,
+    };
+  }
+  return placement;
 }
 
 function metricIdentity(ministry, name) {
@@ -104,7 +118,7 @@ function validateCustomMetric(input) {
     ),
     unit: input.unit,
     cadence: input.cadence,
-    ...validatePlacement(input),
+    ...validatePlacement({featured: false, boards: [], ...input}),
     revision: 1,
   };
   return {id: customMetricId(metric.ministry, metric.name), ...metric};
@@ -156,10 +170,11 @@ function readMetric(id, snapshot) {
   const stored = snapshot && snapshot.data();
   const builtin = builtinMetrics.get(id);
   if (!stored) return builtin;
-  const {name, ministry, cadence, unit, featured, boards, revision} =
-    {...builtin, ...stored};
+  const {name, ministry, cadence, unit, featured, boards, revision,
+    scoreboardFeatures} = {...builtin, ...stored};
   return canonicalMetricLabels({
     id, name, ministry, cadence, unit, featured, boards, revision,
+    ...(scoreboardFeatures ? {scoreboardFeatures} : {}),
     ...(builtin && builtin.derived ? {derived: true} : {}),
     ...(builtin?.description ? {description: builtin.description} : {}),
     ...(stored.finance === true ? {finance: true} : {}),
@@ -339,7 +354,12 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   async function updatePlacement(input, actor, getManageAccess) {
     const metricId = validateMetricId(input.metricId);
     const expectedRevision = validateRevision(input.expectedRevision);
-    const placement = validatePlacement(input);
+    const featureChange = input.action === "features";
+    const placement = featureChange ? null : validatePlacement(input);
+    if (featureChange && (typeof input.church !== "boolean" ||
+        typeof input.ministry !== "boolean")) {
+      throw invalid("Choose the scoreboards for this metric.");
+    }
     const ref = metrics.doc(metricId);
     return firestore.runTransaction(async (transaction) => {
       const access = await getManageAccess(transaction);
@@ -349,14 +369,33 @@ export function createReportingStore(firestore, today = currentReportingDate) {
             "This metric could not be found.");
       }
 
-      const next = {...current, ...placement};
+      if (featureChange && !canFeatureMetric(access, current)) {
+        throw new ReportingError(403, "reporting-placement-forbidden",
+            "You can feature measures for your assigned ministries.");
+      }
+      const unchangedFeatures = featureChange &&
+        featuredOnBoard(current, WHOLE_CHURCH_BOARD) === input.church &&
+        featuredOnBoard(current, current.ministry) === input.ministry;
+      const next = featureChange ? {...current, scoreboardFeatures: {
+        ministry: input.ministry, church: input.church,
+      }} : {...current, ...placement};
+      // Older clients replace both feature choices in a full placement edit.
+      if (!featureChange && !placement.scoreboardFeatures &&
+          current.scoreboardFeatures) {
+        next.scoreboardFeatures = null;
+      }
       if (isFinanceMetric(current) || isFinanceMetric(next)) {
         if (!access.financeEdit) throw financeForbidden();
         next.finance = true;
       }
       const sameBoards = current.boards.length === next.boards.length &&
         current.boards.every((board, index) => next.boards[index] === board);
-      if (current.featured === next.featured && sameBoards) {
+      const before = current.scoreboardFeatures;
+      const after = next.scoreboardFeatures;
+      if (unchangedFeatures || (!featureChange &&
+          before?.church === after?.church &&
+          before?.ministry === after?.ministry &&
+          current.featured === next.featured && sameBoards)) {
         return current;
       }
       if (current.revision !== expectedRevision) {

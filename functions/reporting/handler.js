@@ -46,6 +46,8 @@ function getAccess(snapshot, actor) {
   const reportingView = viewLevels.includes(permissions.reporting);
   const scoreboardView = viewLevels.includes(permissions.scoreboard);
   const edit = editLevels.includes(permissions.reporting);
+  const canPlace = editLevels.includes(permissions.scoreboard) &&
+    Array.isArray(user.scoreboardMinistries);
   return {
     view: reportingView || scoreboardView,
     reportingView,
@@ -54,6 +56,9 @@ function getAccess(snapshot, actor) {
     finance: viewLevels.includes(permissions.reportingFinance),
     financeEdit: edit && editLevels.includes(permissions.reportingFinance),
     manage: permissions.reporting === "admin",
+    ...(canPlace ? {scoreboardMinistries: user.scoreboardMinistries.filter(
+        (name) => typeof name === "string",
+    )} : {}),
   };
 }
 
@@ -111,6 +116,10 @@ export function createReportingHandler({firestore, auth}) {
         const saved = await store.save(body.entries, actor,
             getTransactionAccess("edit"));
         response.status(200).json(saved);
+      } else if (body.action === "features") {
+        const metric = await store.updatePlacement(body, actor,
+            getTransactionAccess("view"));
+        response.status(200).json({metric});
       } else if (body.action === "metric" || body.action === "placement") {
         requireAccess(access, "manage");
         const getManageAccess = getTransactionAccess("manage");

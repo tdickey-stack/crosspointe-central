@@ -295,3 +295,15 @@ test('baptisms uses in-year snapshot dates and leaves year-end-only prior data o
   const full = comparePeriods(metric('baptisms'), data, '2026-12-05', 'year', true);
   assert.equal(full.priorYear.value, 60);
 });
+
+test('four-Sunday windows require four exact matches in each year, including zero, across January', async () => {
+  const {fourSundayComparison} = await import('../src/reporting/comparisons.mjs');
+  const rows = ['2025-12-21', '2025-12-28', '2026-01-04', '2026-01-11',
+    '2024-12-22', '2024-12-29', '2025-01-05', '2025-01-12']
+    .map((date, i) => ({date, value: i * 2}));
+  const future = {date: '2026-01-18', value: 999};
+  assert.deepEqual(fourSundayComparison([...rows, future], '2026-01-14'), {
+    current: {reported: 4, value: 3}, prior: {reported: 4, value: 11},
+  });
+  assert.deepEqual(fourSundayComparison(rows.slice(0, 7), '2026-01-14').prior, {reported: 3, value: null});
+});

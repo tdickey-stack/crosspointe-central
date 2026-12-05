@@ -124,6 +124,31 @@ export const BUILTIN_METRICS = [
   ...CREATIVE_METRICS,
 ];
 
+export function boardKey(name) {
+  return canonicalReportingTag(name || "").normalize("NFKC").trim()
+      .replace(/’/g, "'").replace(/\s+/g, " ").toLowerCase();
+}
+
+export function featuredOnBoard(metric, board) {
+  const key = boardKey(board);
+  if (metric.scoreboardFeatures) {
+    if (key === boardKey(WHOLE_CHURCH_BOARD)) {
+      return metric.scoreboardFeatures.church;
+    }
+    if (key === boardKey(metric.ministry)) {
+      return metric.scoreboardFeatures.ministry;
+    }
+  }
+  return metric.featured &&
+    metric.boards.some((name) => boardKey(name) === key);
+}
+
+export function canFeatureMetric(access, metric) {
+  if (!access || (isFinanceMetric(metric) && !access.financeEdit)) return false;
+  return access.manage || (access.scoreboardMinistries || []).some((name) =>
+    boardKey(name) === boardKey(metric.ministry));
+}
+
 export function reportingMetricAliases(metric) {
   return metric.id === "offering" ? [legacyWeeklyOffering] : [];
 }

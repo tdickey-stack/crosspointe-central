@@ -15203,6 +15203,13 @@
       "Outside email addresses are supported. The recipient must confirm the invitation ",
       "using a Google account with this exact email address.",
       "</p>",
+      renderAdminInputField_({
+        label: "Scoreboard ministries",
+        field: "admin-user.scoreboardMinistries",
+        value: adminState.adminUsersDraft.scoreboardMinistries || "",
+        placeholder: "Worship, Groups",
+      }),
+      "<small>With Scoreboard Edit access, this person can feature measures from these ministries.</small>",
       "<label class=\"central-admin-team-status\">",
       "<input type=\"checkbox\" data-admin-field=\"admin-user.active\"",
       adminState.adminUsersDraft.active ? " checked" : "",
@@ -29052,6 +29059,7 @@
       active: source.active === true,
       roleIds: Array.isArray(source.roleIds) ? source.roleIds.slice() : [],
       pageAccess: normalizeAdminUserPageAccess_(source.pageAccess),
+      scoreboardMinistries: Array.isArray(source.scoreboardMinistries) ? source.scoreboardMinistries : [],
       inviteStatus: String(source.inviteStatus || "").trim().toLowerCase(),
       inviteExpiresAt: String(source.inviteExpiresAt || "").trim(),
       inviteSentAt: String(source.inviteSentAt || "").trim(),
@@ -29177,6 +29185,7 @@
       email: nextItem.email || "",
       displayName: nextItem.displayName || "",
       active: !!nextItem.active,
+      scoreboardMinistries: nextItem.scoreboardMinistries.join(", "),
       pageAccess: normalizeAdminUserPageAccess_(nextItem.pageAccess),
     };
     adminState.adminUsersError = "";
@@ -29197,6 +29206,7 @@
       email: String(draft.email || "").trim().toLowerCase(),
       displayName: String(draft.displayName || "").trim(),
       active: !!draft.active,
+      scoreboardMinistries: String(draft.scoreboardMinistries || "").split(",").map(function(s) { return s.trim(); }).filter(Boolean),
       pageAccess: normalizeAdminUserPageAccess_(draft.pageAccess),
     };
   }
@@ -29219,6 +29229,7 @@
       email: String(payload.email || "").trim().toLowerCase(),
       displayName: String(payload.displayName || "").trim(),
       active: !!payload.active,
+      scoreboardMinistries: String(payload.scoreboardMinistries || "").trim(),
       pageAccess: pageAccess,
     };
   }

@@ -39,7 +39,7 @@ function render(observations, access = {finance: true}, metrics = BUILTIN_METRIC
   const Display = baseline || view ? loadScoreboard({
     ...React,
     useState(initial) {
-      return React.useState((initial === 'player' && view) || (initial === 'year' && baseline) || initial);
+      return React.useState((initial === 'player' && view) || (initial === 'four-week' && baseline) || initial);
     },
   }).default : Scoreboard;
   return renderToStaticMarkup(React.createElement(Display, {metrics, observations, selectedDate: friday, access}));
@@ -242,7 +242,7 @@ test('weekly comparison selector applies to featured weekly readings only', () =
   for (const label of ['Prior week', 'Monthly average', 'Yearly average']) {
     assert.ok(markup.includes('>' + label + '</option>'));
   }
-  assert.match(markup, /<option value="year" selected="">Yearly average<\/option>/);
+  assert.match(markup, /<option value="four-week" selected="">4-week average vs. last year<\/option>/);
   const annual = render([row('baptisms', friday, 53)], undefined, [findMetric('baptisms')]);
   assert.doesNotMatch(annual, /Compare weekly values with/);
   assert.match(annual, /Baptisms YTD/);
@@ -313,7 +313,7 @@ test('weekly giving can beat the previous Sunday while trending below its select
     row('offering', '2026-11-22', 16000), row('offering', sunday, 19000),
     ...['01-04', '01-11', '01-18', '01-25', '02-01', '02-08'].map((date) => row('offering', '2026-' + date, 0)),
   ];
-  const yearly = articleWith(render(observations), 'Weekly Giving');
+  const yearly = articleWith(render(observations, undefined, undefined, 'year'), 'Weekly Giving');
   assert.equal(headlineValue(yearly, 'Weekly Giving'), '$19,000');
   assert.match(visibleText(yearly), /\+\$11,555\.56 vs\. 2026 avg\. \(\$7,444\.44\)/);
   assertNumberStatus(yearly, '−$1,500', 'bad');
@@ -338,7 +338,8 @@ test('an unavailable selected benchmark leaves the headline neutral without borr
     const card = articleWith(render(observations, undefined, undefined, baseline), 'Weekly Giving');
     assert.doesNotMatch(headlineValue(card, 'Weekly Giving'), /data-score-status/);
     assert.doesNotMatch(card, /scoreboard-status-label/);
-    assertNumberStatus(card, '−$100', 'bad');
+    if (baseline) assertNumberStatus(card, '−$100', 'bad');
+    else assert.doesNotMatch(card, /data-score-status/);
   }
   for (const baseline of [0, -20]) {
     const card = articleWith(render([
@@ -450,4 +451,30 @@ test('Coach shows raw reported values and the scope of the selected metric', () 
   assert.match(markup, /<td>300<\/td>/);
   assert.ok(visibleText(markup).includes(groupMembers.description));
   assert.doesNotMatch(markup, /data-score-status|scoreboard-delta|Compare weekly values with/);
+});
+
+test('the default colors a complete four-week trend and gives neutral context for a single Sunday', () => {
+  const obs = ['2026-11-08','2026-11-15','2026-11-22','2026-11-29',
+    '2025-11-09','2025-11-16','2025-11-23','2025-11-30'].map((date, i) =>
+    row('offering', date, [120, 120, 120, 80, 100, 100, 100, 100][i]));
+  const card = articleWith(render(obs), 'Weekly Giving');
+  assertNumberStatus(card, '+$10', 'good');
+  assert.match(card, /4-week average<\/span><b>\$110/);
+  assert.match(visibleText(card), /−\$40 vs\. prior Sunday/);
+  assert.doesNotMatch(card, /data-score-status="bad"/);
+  const partial = articleWith(render(obs.slice(0, 7)), 'Weekly Giving');
+  assert.match(visibleText(partial), /4\/4 recent Sundays reported · 3\/4 last year/);
+  assert.doesNotMatch(partial, /data-score-status/);
+});
+
+test('Whole Church Coach Mode includes unfeatured measures and honors Stewardship access', () => {
+  const metric = {id: 'unfeatured', name: 'New group hosts', ministry: 'Groups', boards: [], featured: false,
+    cadence: 'weekly', unit: 'count'};
+  const metrics = [...BUILTIN_METRICS, metric];
+  assert.doesNotMatch(render([], {finance: false}, metrics), /New group hosts/);
+  const coach = render([], {finance: false}, metrics, undefined, 'coach');
+  assert.match(coach, /New group hosts/);
+  assert.doesNotMatch(coach, /Weekly Giving/);
+  const featured = {...metric, scoreboardFeatures: {ministry: false, church: true}};
+  assert.match(render([], {finance: false}, [...BUILTIN_METRICS, featured]), /New group hosts/);
 });

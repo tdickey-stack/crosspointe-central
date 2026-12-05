@@ -110,6 +110,18 @@ function sundayLastYear(sunday) {
   return match <= lastOfYear(priorYearStart) ? match : null;
 }
 
+export function fourSundayComparison(points, cutoff) {
+  const end = reportingSunday(cutoff);
+  const dates = [3, 2, 1, 0].map((weeks) => shiftDays(end, -7 * weeks));
+  const values = new Map(points.map(({ date, value }) => [date, value]));
+  function average(dates) {
+    const reported = dates.filter((date) => date && values.has(date));
+    return { reported: reported.length, value: reported.length === 4
+      ? reported.reduce((sum, date) => sum + values.get(date), 0) / 4 : null };
+  }
+  return { current: average(dates), prior: average(dates.map(sundayLastYear)) };
+}
+
 function lastYearRange(range, period, weekly, firstReportDate = firstSunday) {
   if (period === 'week') {
     const start = sundayLastYear(range.start);

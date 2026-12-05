@@ -24,9 +24,9 @@ export function choicesFor(metric) {
   return { ministry: !!featuredOnBoard(metric, metric.ministry), church: !!featuredOnBoard(metric, WHOLE_CHURCH_BOARD) };
 }
 
-export default function ScoreboardPlacement({ metric, onWrite }) {
+export default function ScoreboardPlacement({ metric, onWrite, onViewPlayer }) {
   const [draft, setDraft] = useState(null);
-  const [message, setMessage] = useState('');
+  const [savedBoards, setSavedBoards] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const saved = choicesFor(metric);
@@ -36,9 +36,12 @@ export default function ScoreboardPlacement({ metric, onWrite }) {
     setBusy(true);
     setError('');
     try {
-      await onWrite({ action: 'features', metricId: metric.id, expectedRevision: draft.revision, ...choices });
+      const { metric: committed } = await onWrite({ action: 'features', metricId: metric.id, expectedRevision: draft.revision, ...choices });
+      const destinations = boardKey(metric.ministry) === boardKey(WHOLE_CHURCH_BOARD)
+        ? [WHOLE_CHURCH_BOARD] : [metric.ministry, WHOLE_CHURCH_BOARD];
+      setSavedBoards(destinations.filter((board) =>
+        featuredOnBoard(metric, board) !== featuredOnBoard(committed, board)));
       setDraft(null);
-      setMessage('Scoreboard placement saved.');
     } catch (err) {
       if (err.status === 409) setDraft(null);
       setError(err.message);
@@ -51,7 +54,7 @@ export default function ScoreboardPlacement({ metric, onWrite }) {
       <fieldset disabled={busy}>
         <legend>Scoreboard placement</legend>
         <FeatureChoices ministry={metric.ministry} choices={choices} onChange={(next) => {
-          setMessage('');
+          setSavedBoards(null);
           setError('');
           setDraft({ choices: next, revision: draft?.revision ?? metric.revision ?? 0 });
         }} />
@@ -59,7 +62,11 @@ export default function ScoreboardPlacement({ metric, onWrite }) {
           {busy ? 'Saving…' : 'Save placement'}
         </button>
       </fieldset>
-      {message && <p role="status">{message}</p>}
+      {savedBoards && <p role="status">Scoreboard placement saved.</p>}
+      {savedBoards?.length > 0 && <div className="scoreboard-boards">
+        {savedBoards.map((board) => <button key={board} type="button"
+          onClick={() => onViewPlayer(board)}>View {board} in Player Mode</button>)}
+      </div>}
       {error && <p role="alert" className="rp-error">{error}</p>}
     </form>
   );

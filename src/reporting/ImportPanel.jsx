@@ -29,18 +29,20 @@ function PreviewTable({rows, approvals, batchKeys, onApprovalChange}) {
           <tr><th scope="col">Date</th><th scope="col">Metric</th><th scope="col">Saved value</th><th scope="col">Workbook value</th><th scope="col">Import action</th></tr>
         </thead>
         <tbody>
-          {rows.map(({key, metric, values, previous, action, approvalKey, entry}) => {
+          {rows.map(({key, metric, values, sources, previous, action, approvalKey, entry}) => {
             const date = formatDate.format(new Date(entry.date + "T12:00:00Z"));
             return (
               <tr key={key}>
                 <td><time dateTime={entry.date}>{date}</time></td>
                 <th scope="row">{metric.name}</th>
                 <td>{displayValue(previous?.value, metric.unit)}</td>
-                <td>{values.map((value) => displayValue(value, metric.unit)).join(" / ")}</td>
+                <td>{values.map((value) => displayValue(value, metric.unit)).join(" / ")}
+                  {sources.map((source) => <div key={source}><small>{source}</small></div>)}
+                </td>
                 <td>
                   {action === "add" && (batchKeys.has(key) ? "Add" : "Next batch")}
                   {action === "same" && "Already saved"}
-                  {action === "ambiguous" && "Workbook values disagree"}
+                  {action === "ambiguous" && (sources.length > 1 ? "Workbook sources disagree" : "Workbook values disagree")}
                   {action === "replace" && (
                     <label className="reporting-import-replacement">
                       <input
@@ -67,6 +69,7 @@ export default function ImportPanel({
   metrics,
   observations,
   selectedDate,
+  today = currentReportingDate(),
   observationsYear = selectedDate.slice(0, 4),
   observationsReady = true,
   onDateChange,
@@ -82,7 +85,6 @@ export default function ImportPanel({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [savedMessage, setSavedMessage] = useState("");
-  const today = currentReportingDate();
   const validWeeklyDate = isReportingSunday(weeklyDate) && weeklyDate <= today;
   const eligible = useMemo(() => workbook && eligibleWorkbookObservations(workbook, {
     metrics,
@@ -222,7 +224,7 @@ export default function ImportPanel({
           </label>
         )}
       </div>
-      {!workbook && !reading && <p>Choose a weekly attendance report, an annual budget and attendance workbook, the Creative tracker, or a worksheet with Date, Metric, and Value in the first row. Creative imports use completed months from the Monthly history tab. Use a metric’s name or ID. For percentages, enter an Excel percentage or a number from 0 to 100.</p>}
+      {!workbook && !reading && <p>Choose a weekly attendance report, an annual budget and attendance workbook, the Creative tracker, or a worksheet with Date, Metric, and Value in the first row. An optional Source column identifies the original report. Creative imports use completed months from the Monthly history tab. Use a metric’s name or ID. For percentages, enter an Excel percentage or a number from 0 to 100.</p>}
       {reading && <p role="status">Reading workbook…</p>}
       {!!workbook?.correctedYears?.length && <p>Dates use the budget year in the workbook header. The month and day sequence was verified against that year's Sundays.</p>}
       {!!fileName && <p>Previewing <strong>{fileName}</strong></p>}
@@ -233,6 +235,7 @@ export default function ImportPanel({
       {years.has(year) && !ready && <p role="status">Loading saved values for {year}…</p>}
       {eligible?.invalid > 0 && <p>{plural(eligible.invalid, "workbook entry")} had missing or invalid report data.</p>}
       {eligible?.unavailable > 0 && <p>{plural(eligible.unavailable, "workbook value")} matched a metric unavailable for import.</p>}
+      {eligible?.openMonth > 0 && <p>{plural(eligible.openMonth, "Creative value")} can be imported after the month closes.</p>}
       {eligible && !eligible.entries.length && (!workbook.weekly.length || validWeeklyDate) && <p>No report values are available to import.</p>}
       {rows.length > 0 && (
         <>

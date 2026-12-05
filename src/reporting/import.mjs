@@ -1,4 +1,5 @@
 import {Inflate} from "fflate";
+import {isCreativeMetricId} from "../../functions/reporting/creative-model.js";
 import {
   BUILTIN_METRICS,
   isFinanceMetric,
@@ -351,22 +352,30 @@ function readWeeklyRows(rows, result) {
   }
 }
 
+function excelSource(value) {
+  if (value == null || (typeof value === "string" && !value.trim())) return "excel";
+  if (typeof value !== "string" || /\p{Cc}/u.test(value)) return undefined;
+  const source = "Excel · " + value.normalize("NFKC").trim().replace(/\s+/g, " ");
+  return source.length <= 240 ? source : undefined;
+}
+
 function readMetricRows(rows, columns, date1904, today, result) {
   for (const {number, cells, percentColumns} of rows) {
     if (number <= 1 || !present(cells[columns.value])) continue;
     const date = workbookDate(cells[columns.date], date1904);
     if (date > today) continue;
     const metricName = normalText(cells[columns.metric]);
-    if (!date || !metricName) {
+    const source = excelSource(cells[columns.source]);
+    if (!date || !metricName || !source) {
       result.invalid += 1;
       continue;
     }
-    result.dated.push({date, metricName, value: cells[columns.value], percentFormatted: percentColumns?.includes(columns.value)});
+    result.dated.push({date, metricName, source, value: cells[columns.value], percentFormatted: percentColumns?.includes(columns.value)});
   }
 }
 
 export function extractWorkbookObservations(workbook, today = currentReportingDate()) {
-  const result = {dated: [], weekly: [], invalid: 0, recognized: 0, correctedYears: []};
+  const result = {dated: [], weekly: [], invalid: 0, recognized: 0, correctedYears: [], today};
   for (const {name, rows} of workbook.sheets) {
     const heading = rows.find(({number}) => number === 1)?.cells ?? {};
     const labels = rows.find(({number}) => number === 2)?.cells ?? {};
@@ -418,6 +427,7 @@ export function eligibleWorkbookObservations(imported, {metrics, financeEdit, we
   const entries = new Map();
   let invalid = imported.invalid;
   let unavailable = 0;
+  let openMonth = 0;
   for (const candidate of candidates) {
     // The staff catalog can omit financial metrics. Their names must still
     // resolve only to the built-in metric, even when a custom name matches.
@@ -429,40 +439,48 @@ export function eligibleWorkbookObservations(imported, {metrics, financeEdit, we
       unavailable += 1;
       continue;
     }
+    if (isCreativeMetricId(metric.id) && imported.today && candidate.date.slice(0, 7) >= imported.today.slice(0, 7)) {
+      openMonth += 1;
+      continue;
+    }
     const value = numericValue(candidate.value, metric.unit, candidate.percentFormatted);
     if (!isMetricDate(metric, candidate.date) || !isMetricValue(metric, value)) {
       invalid += 1;
       continue;
     }
-    const entry = {metricId: metric.id, date: candidate.date, metric, values: [value]};
+    const entry = {metricId: metric.id, date: candidate.date, metric, values: [value], sources: []};
     const key = observationKey(entry);
     const previous = entries.get(key);
     if (!previous) entries.set(key, entry);
     else if (!previous.values.includes(value)) previous.values.push(value);
+    const sources = (previous ?? entry).sources;
+    if (candidate.source && candidate.source !== "excel" && !sources.includes(candidate.source)) sources.push(candidate.source);
   }
   return {
     entries: Array.from(entries.values()).sort((a, b) => a.date.localeCompare(b.date) || a.metric.name.localeCompare(b.metric.name)),
     invalid,
     unavailable,
+    openMonth,
   };
 }
 
 export function workbookImportDiff(entries, observations) {
   const saved = new Map(observations.map((row) => [observationKey(row), row]));
-  return entries.map(({metric, values, ...entry}) => {
+  return entries.map(({metric, values, sources = [], ...entry}) => {
     const key = observationKey(entry);
     const previous = saved.get(key);
     const value = values[0];
     const expectedRevision = previous?.revision ?? 0;
-    const action = values.length > 1 ? "ambiguous" : !previous ? "add" : previous.value === value ? "same" : "replace";
+    const action = values.length > 1 || sources.length > 1 ? "ambiguous" : !previous ? "add" : previous.value === value ? "same" : "replace";
     return {
       key,
       metric,
       values,
+      sources,
       previous,
       action,
       approvalKey: JSON.stringify([key, expectedRevision, previous?.value, value]),
-      entry: {...entry, value, source: "excel", expectedRevision},
+      entry: {...entry, value, source: sources[0] ?? "excel", expectedRevision},
     };
   });
 }

@@ -2,9 +2,13 @@
 
 The staff workspaces live at `/reporting` and `/scoreboard`. Both use the same metric definitions and dated observations. A Central admin can grant Scoreboard viewing, Reporting editing or management, and Stewardship access individually in Admin Users. Giving figures require the Reporting stewardship permission. Whole Church Coach Mode includes every measure the signed-in staff member can view. Each ministry’s Coach Mode includes all its measures.
 
-## Try the working model
+## Open the staff workspace
 
-Run `npm run build:reporting -- /tmp/central-scoreboard-preview.html` from the repository root with dependencies installed. Open the resulting HTML file locally. Its Reporting and Scoreboard screens share practice data in the browser. Giving numbers in the preview are illustrative. On a local Hosting emulator the same preview is available at `/scoreboard?preview=1`. Authenticated Hosting uses the reporting API and Firestore. The live store starts empty.
+Open [Central Scoreboard](https://central.crosspointe.tv/scoreboard) or [Central Reporting](https://central.crosspointe.tv/reporting) with a Central staff account. Both use the shared reporting API. After saving a placement in Coach Mode, select the link to see the affected scoreboard in Player Mode.
+
+## Try the offline preview
+
+Run `npm run build:reporting -- /tmp/central-scoreboard-preview.html` from the repository root with dependencies installed. Open the resulting HTML file locally. Its Reporting and Scoreboard screens share practice data in the browser. Giving numbers in the preview are illustrative. On a local Hosting emulator the same preview is available at `/scoreboard?preview=1`. Authenticated Hosting uses the reporting API and Firestore.
 
 ## Choose featured measures
 
@@ -22,7 +26,7 @@ In Reporting, **Weekly history** shows the selected report group for four weeks 
 
 For the latest Sunday, select **Reporting → Enter figures**, choose **This week** and select **Sunday attendance**. Enter First Service Attendance, Second Service Attendance and Children’s Ministry Attendance, then select **Save entries**. Central calculates Combined Worship and Total Sunday. To enter an earlier Sunday, choose its week first. Both attendance and weekly financial entries use the Sunday that starts the selected week. Baptisms are a dated year-to-date total, so enter 53 as of December 4, 2026 to establish the confirmed starting point. The scoreboard uses the latest baptism report through the selected date in that year.
 
-Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains Don’s weekly offering as **Weekly Giving**, along with the reported year-to-date offering and budget. A blank weekly offering stays blank. An explicit zero counts as a report. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale.
+Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and attendance layout, and Excel sheets with Date, Metric, and Value headers. For Cathy’s file, confirm its Sunday in the import preview. Combined Worship adds the two worship services. Total Sunday adds Children’s, which includes adults serving as reported. Weekly event totals and the separate youth line stay out of that calculation. Import retains Don’s weekly offering as **Weekly Giving**, along with the reported year-to-date offering and budget. A blank weekly offering stays blank. An explicit zero counts as a report. For custom workbooks, use metric names or IDs and percentage values on a 0–100 scale. An optional Source column preserves the original report label with each imported figure.
 
 Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the import preview. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
 
@@ -80,7 +84,7 @@ A scheduled Function checks for `REPORTING_PCO_WORKFLOW_ID` and `REPORTING_PCO_M
 
 The daily check uses America/Chicago and counts unique workflow cards by completion timestamp for the most recent three closed Sunday–Saturday reporting weeks. `REPORTING_PCO_LOOKBACK_WEEKS` accepts 1–8. An incomplete source read cannot publish a partial count. Manual corrections take precedence over subsequent synchronizations. Verify the first weekly count against Planning Center before relying on this measure at staff meeting.
 
-Run `npm run test:reporting` for reporting, workbook and workflow tests.
+Run `npm run test:reporting` for reporting, workbook and workflow tests. Run `npm run test:reporting-emulator` to verify that staff changes survive a second sign-in and are recorded in Firestore.
 
 ## Read the scoreboard
 

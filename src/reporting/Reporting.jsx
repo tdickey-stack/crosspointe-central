@@ -38,6 +38,12 @@ const boardsFor = (text) => [
   ),
 ];
 
+function otherBoards(metric) {
+  const owner = boardKey(metric.ministry);
+  const church = boardKey(WHOLE_CHURCH_BOARD);
+  return metric.boards.filter((board) => ![owner, church].includes(boardKey(board)));
+}
+
 function GroupPicker({ groups, selected, onChange, disabled }) {
   return (
     <label>
@@ -132,10 +138,14 @@ function EntryForm({
       );
     } catch (e) {
       if (e.status === 409) {
-        setChanges({});
-        setError(
-          e.message + ' Review the saved values and re-enter your correction.',
-        );
+        const conflict = entries.find((entry) => entry.metricId === e.details?.metricId && entry.date === e.details.date);
+        const outdated = new Set((conflict ? [conflict] : entries).map((entry) => entry.metricId));
+        setChanges((old) => Object.fromEntries(Object.entries(old).filter(([id]) => !outdated.has(id))));
+        const metric = conflict && metrics.find((m) => m.id === conflict.metricId);
+        if (metric && showChannels) onChannelChange(channelFor(metric));
+        setError(metric
+          ? `${metric.name} changed. Review its saved value and re-enter your correction.`
+          : 'The saved values changed. Review them and re-enter your corrections for this group.');
       } else setError(e.message);
     } finally {
       setBusy(false);
@@ -273,7 +283,7 @@ function EntryForm({
   );
 }
 
-function MetricManager({ metrics, onWrite, access }) {
+function MetricManager({ metrics, onWrite, access, ready }) {
   const [id, setId] = useState('');
   const [name, setName] = useState('');
   const [ministry, setMinistry] = useState('');
@@ -282,16 +292,21 @@ function MetricManager({ metrics, onWrite, access }) {
   const [boards, setBoards] = useState('');
   const [featured, setFeatured] = useState(false);
   const [choices, setChoices] = useState({ ministry: false, church: false });
-  const owner = metrics.find((m) => m.id === id)?.ministry ?? ministry.trim();
+  const selectedMetric = metrics.find((m) => m.id === id);
+  const owner = selectedMetric?.ministry ?? ministry.trim();
+  const savedChoices = selectedMetric && choicesFor(selectedMetric);
+  const savedBoards = selectedMetric ? otherBoards(selectedMetric).join(', ') : '';
+  const changed = selectedMetric && (choices.church !== savedChoices.church ||
+    choices.ministry !== savedChoices.ministry || boards !== savedBoards ||
+    (boards.trim() && featured !== selectedMetric.featured));
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [revision, setRevision] = useState(0);
-  function select(id) {
-    const m = metrics.find((m) => m.id === id);
-    setId(id);
+  function select(m) {
+    setId(m?.id ?? '');
     setRevision(m?.revision ?? 0);
-    setBoards(m ? m.boards.filter((board) => ![boardKey(m.ministry), boardKey(WHOLE_CHURCH_BOARD)].includes(boardKey(board))).join(', ') : '');
+    setBoards(m ? otherBoards(m).join(', ') : '');
     setFeatured(m?.featured ?? false);
     setChoices(m ? choicesFor(m) : { ministry: false, church: false });
     setNotice('');
@@ -299,13 +314,14 @@ function MetricManager({ metrics, onWrite, access }) {
   }
   async function submit(e) {
     e.preventDefault();
+    if (!ready || busy || (id && !changed)) return;
     setNotice('');
     setError('');
     setBusy(true);
     try {
-      const list = boardsFor(boards).filter((board) => ![boardKey(owner), boardKey(WHOLE_CHURCH_BOARD)].includes(boardKey(board)));
+      const list = otherBoards({ ministry: owner, boards: boardsFor(boards) });
       const placement = {
-        boards: [...list, ...(choices.ministry && owner ? [owner] : []), ...(choices.church ? [WHOLE_CHURCH_BOARD] : [])],
+        boards: [...new Set([...list, ...(choices.ministry && owner ? [owner] : []), ...(choices.church ? [WHOLE_CHURCH_BOARD] : [])])],
         featured: list.length ? featured : choices.ministry || choices.church,
         scoreboardFeatures: choices,
       };
@@ -327,11 +343,10 @@ function MetricManager({ metrics, onWrite, access }) {
             },
           };
       const result = await onWrite(payload);
-      if (id) setRevision(result.metric.revision);
-      else {
+      select(result.metric);
+      if (!id) {
         setName('');
         setMinistry('');
-        select('');
       }
       setNotice(
         id
@@ -340,7 +355,7 @@ function MetricManager({ metrics, onWrite, access }) {
       );
     } catch (err) {
       if (id && err.status === 409) {
-        select('');
+        select(null);
         setError(
           err.message +
             ' Select the measure again to review its latest placement.',
@@ -353,11 +368,11 @@ function MetricManager({ metrics, onWrite, access }) {
   return (
     <section className="rp-panel">
       <h2>Manage measures</h2>
-      <form onSubmit={submit}>
-        <fieldset disabled={busy}>
+      <form onSubmit={submit} onChangeCapture={() => { setNotice(''); setError(''); }}>
+        <fieldset disabled={busy || !ready}>
           <label>
             Measure
-            <select value={id} onChange={(e) => select(e.target.value)}>
+            <select value={id} onChange={(e) => select(metrics.find((m) => m.id === e.target.value))}>
               <option value="">Create a new measure</option>
               {metrics
                 .filter((m) => !isFinanceMetric(m) || access.financeEdit)
@@ -431,7 +446,7 @@ function MetricManager({ metrics, onWrite, access }) {
             <label className="rp-check"><input type="checkbox" checked={featured}
               onChange={(e) => setFeatured(e.target.checked)} />Feature on these additional tabs</label>
           </details>
-          <button className="reporting-primary">
+          <button className="reporting-primary" disabled={!!id && !changed}>
             {busy ? 'Saving…' : id ? 'Save placement' : 'Create measure'}
           </button>
         </fieldset>
@@ -541,13 +556,14 @@ export default function Reporting(props) {
               onSave,
             }}
             metrics={visibleMetrics}
+            today={props.today}
             observationsYear={loadedYear}
             observationsReady={props.ready}
           />
         </div>
       )}
       {tab === 'Manage measures' && access.manage && (
-        <MetricManager {...{ onWrite, access }} metrics={visibleMetrics} />
+        <MetricManager {...{ onWrite, access }} metrics={visibleMetrics} ready={props.ready} />
       )}
     </div>
   );

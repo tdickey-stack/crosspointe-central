@@ -18,7 +18,7 @@ import {
   staffClient,
   standalone,
 } from './client.mjs';
-import { isReportingDate } from '../../functions/reporting/model.js';
+import { isFinanceMetric, isReportingDate } from '../../functions/reporting/model.js';
 import './workspace.css';
 import './history.css';
 
@@ -208,8 +208,23 @@ function Workspace({ client, auth }) {
       }
       throw error;
     }
-    // A confirmed write remains successful even if the subsequent read fails.
-    await reloadRef.current().catch(() => {});
+    if (response.metric) {
+      // The POST returns the committed definition. Apply it to every board
+      // immediately, even when a comparison year is slow or unavailable.
+      const saved = response.metric;
+      setSnapshot((current) => {
+        if (!current) return current;
+        const existing = current.metrics.find(({ id }) => id === saved.id);
+        if (existing && existing.revision > saved.revision) return current;
+        const metrics = existing
+          ? current.metrics.map((metric) => metric.id === saved.id ? saved : metric)
+          : [...current.metrics, saved];
+        return { ...current, metrics: metrics.filter((metric) => current.access.finance || !isFinanceMetric(metric)) };
+      });
+      reloadRef.current().catch(() => {});
+    } else {
+      await reloadRef.current().catch(() => {});
+    }
     return response;
   }
   const data = snapshot?.requestKey === requestKey ? snapshot : null;
@@ -314,7 +329,7 @@ function Workspace({ client, auth }) {
         )}
         {loadError && (
           <div className="rp-panel rp-load-error" role="alert">
-            <p>{loadError}</p>
+            <p>{loadError}{data && page === 'scoreboard' && ' Showing the last loaded scoreboard.'}</p>
             <button onClick={() => load().catch(() => {})}>Try again</button>
           </div>
         )}
@@ -327,7 +342,7 @@ function Workspace({ client, auth }) {
           </p>
         )}
         {page === 'scoreboard' && snapshot?.access.scoreboardView && (
-          <div hidden={!data || !!loadError}>
+          <div hidden={!data}>
             <Scoreboard
               metrics={snapshot.metrics}
               observations={[...snapshot.previous, ...snapshot.observations]}

@@ -209,7 +209,7 @@ export function exampleClient() {
           if ((current?.revision || 0) !== expectedRevision)
             throw Object.assign(
               Error('This entry changed. Review the latest value.'),
-              { status: 409 },
+              { status: 409, details: { metricId, date } },
             );
           const next = {
             metricId,
@@ -299,15 +299,25 @@ export function staffClient(user) {
       cache: 'no-store',
       ...(body && { body: JSON.stringify(body) }),
     });
-    const data = await response.json().catch(() => ({}));
+    const data = await response.json().catch(() => null);
     if (!response.ok) {
       const error = Error(
-        data.error?.message ||
-          data.message ||
-          (typeof data.error === 'string' && data.error) ||
+        data?.error?.message ||
+          data?.message ||
+          (typeof data?.error === 'string' && data.error) ||
           'Unable to access Central Reporting.',
       );
-      throw Object.assign(error, { status: response.status, code: data.code });
+      throw Object.assign(error, { status: response.status, code: data?.code, details: data?.details });
+    }
+    const confirmed = !body
+      ? data?.access && Array.isArray(data.metrics) && Array.isArray(data.observations)
+      : body.action === 'save'
+        ? ['added', 'changed', 'skipped'].every((key) => Number.isInteger(data?.[key]))
+        : typeof data?.metric?.id === 'string' && Number.isInteger(data.metric.revision);
+    if (!confirmed) {
+      throw Error(body
+        ? 'Central could not confirm the save. Reload and check the latest report before retrying.'
+        : 'Central Reporting is unavailable. Reload to try again.');
     }
     return data;
   }

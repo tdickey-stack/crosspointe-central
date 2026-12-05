@@ -77,6 +77,9 @@ jobs:
       - name: Build and test Central Reporting
         run: pnpm run build:reporting && pnpm run test:reporting
 
+      - name: Verify persisted staff reporting actions
+        run: pnpm run test:reporting-emulator
+
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
@@ -228,6 +231,9 @@ jobs:
 
       - name: Build and test Central Reporting
         run: pnpm run build:reporting && pnpm run test:reporting
+
+      - name: Verify persisted staff reporting actions
+        run: pnpm run test:reporting-emulator
 
       - name: Build Annual Planner
         run: pnpm run build:annual-planner

@@ -249,6 +249,47 @@ test("Excel percentage-formatted cells convert fractions to percentage points", 
   assert.equal(result.invalid, 1);
 });
 
+test("a Source column preserves staff import provenance and excludes unusable or conflicting labels", () => {
+  const workbook = {sheets: [{name: "Measures", rows: [
+    row(1, {A: "Date", B: "Metric", C: "Value", D: "Source"}),
+    row(2, {A: sunday, B: "first-service", C: 190, D: " Usher  count "}),
+    row(3, {A: sunday, B: "first-service", C: 190}),
+    row(4, {A: sunday, B: "second-service", C: 200, D: "Usher count"}),
+    row(5, {A: sunday, B: "second-service", C: 200, D: "Another report"}),
+    row(6, {A: sunday, B: "children", C: 48, D: " "}),
+    row(7, {A: sunday, B: "offering", C: 22, D: "x".repeat(234)}),
+    row(8, {A: sunday, B: "baptisms", C: 22, D: "Control\u0000character"}),
+  ]}]};
+  const preview = eligibleWorkbookObservations(extractWorkbookObservations(workbook, today), {metrics: BUILTIN_METRICS, financeEdit: true});
+  const existing = {metricId: "first-service", date: sunday, value: 140, revision: 3, source: "manual"};
+  const rows = workbookImportDiff(preview.entries, [existing]);
+  assert.equal(preview.invalid, 2);
+  assert.deepEqual(rows.map(({entry, action}) => [entry.metricId, action]), [
+    ["children", "add"], ["first-service", "replace"], ["second-service", "ambiguous"],
+  ]);
+  assert.equal(rows[0].entry.source, "excel");
+  assert.deepEqual(rows[1].entry, {metricId: "first-service", date: sunday, value: 190,
+    expectedRevision: 3, source: "Excel · Usher count"});
+  assert.deepEqual(rows[2].sources, ["Excel · Usher count", "Excel · Another report"]);
+});
+
+test("a mixed metric worksheet keeps other values importable on the final day of an open Creative month", () => {
+  const workbook = {sheets: [{name: "Measures", rows: [
+    row(1, {A: "Date", B: "Metric", C: "Value"}),
+    row(2, {A: "2026-11-30", B: "Website Active Users", C: 55}),
+    row(3, {A: "2026-10-31", B: "creative-web-users", C: 42}),
+    row(4, {A: "2026-11-30", B: "Baptisms YTD", C: 4}),
+  ]}]};
+  const preview = (cutoff) => eligibleWorkbookObservations(extractWorkbookObservations(workbook, cutoff),
+    {metrics: BUILTIN_METRICS});
+  const november = preview("2026-11-30");
+  assert.equal(november.openMonth, 1);
+  assert.deepEqual(november.entries.map(({metricId, date}) => [metricId, date]), [
+    ["creative-web-users", "2026-10-31"], ["baptisms", "2026-11-30"],
+  ]);
+  assert.equal(preview("2026-12-01").entries.length, 3);
+});
+
 test("preview compares exact dates, deduplicates equivalent values, and protects conflicting values using revisions", () => {
   const imported = {
     dated: [

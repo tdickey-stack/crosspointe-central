@@ -34,12 +34,13 @@ const attendance = [
   row('children', sunday, 78),
 ];
 const findMetric = (id) => BUILTIN_METRICS.find((metric) => metric.id === id);
-function render(observations, access = {finance: true}, metrics = BUILTIN_METRICS, baseline, view) {
+function render(observations, access = {finance: true}, metrics = BUILTIN_METRICS, baseline, view, board) {
   // Initialize alternate view and comparison selections for static rendering.
-  const Display = baseline || view ? loadScoreboard({
+  const Display = baseline || view || board ? loadScoreboard({
     ...React,
     useState(initial) {
-      return React.useState((initial === 'player' && view) || (initial === 'four-week' && baseline) || initial);
+      return React.useState((initial === 'player' && view) || (initial === 'four-week' && baseline) ||
+        (initial === '' && board) || initial);
     },
   }).default : Scoreboard;
   return renderToStaticMarkup(React.createElement(Display, {metrics, observations, selectedDate: friday, access}));
@@ -139,6 +140,44 @@ test('Player Mode respects metric placement and features', () => {
   assert.doesNotMatch(render([row('custom', sunday, 1)], undefined, [...BUILTIN_METRICS, custom]), /Custom measure/);
   assert.match(render([row('custom', sunday, 1)], undefined, [...BUILTIN_METRICS, {...custom, featured: true}]), /Custom measure/);
   assert.doesNotMatch(render([row('custom', sunday, 1)], undefined, [...BUILTIN_METRICS, {...custom, featured: true, boards: ['Worship']}]), /Custom measure/);
+});
+
+test('Whole Church attendance and giving use just the placed components while ministry cards stay independent', () => {
+  const overrides = {
+    'first-service': {church: false, ministry: true},
+    'total-sunday': {church: true, ministry: false},
+    'offering-ytd': {church: true, ministry: false},
+    'budget-ytd': {church: false, ministry: true},
+  };
+  const metrics = BUILTIN_METRICS.map(metric => overrides[metric.id] ?
+    {...metric, scoreboardFeatures: overrides[metric.id]} : metric);
+  const rows = [...attendance, row('offering-ytd', sunday, 900), row('budget-ytd', sunday, 1000)];
+  const player = board => render(rows, {finance: true}, metrics, undefined, 'player', board);
+  const church = player('whole church');
+  assert.equal(headlineValue(church, 'Total Sunday Attendance'), '509');
+  assert.doesNotMatch(church, /First Service Attendance|Budget YTD|Giving vs\. budget/);
+  assert.equal(headlineValue(church, 'Offering YTD'), '$900');
+  const worship = player('worship');
+  assert.doesNotMatch(worship, /Total Sunday Attendance/);
+  assert.equal(headlineValue(worship, 'First Service Attendance'), '200');
+  const stewardship = player('stewardship');
+  assert.doesNotMatch(stewardship, /Offering YTD|Giving vs\. budget/);
+  assert.equal(headlineValue(stewardship, 'Budget YTD'), '$1,000');
+});
+
+test('an unfeatured measure can move independently onto either Player board without disturbing an additional tab', () => {
+  const definition = {...findMetric('group-memberships'), featured: true, boards: ['Staff']};
+  for (const ministry of [false, true]) {
+    for (const church of [false, true]) {
+      const metrics = [...BUILTIN_METRICS.filter(metric => metric.id !== definition.id),
+        {...definition, scoreboardFeatures: {ministry, church}}];
+      for (const [board, shown] of [['whole church', church], ['groups', ministry], ['staff', true]]) {
+        const markup = render([], {}, metrics, undefined, 'player', board);
+        assert.equal(markup.includes('<h3>Group Memberships</h3>'), shown, board);
+      }
+      assert.match(render([], {}, metrics, undefined, 'coach', 'groups'), /Group Memberships/);
+    }
+  }
 });
 
 test('boards with case variants share one tab and include every matching metric', () => {

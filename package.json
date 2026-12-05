@@ -34,6 +34,7 @@
     "test:groups": "node --test functions/groups/*.test.js test/group-directory.test.mjs test/group-embed.test.mjs",
     "test:embeds": "node --test functions/embeds/*.test.js test/embed-groups-editor.test.mjs test/embed-loader.test.mjs test/embed-preview.test.mjs test/embeds-workspace.test.mjs",
     "build:reporting": "node scripts/build-reporting.mjs",
+    "test:reporting-emulator": "firebase emulators:exec --project demo-central-reporting --only auth,firestore \"node --test functions/reporting/testing/staff-workflow.emulator.test.mjs\"",
     "test:reporting": "node --test functions/reporting/*.test.js test/reporting-*.mjs",
     "build:annual-planner": "node scripts/build-annual-planner.mjs",
     "test:annual-planner": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test test/annual-planner-domain.test.mjs test/annual-planner-persistence.test.mjs test/annual-planner-timeline.test.mjs test/annual-planner-report.test.mjs",

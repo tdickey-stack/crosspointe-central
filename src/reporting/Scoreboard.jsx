@@ -471,7 +471,7 @@ function MetricHistory({ metric, series, cutoff, today }) {
   );
 }
 
-function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, onWrite }) {
+function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, onWrite, onViewPlayer }) {
   const [selected, setSelected] = useState('');
   const current = metrics.find(({ id }) => id === selected) ?? metrics.find(({ id }) => id === 'total-sunday') ?? metrics[0];
   if (!current) return <p className="scoreboard-card scoreboard-empty">No metrics are configured for this scoreboard.</p>;
@@ -499,7 +499,7 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
       </section>
       <div className="scoreboard-history-column">
         {onWrite && canFeatureMetric(access, current) && (
-          <ScoreboardPlacement key={`placement-${current.id}`} metric={current} onWrite={onWrite} />
+          <ScoreboardPlacement key={`placement-${current.id}`} metric={current} onWrite={onWrite} onViewPlayer={onViewPlayer} />
         )}
         <MetricHistory key={`history-${current.id}`} {...{ metric: current, series, cutoff, today }} />
         {creativeSources.length > 0 && (
@@ -563,7 +563,8 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
         </label>
       )}
       {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} today={today}
-        access={access} onWrite={onWrite} creativeSources={creativeMonth ? creativeSources : []} />}
+        access={access} onWrite={onWrite} creativeSources={creativeMonth ? creativeSources : []}
+        onViewPlayer={(label) => { setSelectedBoard(boardKey(label)); setView('player'); }} />}
       {view === 'player' && <PlayerBoard metrics={board.metrics} series={series} cutoff={selectedDate} today={today} board={board.label} weeklyBaseline={weeklyBaseline} />}
     </section>
   );

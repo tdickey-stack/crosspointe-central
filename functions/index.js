@@ -8554,7 +8554,9 @@ function normalizeManagedAdminPageAccessForWrite_(pageAccess, existingPageAccess
   MANAGED_ADMIN_PAGE_KEYS.forEach((key) => {
     let value = source[key];
     if (!Object.prototype.hasOwnProperty.call(source, key)) {
-      if (key === "planner") {
+      if (["reporting", "scoreboard", "reportingFinance"].includes(key)) {
+        value = nextPageAccess[key];
+      } else if (key === "planner") {
         value = Object.prototype.hasOwnProperty.call(source, "studio") ?
           source.studio :
           source.settings;

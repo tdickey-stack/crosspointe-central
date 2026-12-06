@@ -284,7 +284,7 @@ function EntryForm({
   );
 }
 
-function MetricManager({ metrics, onWrite, access, ready }) {
+function MetricManager({ metrics, onWrite, access, ready, boardConfigs = [] }) {
   const [id, setId] = useState('');
   const [name, setName] = useState('');
   const [ministry, setMinistry] = useState('');
@@ -414,7 +414,7 @@ function MetricManager({ metrics, onWrite, access, ready }) {
                 />
               </label>
               <datalist id="rp-ministries">
-                {unique(metrics.map((m) => m.ministry)).map((m) => (
+                {unique([...metrics.map((m) => m.ministry), ...boardConfigs.map((b) => b.label)]).map((m) => (
                   <option key={m}>{m}</option>
                 ))}
               </datalist>
@@ -567,7 +567,7 @@ export default function Reporting(props) {
         </div>
       )}
       {tab === 'Manage measures' && access.manage && (
-        <MetricManager {...{ onWrite, access }} metrics={visibleMetrics} ready={props.ready} />
+        <MetricManager {...{ onWrite, access }} metrics={visibleMetrics} ready={props.ready} boardConfigs={props.boardConfigs} />
       )}
     </div>
   );

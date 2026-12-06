@@ -8,7 +8,11 @@ import {
   hasCompleteGroupCoverage, isSnapshotMetric as isYtd, lastClosedMonthEnd, monthLabel, previousMonthEnd, reportingSunday, timestamp,
   WEEK, weeklyAverage,
 } from './comparisons.mjs';
+import BoardCreator from './BoardCreator.jsx';
+import WorkflowTracking from './WorkflowTracking.jsx';
 import ScoreboardPlacement from './ScoreboardPlacement.jsx';
+import { canEditBoard } from '../../functions/reporting/board-model.js';
+import GridDashboard from './GridDashboard.jsx';
 import PeriodDetails, { ReadingDelta } from './PeriodComparisons.jsx';
 import { budgetDescriptions, budgetStatus, changeStatus } from './ScoreStatus.jsx';
 import './scoreboard.css';
@@ -32,8 +36,10 @@ function cadenceLabel(metric) {
   return { weekly: 'Weekly', monthly: 'Monthly', annual: 'Annual' }[metric.cadence] || metric.cadence;
 }
 
-function groupScoreboards(metrics) {
-  const boards = new Map();
+function groupScoreboards(metrics, configs) {
+  const boards = new Map(configs.filter((board) => board.explicit).map(({ label }) => [
+    boardKey(label), { id: boardKey(label), label, explicit: true, metrics: [] },
+  ]));
   for (const metric of metrics) {
     const added = new Set();
     for (const label of [WHOLE_CHURCH_BOARD, metric.ministry, ...metric.boards]) {
@@ -74,6 +80,12 @@ export function buildReportingSeries(metrics, observations) {
 
 function historyFor(series, id, cutoff) {
   return (series.get(id) ?? []).filter(({ date }) => date <= cutoff);
+}
+
+function recentSundayAttendance(series, id, cutoff) {
+  const end = reportingSunday(cutoff);
+  const earliest = timestamp(end) - 11 * WEEK;
+  return historyFor(series, id, end).filter(({ date }) => timestamp(date) >= earliest);
 }
 
 function creativeHistory(series, id, closedMonth) {
@@ -143,6 +155,7 @@ function adjacent(metric, previousDate, currentDate) {
 
 function Trend({ points, metric, compact = false }) {
   const titleId = useId();
+  const [activeDate, setActiveDate] = useState(null);
   const periodPoints = isYtd(metric) ? points : Array.from(new Map(points.map((point) => [periodKey(metric, point.date), point])).values());
   if (periodPoints.length < 2) {
     return <p className="scoreboard-trend-empty">{periodPoints.length ? 'Trend available after another reporting period.' : 'No trend data yet.'}</p>;
@@ -164,9 +177,29 @@ function Trend({ points, metric, compact = false }) {
     ...point,
   }));
   const line = coordinates.map(({ x, y, date }, index) => {
-    const connect = index > 0 && adjacent(metric, coordinates[index - 1].date, date);
+    const connect = index > 0 && (ATTENDANCE.includes(metric.id) ||
+      adjacent(metric, coordinates[index - 1].date, date));
     return `${connect ? 'L' : 'M'}${x},${y}`;
   }).join(' ');
+  const activeIndex = coordinates.findIndex(({ date }) => date === activeDate);
+  const active = coordinates[activeIndex];
+  const currentIndex = activeIndex < 0 ? coordinates.length - 1 : activeIndex;
+  function inspectPointer(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    if (!rect.width) return;
+    const target = (event.clientX - rect.left) / rect.width * width;
+    const nearest = coordinates.reduce((best, point) =>
+      Math.abs(point.x - target) < Math.abs(best.x - target) ? point : best);
+    setActiveDate(nearest.date);
+  }
+  function inspectKey(event) {
+    if (event.key === 'Escape') { setActiveDate(null); return; }
+    const next = { ArrowLeft: currentIndex - 1, ArrowDown: currentIndex - 1,
+      ArrowRight: currentIndex + 1, ArrowUp: currentIndex + 1, Home: 0, End: coordinates.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    setActiveDate(coordinates[Math.max(0, Math.min(coordinates.length - 1, next))].date);
+  }
   const axisFormat = first.date.slice(0, 4) === last.date.slice(0, 4) ? shortDate : fullDate;
   return (
     <figure className="scoreboard-trend">
@@ -174,7 +207,14 @@ function Trend({ points, metric, compact = false }) {
         <span>{formatValue(high, metric.unit)}</span>
         {verticalRange !== 0 && <span>{formatValue(low, metric.unit)}</span>}
       </div>
-      <div className="scoreboard-trend-plot">
+      <div className="scoreboard-trend-plot" role="slider" tabIndex={0}
+        aria-label={metric.name + ' trend'} aria-valuemin={1} aria-valuemax={coordinates.length}
+        aria-valuenow={currentIndex + 1}
+        aria-valuetext={dateLabel((active || last).date) + ' · ' + formatValue((active || last).value, metric.unit)}
+        onPointerMove={inspectPointer} onPointerDown={inspectPointer}
+        onPointerLeave={(event) => { if (event.pointerType !== 'touch') setActiveDate(null); }}
+        onFocus={() => setActiveDate((current) => current || last.date)} onBlur={() => setActiveDate(null)}
+        onKeyDown={inspectKey}>
         <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-labelledby={titleId}>
           <title id={titleId}>{`${metric.name} from ${dateLabel(first.date)} to ${dateLabel(last.date)}. Low ${formatValue(low, metric.unit)}, high ${formatValue(high, metric.unit)}.`}</title>
           {[inset, height / 2, height - inset].map((position) => <line key={position} x1="0" x2={width} y1={position} y2={position} className="scoreboard-gridline" />)}
@@ -184,7 +224,15 @@ function Trend({ points, metric, compact = false }) {
               <title>{`${dateLabel(date)} · ${formatValue(value, metric.unit)}`}</title>
             </circle>
           ))}
+          {active && <g aria-hidden="true" className="scoreboard-chart-cursor">
+            <line x1={active.x} x2={active.x} y1={inset} y2={height - inset} />
+            <circle cx={active.x} cy={active.y} r={4} />
+          </g>}
         </svg>
+        {active && <output className={'scoreboard-chart-tooltip' + (active.x > width / 2 ? ' align-end' : '')}
+          aria-hidden="true" style={{ left: (active.x / width * 100) + '%' }}>
+          <time dateTime={active.date}>{dateLabel(active.date)}</time><strong>{formatValue(active.value, metric.unit)}</strong>
+        </output>}
       </div>
       <figcaption><time dateTime={first.date}>{axisFormat.format(start)}</time><time dateTime={last.date}>{axisFormat.format(timestamp(last.date))}</time></figcaption>
     </figure>
@@ -283,14 +331,18 @@ function ReportedValue({ point, metric, series, cutoff, today, weeklyBaseline, d
   );
 }
 
-function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline }) {
+function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline, size }) {
   const titleId = useId();
   const definitions = new Map(metrics.map((metric) => [metric.id, metric]));
   const total = definitions.get('total-sunday');
   const details = ATTENDANCE.slice(1).filter((id) => definitions.has(id));
-  const history = total ? historyFor(series, total.id, cutoff) : [];
+  const history = total ? recentSundayAttendance(series, total.id, cutoff) : [];
   const reading = total ? currentReading(total, series, cutoff) : null;
   const sunday = reportingSunday(cutoff);
+  if (size === 'compact') {
+    const headline = total ?? definitions.get(details[0]);
+    return <MetricCard metric={headline} {...{ series, cutoff, today, weeklyBaseline, size }} />;
+  }
   return (
     <section className="scoreboard-card scoreboard-attendance" aria-labelledby={titleId}>
       <header className="scoreboard-card-header">
@@ -306,7 +358,7 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline }) {
           </div>
           <div className="scoreboard-attendance-trend">
             <h3>Attendance trend</h3>
-            <Trend points={history.slice(-12)} metric={total} compact />
+            <Trend points={history} metric={total} compact />
           </div>
         </div>
       )}
@@ -329,34 +381,38 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline }) {
   );
 }
 
-function MetricCard({ metric, series, cutoff, today, weeklyBaseline }) {
+function MetricCard({ metric, series, cutoff, today, weeklyBaseline, size }) {
   const point = currentReading(metric, series, cutoff, today);
   const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
   const weeklyGiving = metric.id === 'offering';
   const groupAttendance = metric.id === 'group-attendance';
-  const trendTitle = closedMonth ? 'Monthly trend' : weeklyGiving ? 'Giving trend' : groupAttendance && 'Group attendance trend';
+  const compact = size === 'compact';
+  const trendTitle = closedMonth ? 'Monthly trend' : weeklyGiving ? 'Giving trend'
+    : groupAttendance ? 'Group attendance trend' : size === 'expanded' && 'Reported trend';
   const trend = closedMonth ? creativeHistory(series, metric.id, closedMonth)
-    : trendTitle && historyFor(series, metric.id, cutoff).slice(-12);
+    : ATTENDANCE.includes(metric.id) ? recentSundayAttendance(series, metric.id, cutoff)
+    : trendTitle && historyFor(series, metric.id, cutoff).slice(size === 'expanded' ? -24 : -12);
   return (
     <article className={'scoreboard-card scoreboard-metric' + (closedMonth ? ' scoreboard-creative-metric' : '')}>
       {!closedMonth && <div className="scoreboard-metric-caption">{weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>}
       <h3>{metric.name}</h3>
-      <ReportedValue {...{ point, metric, series, cutoff, today, weeklyBaseline }} />
+      {compact ? <strong><Value point={point} unit={metric.unit} /></strong>
+        : <ReportedValue {...{ point, metric, series, cutoff, today, weeklyBaseline }} />}
       {closedMonth ? <small><time dateTime={closedMonth}>{monthLabel(closedMonth)}</time>{!point && ' · Not reported'}</small>
         : groupAttendance ? <GroupAttendanceReport point={point} series={series} /> : <small><ReadingDate point={point} /></small>}
-      {metric.description && <p className="scoreboard-metric-description">{metric.description}</p>}
-      {trendTitle && (!closedMonth || trend.length > 1) && (
+      {!compact && metric.description && <p className="scoreboard-metric-description">{metric.description}</p>}
+      {!compact && trendTitle && (!closedMonth || trend.length > 1) && (
         <div className="scoreboard-metric-trend">
           <h4>{trendTitle}</h4>
           <Trend points={trend} metric={metric} compact />
         </div>
       )}
-      {!closedMonth && <PeriodDetails metrics={[metric]} series={series} cutoff={cutoff} today={today} />}
+      {!compact && !closedMonth && <PeriodDetails metrics={[metric]} series={series} cutoff={cutoff} today={today} />}
     </article>
   );
 }
 
-function GivingCard({ actual, budget, actualMetric, budgetMetric, series, cutoff, today }) {
+function GivingCard({ actual, budget, actualMetric, budgetMetric, series, cutoff, today, size }) {
   const fraction = budget.value > 0 ? actual.value / budget.value : null;
   const variance = Math.round((actual.value - budget.value) * 100) / 100;
   const score = budgetStatus(actual.value, budget.value);
@@ -373,6 +429,7 @@ function GivingCard({ actual, budget, actualMetric, budgetMetric, series, cutoff
       <div className="scoreboard-metric-caption">Year to date</div>
       <h3>Giving vs. budget</h3>
       <strong>{formatValue(actual.value, 'currency')}</strong>
+      {size === 'compact' ? <small>{percentLabel ? percentLabel + ' of budget' : status.label}</small> : <>
       <ReadingChanges point={actual} metric={actualMetric}
         comparisons={readingComparisons(actual, actualMetric, series, cutoff, today, 'year')} />
       <div className="scoreboard-giving-detail">
@@ -398,13 +455,18 @@ function GivingCard({ actual, budget, actualMetric, budgetMetric, series, cutoff
             comparison="vs. budget" status={score} description={budgetDescriptions[score]} />}
         </div>
       )}
+      </>}
       <small><ReadingDate point={actual} /></small>
-      <PeriodDetails metrics={[actualMetric, budgetMetric]} series={series} cutoff={cutoff} today={today} />
+      {size === 'expanded' && <div className="scoreboard-metric-trend">
+        <h4>Giving this year</h4>
+        <Trend points={historyFor(series, actualMetric.id, cutoff).filter(({ date }) => date.startsWith(cutoff.slice(0, 4)))} metric={actualMetric} />
+      </div>}
+      {size !== 'compact' && <PeriodDetails metrics={[actualMetric, budgetMetric]} series={series} cutoff={cutoff} today={today} />}
     </article>
   );
 }
 
-function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline }) {
+function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline, boardConfig, access, onWrite }) {
   const featured = metrics.filter((metric) => featuredOnBoard(metric, board));
   const wholeChurch = board === WHOLE_CHURCH_BOARD;
   const attendance = wholeChurch ? featured.filter(({ id }) => ATTENDANCE.includes(id)) : [];
@@ -414,24 +476,24 @@ function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline }) 
   const comparison = actualMetric && budgetMetric ? givingComparison(series, cutoff) : null;
   const givingCards = comparison ? giving.filter(({ id }) => id !== 'budget-ytd') : giving;
   const cards = featured.filter(({ id }) => !GIVING.includes(id) && (!wholeChurch || !ATTENDANCE.includes(id)));
-  return (
-    <div className="scoreboard-content">
-      {attendance.length > 0 && <AttendancePanel metrics={attendance} {...{ series, cutoff, today, weeklyBaseline }} />}
-      {givingCards.length > 0 && (
-        <section aria-label="Giving" className="scoreboard-metrics">
-          {givingCards.map((metric) => comparison && metric === actualMetric
-            ? <GivingCard key={metric.id} {...{ actualMetric, budgetMetric, series, cutoff, today }} {...comparison} />
-            : <MetricCard key={metric.id} {...{ metric, series, cutoff, today, weeklyBaseline }} />)}
-        </section>
-      )}
-      {cards.length > 0 && (
-        <section aria-label="Featured metrics" className="scoreboard-metrics">
-          {cards.map((metric) => <MetricCard key={metric.id} {...{ metric, series, cutoff, today, weeklyBaseline }} />)}
-        </section>
-      )}
-      {attendance.length === 0 && givingCards.length === 0 && cards.length === 0 && <p className="scoreboard-card scoreboard-empty">No featured metrics are configured for {board}.</p>}
-    </div>
-  );
+  const modules = [];
+  if (attendance.length) modules.push({
+    id: 'panel:attendance', label: 'Sunday attendance', w: 6, h: 2,
+    render: (size) => <AttendancePanel metrics={attendance} {...{ series, cutoff, today, weeklyBaseline, size }} />,
+  });
+  for (const metric of [...givingCards, ...cards]) {
+    const paired = comparison && metric === actualMetric;
+    modules.push({
+      id: 'metric:' + metric.id, label: paired ? 'Giving vs. budget' : metric.name,
+      w: GIVING.includes(metric.id) ? 3 : 2, h: 2,
+      render: (size) => paired
+        ? <GivingCard {...{ actualMetric, budgetMetric, series, cutoff, today, size }} {...comparison} />
+        : <MetricCard {...{ metric, series, cutoff, today, weeklyBaseline, size }} />,
+    });
+  }
+  if (!modules.length) return <p className="scoreboard-card scoreboard-empty">No featured metrics are configured for {board}.</p>;
+  const canArrange = canEditBoard(access, board) && (access.financeEdit || !featured.some(isFinanceMetric));
+  return <GridDashboard modules={modules} label={board} boardConfig={boardConfig} onSave={canArrange ? onWrite : null} />;
 }
 
 function MetricHistory({ metric, series, cutoff, today }) {
@@ -515,19 +577,19 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access, onWrite, creativeSources = [] }) {
+export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [] }) {
   const [selectedBoard, setSelectedBoard] = useState('');
   const [view, setView] = useState('player');
   const [weeklyBaseline, setWeeklyBaseline] = useState('four-week');
   const visibleMetrics = useMemo(() => metrics.filter((metric) => access?.finance === true
     || !isFinanceMetric(metric)), [metrics, access?.finance]);
   const series = useMemo(() => buildReportingSeries(visibleMetrics, observations), [visibleMetrics, observations]);
-  const groupedBoards = useMemo(() => groupScoreboards(visibleMetrics), [visibleMetrics]);
+  const groupedBoards = useMemo(() => groupScoreboards(visibleMetrics, boardConfigs), [visibleMetrics, boardConfigs]);
   const boards = Array.from(groupedBoards.values()).sort((first, second) => boardOrder(first) - boardOrder(second));
   const board = groupedBoards.get(selectedBoard) ??
     boards.find((item) => item.metrics.some((metric) => featuredOnBoard(metric, item.label))) ?? boards[0];
   if (!board || !isReportingDate(selectedDate)) return <p className="scoreboard-card scoreboard-empty">No scoreboard data is available.</p>;
-  const visibleBoards = boards.filter((item) => view === 'coach' || item.id === WHOLE_CHURCH_ID ||
+  const visibleBoards = boards.filter((item) => view === 'coach' || item.explicit || item.id === WHOLE_CHURCH_ID ||
     item.id === board.id || item.metrics.some((metric) => featuredOnBoard(metric, item.label)));
   const hasSundayMetrics = board.metrics.some((metric) => featuredOnBoard(metric, board.label) &&
     (ATTENDANCE.includes(metric.id) || metric.id === 'offering'));
@@ -539,6 +601,8 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
         <div className="scoreboard-boards" role="group" aria-label="Ministry">
           {visibleBoards.map(({ id, label }) => <button key={id} type="button" aria-pressed={id === board.id} onClick={() => setSelectedBoard(id)}>{label}</button>)}
         </div>
+        {access?.manage && onWrite && <BoardCreator onWrite={onWrite} existing={(label) => groupedBoards.has(boardKey(label))}
+          onCreated={(label) => { setSelectedBoard(boardKey(label)); setView('coach'); }} />}
         <div className="scoreboard-modes" role="group" aria-label="Scoreboard view">
           <button type="button" aria-pressed={view === 'player'} onClick={() => setView('player')}>Player Mode</button>
           <button type="button" aria-pressed={view === 'coach'} onClick={() => { setSelectedBoard(board.id); setView('coach'); }}>Coach Mode</button>
@@ -562,10 +626,15 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
           </select>
         </label>
       )}
+      {view === 'coach' && access?.manage && onWrite && <details className="scoreboard-workflow-setup" key={'workflow-' + board.id}>
+        <summary>Planning Center workflows</summary>
+        <WorkflowTracking metrics={visibleMetrics} access={access} onWrite={onWrite} ministry={board.label} />
+      </details>}
       {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} today={today}
         access={access} onWrite={onWrite} creativeSources={creativeMonth ? creativeSources : []}
         onViewPlayer={(label) => { setSelectedBoard(boardKey(label)); setView('player'); }} />}
-      {view === 'player' && <PlayerBoard metrics={board.metrics} series={series} cutoff={selectedDate} today={today} board={board.label} weeklyBaseline={weeklyBaseline} />}
+      {view === 'player' && <PlayerBoard key={board.id} boardConfig={boardConfigs.find((item) => boardKey(item.label) === board.id)}
+        access={access} onWrite={onWrite} metrics={board.metrics} series={series} cutoff={selectedDate} today={today} board={board.label} weeklyBaseline={weeklyBaseline} />}
     </section>
   );
 }

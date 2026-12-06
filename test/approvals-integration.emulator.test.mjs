@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
+import {initializeTestEnvironment, assertFails} from '@firebase/rules-unit-testing';
+import 'firebase/compat/storage';
 import {createApprovalsService} from '../functions/approvals/service.js';
 import {createApprovalsAccessService} from '../functions/approvals/access.js';
 import {createApprovalsMediaService} from '../functions/approvals/media.js';
@@ -35,7 +37,14 @@ service = createApprovalsService({firestore:db,resolveAssets:media.resolveAssets
 const access = createApprovalsAccessService({firestore:db,auth,sendEmail:async message=>mail.push(message)});
 const notifications = createApprovalsNotifications({firestore:db,sendEmail:async message=>mail.push(message),createReviewLink:access.issueReviewLink,sendPumble:async()=>{throw new Error('No live Pumble in tests');}});
 const command = (action, fields={})=>({action,actionId:randomUUID(),...fields});
-test.after(async()=>{await app.delete();});
+let rules;
+test.before(async()=>{
+  rules=await initializeTestEnvironment({projectId,
+    firestore:{rules:await readFile(new URL('../firestore.rules',import.meta.url),'utf8')},
+    storage:{rules:await readFile(new URL('../storage.rules',import.meta.url),'utf8')},
+  });
+});
+test.after(async()=>{await rules?.cleanup();await app.delete();});
 
 test('real emulator workflow: private upload, staged send, one-click link auth, versioned review, and automatic mail', async()=>{
   await db.doc('centralAdmin/root/users/owner').set({active:true,email:owner.email,displayName:owner.name,pageAccess:{approvals:'edit'}});
@@ -44,10 +53,16 @@ test('real emulator workflow: private upload, staged send, one-click link auth, 
   let pkg=(await service.execute(owner,command('createPackage',{title:'Winter gathering',brief:'Review the invitation and graphic.',dueDate:'2027-01-10',sourceId:'pco_1138857_123'}))).package;
   const pixels=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAADElEQVQImWOoTg4FAAKQATTYFk8ZAAAAAElFTkSuQmCC','base64');
   const upload = await media.createUpload(owner, command('createUpload',{packageId:pkg.id,fileName:'review.png',contentType:'image/png',size:pixels.length}));
-  await bucket.file(upload.storagePath).save(pixels,{metadata:{contentType:'image/png'}});
+  // Exercise the browser SDK and deployed Storage rules, not an Admin upload.
+  const browserStorage=rules.authenticatedContext(owner.uid,{email:owner.email,email_verified:true}).storage(`gs://${bucket.name}`);
+  const sourceRef=browserStorage.ref(upload.storagePath);
+  await sourceRef.put(new Uint8Array(pixels),{contentType:'image/png'});
+  await assertFails(sourceRef.getDownloadURL());
+  await assertFails(sourceRef.put(new Uint8Array(pixels),{contentType:'image/png'}));
   const completed=await media.completeUpload(owner,command('completeUpload',{packageId:pkg.id,assetId:upload.assetId}));
   assert.equal(completed.asset.status,'ready');
   assert.equal(completed.asset.width,1);
+  assert.equal((await db.doc(`centralApprovalPackages/${pkg.id}`).get()).data().uploadReservations[upload.assetId],undefined);
   const aliceReviewer={name:'Alice',email:'alice@example.com'};
   pkg=(await service.execute(owner,command('saveItem',{packageId:pkg.id,title:'Graphic',type:'image',reviewers:[aliceReviewer],content:{assetIds:[upload.assetId]}}))).package;
   const graphic=pkg.items[0];

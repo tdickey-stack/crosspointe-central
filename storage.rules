@@ -63,9 +63,12 @@ service firebase.storage {
     }
 
     function canUploadApprovalSource(packageId, assetId, fileName) {
-      let asset = firestore.get(/databases/(default)/documents/centralApprovalAssets/$(assetId)).data;
+      // Storage permits only two distinct Firestore document reads. The API
+      // keeps pending upload grants on the package so current account and
+      // package permissions can both be checked without a third asset read.
       let pkg = firestore.get(/databases/(default)/documents/centralApprovalPackages/$(packageId)).data;
       let user = firestore.get(studioUserPath()).data;
+      let asset = pkg.get('uploadReservations', {}).get(assetId, {});
       let permission = user.get('pageAccess', {}).get('approvals', 'none');
       return request.auth.token.get('approvalsGuest', false) != true &&
         request.auth.token.get('email_verified', false) == true &&

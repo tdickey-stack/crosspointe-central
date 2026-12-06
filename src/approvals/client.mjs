@@ -101,6 +101,12 @@ export function createClient(session, onUnauthorized) {
           } catch (error) {
             if (!(error instanceof ApiError) || error.code !== "upload_pending") throw error;
           }
+          // Revalidate the same reservation before retrying a missing object.
+          // This also restores grants issued before the upload-rules migration.
+          entry.reservation = await execute("createUpload", { packageId, ...metadata }, entry.createId);
+          if (entry.reservation.assetId !== assetId || entry.reservation.storagePath !== storagePath) {
+            throw new ApiError("The upload reservation changed. Choose the file again.", 409, "upload_conflict");
+          }
         }
 
         entry.uploadAttempted = true;

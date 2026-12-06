@@ -14,6 +14,8 @@ const guest = (email = 'guest@example.com', verifiedAt = stamp(), packageId = 'p
 const staff = (uid = 'owner', verified = true) => env.authenticatedContext(uid, {email: `${uid}@example.com`, email_verified: verified});
 const signal = db => db.doc('centralApprovalSignals/package-a');
 const sourcePath = 'approval-assets/package-a/asset-a/source.png';
+const reservation = () => ({packageId: 'package-a', uploaderUid: 'owner', storagePath: sourcePath,
+  status: 'uploading', size: 4, maxBytes: 25 * 1024 * 1024, contentType: 'image/png', uploadExpiresAtMs: stamp() + 60000});
 const put = (context, data = new Uint8Array([1, 2, 3, 4]), metadata = {contentType: 'image/png'}, path = sourcePath) => context.storage().ref(path).put(data, metadata);
 async function seed(path, value) {
   await env.withSecurityRulesDisabled(ctx => ctx.firestore().doc(path).set(value));
@@ -29,12 +31,23 @@ test.before(async () => {
   });
 });
 test.beforeEach(async () => {
-  await env.clearFirestore(); await env.clearStorage();
+  await env.clearFirestore();
+  // rules-unit-testing clearStorage only deletes root-level objects. Approval
+  // files live in nested folders; leaving them behind masks create denials as
+  // overwrite denials in later tests.
+  await env.withSecurityRulesDisabled(async ctx => {
+    async function clear(ref) {
+      const {items, prefixes} = await ref.listAll();
+      await Promise.all([...items.map(item => item.delete()), ...prefixes.map(clear)]);
+    }
+    await clear(ctx.storage().ref());
+  });
   await Promise.all(['owner', 'other', 'admin', 'revoked'].map(uid => seed(`centralAdmin/root/users/${uid}`, {
     email: `${uid}@example.com`, active: uid !== 'revoked', pageAccess: {approvals: uid === 'admin' ? 'admin' : 'edit', studio: 'admin'},
   })));
   await seed('centralApprovalPackages/package-a', {ownerUid: 'owner', ownerEmail: 'owner@example.com',
-    status: 'in_review', participantEmails: ['guest@example.com'], closedAtMs: null, purgeAfterMs: null});
+    status: 'in_review', participantEmails: ['guest@example.com'], closedAtMs: null, purgeAfterMs: null,
+    uploadReservations: {'asset-a': reservation()}});
   await seed('centralApprovalSignals/package-a', {revision: 1, updatedAtMs: stamp()});
   await seed('centralApprovalAssets/asset-a', {packageId: 'package-a', uploaderUid: 'owner', storagePath: sourcePath,
     status: 'uploading', size: 4, maxBytes: 25 * 1024 * 1024, contentType: 'image/png', uploadExpiresAtMs: stamp() + 60000});
@@ -108,18 +121,71 @@ test('upload rejects guests, different owners, wrong size/type, injected metadat
   await assertFails(put(staff(), undefined, {contentType: 'text/html'}));
   await assertFails(put(staff(), undefined, {contentType: 'image/png', customMetadata: {grant: 'public'}}));
   await assertFails(put(staff(), undefined, undefined, 'approval-assets/package-a/unknown/source.png'));
-  await patch('centralApprovalAssets/asset-a', {uploadExpiresAtMs: stamp() - 1});
+  await patch('centralApprovalPackages/package-a', {'uploadReservations.asset-a.uploadExpiresAtMs': stamp() - 1});
   await assertFails(put(staff()));
 });
 
 test('completed assets and closed or purging packages cannot accept late uploads', async () => {
-  await patch('centralApprovalAssets/asset-a', {status: 'ready'});
+  await patch('centralApprovalPackages/package-a', {uploadReservations: {}});
   await assertFails(put(staff()));
-  await patch('centralApprovalAssets/asset-a', {status: 'uploading'});
+  await patch('centralApprovalPackages/package-a', {uploadReservations: {'asset-a': reservation()}});
   for (const status of ['approved', 'canceled']) {
     await patch('centralApprovalPackages/package-a', {status});
     await assertFails(put(staff()));
   }
   await patch('centralApprovalPackages/package-a', {status: 'in_review', mediaPurgeLock: 'asset-b'});
   await assertFails(put(staff()));
+});
+
+test('current account permissions and package ownership remain required after reservation', async () => {
+  await patch('centralAdmin/root/users/owner', {'pageAccess.approvals': 'none'});
+  await assertFails(put(staff()));
+  await patch('centralAdmin/root/users/owner', {'pageAccess.approvals': 'edit', email: 'different@example.com'});
+  await assertFails(put(staff()));
+  await patch('centralAdmin/root/users/owner', {email: 'owner@example.com'});
+  await patch('centralApprovalPackages/package-a', {ownerUid: 'other'});
+  await assertFails(put(staff()));
+  await patch('centralApprovalPackages/package-a', {'uploadReservations.asset-a.uploaderUid': 'admin'});
+  await assertSucceeds(put(staff('admin')));
+});
+
+test('private grants cannot be forged, and missing or changed grants deny writes', async () => {
+  await assertFails(staff('admin').firestore().doc('centralApprovalPackages/package-a').update({uploadReservations: {'asset-a': reservation()}}));
+  for (const change of [{uploaderUid: 'other'}, {packageId: 'package-b'}, {storagePath: 'elsewhere'},
+    {status: 'ready'}, {maxBytes: 3}]) {
+    await patch('centralApprovalPackages/package-a', {uploadReservations: {'asset-a': {...reservation(), ...change}}});
+    await assertFails(put(staff()));
+  }
+  await patch('centralApprovalPackages/package-a', {uploadReservations: {}});
+  await assertFails(put(staff()));
+  await env.withSecurityRulesDisabled(ctx => ctx.firestore().doc('centralApprovalPackages/package-a').delete());
+  await assertFails(put(staff()));
+});
+
+test('approval upload rule dependencies stay within production Storage document-read limits', () => {
+  // The Storage emulator does not enforce this production limit. Follow every
+  // helper called by the upload predicate, including newly introduced helpers.
+  const source = fs.readFileSync(new URL('../storage.rules', import.meta.url), 'utf8').replace(/\/\/[^\n]*/g, '');
+  const functions = new Map();
+  for (const match of source.matchAll(/function\s+(\w+)\s*\([^)]*\)\s*\{/g)) {
+    let end = match.index + match[0].length, depth = 1;
+    const start = end;
+    for (; depth && end < source.length; end++) {
+      if (source[end] === '{') depth++;
+      else if (source[end] === '}') depth--;
+    }
+    functions.set(match[1], source.slice(start, end - 1));
+  }
+  const visited = new Set();
+  function countReads(name) {
+    if (visited.has(name)) return 0;
+    visited.add(name);
+    const body = functions.get(name);
+    assert.ok(body, `Missing rule helper ${name}`);
+    const own = [...body.matchAll(/firestore\.(?:get|exists)\s*\(/g)].length;
+    return own + [...functions.keys()].filter(helper => new RegExp(`\\b${helper}\\s*\\(`).test(body))
+      .reduce((sum, helper) => sum + countReads(helper), 0);
+  }
+  const reads = countReads('canUploadApprovalSource') + countReads('isSignedIn');
+  assert.ok(reads <= 2, `Approval uploads use ${reads} Firestore reads; production Storage allows two.`);
 });

@@ -89,6 +89,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
     delete result.participantEmails;
     delete result.mediaPurgeLock;
     delete result.mediaCleanupDueAtMs;
+    delete result.uploadReservations;
     if (!managing) delete result.studioProjectIds;
     for (const item of pkg.items) {
       const versions = managing ? item.versions : visibleVersions(actor, item);
@@ -157,6 +158,7 @@ export function createApprovalsService({firestore, now = Date.now, resolveAssets
           delete pkg.participantEmails;
           delete pkg.mediaPurgeLock;
           delete pkg.mediaCleanupDueAtMs;
+          delete pkg.uploadReservations;
           if (!managing) delete pkg.studioProjectIds;
           if (!managing && !["approved", "canceled"].includes(pkg.status)) pkg.status = visible.some((i) => i.status === "changes_requested") ? "changes_requested" : "in_review";
           const myItems = items.filter((i) => i.reviewers.some((r) => r.email === actor.email)).map((i) => i.reviewerViews?.[hash(actor.email)]).filter(Boolean);

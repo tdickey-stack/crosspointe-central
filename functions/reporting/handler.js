@@ -1,5 +1,6 @@
 /* eslint-disable require-jsdoc */
 
+import {listWorkflowOptions, readWorkflowOption} from "./workflow-source.js";
 import {creativeTrackerSources} from "./creative-sources.js";
 import {ReportingError, createReportingStore} from "./store.js";
 
@@ -75,7 +76,7 @@ function requireAccess(access, permission) {
   return access;
 }
 
-export function createReportingHandler({firestore, auth}) {
+export function createReportingHandler({firestore, auth, fetchWorkflowPage}) {
   const store = createReportingStore(firestore);
 
   return async (request, response) => {
@@ -111,7 +112,11 @@ export function createReportingHandler({firestore, auth}) {
       const getTransactionAccess = (permission) => async (transaction) =>
         requireAccess(getAccess(await transaction.get(profile), actor),
             permission);
-      if (body.action === "save") {
+      if (body.action === "boardCreate" || body.action === "boardLayout") {
+        const board = await store.writeBoard(body, actor,
+            getTransactionAccess("view"));
+        response.status(200).json({board});
+      } else if (body.action === "save") {
         requireAccess(access, "edit");
         const saved = await store.save(body.entries, actor,
             getTransactionAccess("edit"));
@@ -119,6 +124,20 @@ export function createReportingHandler({firestore, auth}) {
       } else if (body.action === "features") {
         const metric = await store.updatePlacement(body, actor,
             getTransactionAccess("view"));
+        response.status(200).json({metric});
+      } else if (body.action === "workflowOptions") {
+        requireAccess(access, "manage");
+        const workflows = await listWorkflowOptions(fetchWorkflowPage);
+        response.status(200).json({workflows});
+      } else if (body.action === "workflowTracking" ||
+          body.action === "workflowTrackingEnabled") {
+        requireAccess(access, "manage");
+        const getManageAccess = getTransactionAccess("manage");
+        const metric = body.action === "workflowTracking" ?
+          await store.createWorkflowMetric(body,
+              await readWorkflowOption(fetchWorkflowPage, body.workflowId),
+              actor, getManageAccess) :
+          await store.setWorkflowEnabled(body, actor, getManageAccess);
         response.status(200).json({metric});
       } else if (body.action === "metric" || body.action === "placement") {
         requireAccess(access, "manage");

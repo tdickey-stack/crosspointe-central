@@ -2,6 +2,7 @@
 
 import {createHash} from "node:crypto";
 import {
+  boardKey,
   BUILTIN_METRICS,
   MAX_SAVE_ENTRIES,
   STEWARDSHIP_BOARD,
@@ -18,6 +19,9 @@ import {
   reportingMetricAliases,
 } from "./model.js";
 
+import {boardLabel, boardModules, canEditBoard, validBoardItems,
+  visibleBoard} from "./board-model.js";
+import {workflowOutcomes, workflowMetricName} from "./workflow-model.js";
 import {currentReportingDate} from "./calendar.js";
 import {isCreativeMetricId} from "./creative-model.js";
 
@@ -177,6 +181,8 @@ function readMetric(id, snapshot) {
     ...(scoreboardFeatures ? {scoreboardFeatures} : {}),
     ...(builtin && builtin.derived ? {derived: true} : {}),
     ...(builtin?.description ? {description: builtin.description} : {}),
+    ...(stored.workflowTracking ?
+      {workflowTracking: stored.workflowTracking} : {}),
     ...(stored.finance === true ? {finance: true} : {}),
   });
 }
@@ -242,25 +248,98 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   const metrics = firestore.collection(metricsCollection);
   const observations = firestore.collection(observationsCollection);
 
+  const boards = firestore.collection("centralReportingBoards");
+
+  function metricCatalog(definitions) {
+    const catalog = new Map(builtinMetrics);
+    for (const doc of definitions.docs) {
+      catalog.set(doc.id, readMetric(doc.id, doc));
+    }
+    return [...catalog.values()];
+  }
+
+  function boardExists(key, catalog) {
+    return key === boardKey(WHOLE_CHURCH_BOARD) || catalog.some((metric) =>
+      [metric.ministry, ...metric.boards].some((name) =>
+        boardKey(name) === key));
+  }
+
+  async function writeBoard(input, actor, getAccess) {
+    const label = boardLabel(input.label);
+    if (!label) throw invalid("Enter a scoreboard name of 1–80 characters.");
+    const key = boardKey(label);
+    const ref = boards.doc(createHash("sha256").update(key).digest("hex"));
+    const creating = input.action === "boardCreate";
+    return firestore.runTransaction(async (tx) => {
+      const access = await getAccess(tx);
+      if (!canEditBoard(access, label) || (creating && !access.manage)) {
+        throw new ReportingError(403, "reporting-board-access",
+            "Permission to edit this scoreboard is required.");
+      }
+      const current = (await tx.get(ref)).data();
+      const catalog = metricCatalog(await tx.get(metrics));
+      const visible = catalog.filter((m) =>
+        access.finance || !isFinanceMetric(m));
+      const revision = current?.revision || 0;
+      let items = current?.items || [];
+      if (creating) {
+        if (current || boardExists(key, catalog)) {
+          throw new ReportingError(409, "reporting-board-exists",
+              "A scoreboard with that name already exists.");
+        }
+      } else {
+        if (!current?.explicit && !boardExists(key, visible)) {
+          throw invalid("Choose an existing scoreboard.");
+        }
+        if (validateRevision(input.expectedRevision) !== revision) {
+          throw new ReportingError(409, "reporting-board-conflict",
+              "This layout changed. Reload the saved layout before editing.");
+        }
+        const accepted = boardModules(label, visible);
+        if (!validBoardItems(input.items, accepted)) {
+          throw invalid("Select valid positions for featured modules.");
+        }
+        const editable = access.financeEdit ? visible :
+          visible.filter((m) => !isFinanceMetric(m));
+        const writable = boardModules(label, editable);
+        const next = input.items.map(({id, x, y, w, h}) => ({id, x, y, w, h}));
+        if (next.some((cell) => !writable.has(cell.id))) {
+          throw new ReportingError(403, "reporting-board-finance",
+              "Stewardship editing access is required for these modules.");
+        }
+        const active = boardModules(label, catalog);
+        const edited = new Set(next.map(({id}) => id));
+        items = [...next, ...items.filter(({id}) =>
+          !edited.has(id) && active.has(id))];
+      }
+      const board = {label: current?.label || label, revision: revision + 1,
+        explicit: current?.explicit || creating, items};
+      tx.set(ref, {...board, updatedAt: new Date(), updatedByUid: actor.uid});
+      return visibleBoard(board, visible);
+    });
+  }
+
   async function list(year, access) {
     if (typeof year !== "string" || !/^[1-9]\d{3}$/.test(year)) {
       throw invalid("Choose a four-digit reporting year.");
     }
     const yearRows = observations.where("date", ">=", year + "-01-01")
         .where("date", "<=", year + "-12-31");
-    const [definitions, data] = await firestore.runTransaction(
+    const [definitions, data, boardDocs] = await firestore.runTransaction(
         async (transaction) => [
           await transaction.get(metrics),
           await transaction.get(yearRows),
+          await transaction.get(boards),
         ],
         {readOnly: true},
     );
-    const catalog = new Map(builtinMetrics);
-    for (const document of definitions.docs) {
-      catalog.set(document.id, readMetric(document.id, document));
-    }
-    const visible = [...catalog.values()].filter((metric) =>
+    const visible = metricCatalog(definitions).filter((metric) =>
       access.finance || !isFinanceMetric(metric));
+    const boardConfigs = boardDocs.docs.map((doc) => doc.data())
+        .filter(({label, explicit}) => (access.finance ||
+          boardKey(label) !== boardKey(STEWARDSHIP_BOARD)) &&
+          (explicit || boardExists(boardKey(label), visible)))
+        .map((board) => visibleBoard(board, visible));
     const visibleIds = new Set(visible.map((metric) => metric.id));
     const derivedIds = new Set(visible.filter((metric) =>
       metric.derived).map((metric) => metric.id));
@@ -270,7 +349,7 @@ export function createReportingStore(firestore, today = currentReportingDate) {
       visibleIds.has(row.metricId)));
     rows.sort((left, right) => left.date.localeCompare(right.date) ||
       left.metricId.localeCompare(right.metricId));
-    return {metrics: visible, observations: rows, access};
+    return {metrics: visible, observations: rows, access, boardConfigs};
   }
 
   async function save(entries, actor, getWriteAccess) {
@@ -316,7 +395,7 @@ export function createReportingStore(firestore, today = currentReportingDate) {
     });
   }
 
-  async function createMetric(input, actor, getManageAccess) {
+  async function createMetric(input, actor, getManageAccess, workflowTracking) {
     const definition = validateCustomMetric(input);
     const ref = metrics.doc(definition.id);
     const finance = isFinanceMetric(definition);
@@ -343,12 +422,67 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         throw new ReportingError(409, "reporting-metric-exists",
             "A metric with this name already exists in this ministry.");
       }
-      const metric = {...definition, ...(finance ? {finance: true} : {})};
+      if (workflowTracking && finance) {
+        throw invalid("Choose a nonfinancial scoreboard for workflow counts.");
+      }
+      const metric = {...definition,
+        ...(workflowTracking ? {workflowTracking} : {}),
+        ...(finance ? {finance: true} : {})};
       const updatedAt = new Date();
       transaction.create(ref, {...metric, createdAt: updatedAt,
         createdByUid: actor.uid, updatedAt, updatedByUid: actor.uid});
       return metric;
     });
+  }
+
+  async function createWorkflowMetric(input, workflow, actor, getManageAccess) {
+    if (!Object.hasOwn(workflowOutcomes, input.outcome)) {
+      throw invalid("Choose a workflow outcome.");
+    }
+    const workflowTracking = {workflowId: workflow.id,
+      workflowName: workflow.name, outcome: input.outcome, enabled: true};
+    return createMetric({
+      name: workflowMetricName(workflow, input.outcome),
+      ministry: input.ministry,
+      cadence: "weekly", unit: "count", featured: true,
+      boards: [input.ministry],
+    }, actor, getManageAccess, workflowTracking);
+  }
+
+  async function setWorkflowEnabled(input, actor, getManageAccess) {
+    const metricId = validateMetricId(input.metricId);
+    const revision = validateRevision(input.expectedRevision);
+    if (typeof input.enabled !== "boolean") {
+      throw invalid("Choose tracking status.");
+    }
+    const ref = metrics.doc(metricId);
+    return firestore.runTransaction(async (transaction) => {
+      const access = await getManageAccess(transaction);
+      const metric = readMetric(metricId, await transaction.get(ref));
+      if (!metric?.workflowTracking) {
+        throw invalid("Choose a tracked workflow measure.");
+      }
+      if (isFinanceMetric(metric) && !access.financeEdit) {
+        throw financeForbidden();
+      }
+      if (metric.workflowTracking.enabled === input.enabled) return metric;
+      if (revision !== metric.revision) {
+        throw new ReportingError(409, "reporting-metric-conflict",
+            "This measure changed. Refresh and try again.");
+      }
+      const workflowTracking = {...metric.workflowTracking,
+        enabled: input.enabled};
+      const next = {...metric, workflowTracking, revision: revision + 1};
+      transaction.set(ref, {workflowTracking, revision: next.revision,
+        updatedByUid: actor.uid, updatedAt: new Date()}, {merge: true});
+      return next;
+    });
+  }
+
+  async function trackedWorkflowMetrics() {
+    const definitions = await metrics.get();
+    return definitions.docs.map((doc) => readMetric(doc.id, doc)).filter((m) =>
+      m.workflowTracking?.enabled && !isFinanceMetric(m));
   }
 
   async function updatePlacement(input, actor, getManageAccess) {
@@ -422,8 +556,8 @@ export function createReportingStore(firestore, today = currentReportingDate) {
 
   async function saveSyncedObservation(input) {
     const {sourceKey, actorUid} = input;
-    const [status] = await saveSyncedEntries([input], {sourceKey, actorUid},
-        validateSyncMetric);
+    const [status] = await saveSyncedEntries([input], {sourceKey, actorUid,
+      workflowTracking: input.workflowTracking}, validateSyncMetric);
     return status;
   }
 
@@ -502,8 +636,13 @@ export function createReportingStore(firestore, today = currentReportingDate) {
       }
       const updatedAt = new Date();
       return changes.map((entry, index) => {
-        const metric = validateMetric(
-            readMetric(entry.metricId, snapshots[index]));
+        const current = readMetric(entry.metricId, snapshots[index]);
+        const expected = integration.workflowTracking;
+        if (expected && (!current?.workflowTracking?.enabled ||
+            current.workflowTracking.workflowId !== expected.workflowId ||
+            current.workflowTracking.outcome !== expected.outcome ||
+            isFinanceMetric(current))) return "preserved";
+        const metric = validateMetric(current);
         if (integration.preserveFinance && isFinanceMetric(metric)) {
           return "preserved";
         }
@@ -527,7 +666,8 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   }
 
   return {
-    list, save, createMetric, updatePlacement, requireSyncMetric,
+    list, save, writeBoard, createMetric, updatePlacement, requireSyncMetric,
+    createWorkflowMetric, setWorkflowEnabled, trackedWorkflowMetrics,
     saveSyncedObservation, saveGroupsSnapshot, saveCreativeSnapshot,
   };
 }

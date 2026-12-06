@@ -82,7 +82,7 @@ service firebase.storage {
         request.resource.size == asset.size && request.resource.size > 0 &&
         request.resource.size <= asset.maxBytes && request.resource.size <= 1073741824 &&
         request.resource.contentType == asset.contentType &&
-        request.resource.metadata.keys().hasOnly([]);
+        (request.resource.metadata == null || request.resource.metadata.keys().hasOnly([]));
     }
 
     // Uploads are create-only and authorized by server-issued asset records.

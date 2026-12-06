@@ -16,6 +16,14 @@ New measures start in Coach Mode. In **Scoreboard → Coach Mode**, select a mea
 
 In **Admin Users**, grant the ministry leader Scoreboard Edit access and enter the ministry name under **Scoreboard ministries**. They can feature that ministry’s measures on either board. Reporting admins can manage all placements. Stewardship measures still require Stewardship editing access.
 
+## Add and arrange scoreboard tabs
+
+A Reporting Admin can select **Add tab** on Scoreboard and enter a ministry or department name. The tab is available immediately. To add an existing measure, open **Reporting → Manage measures**, select the measure, and add the tab under **Additional scoreboard tabs**. Select **Feature on these additional tabs** to show it in Player Mode. New measures can use the new tab as their ministry.
+
+In Player Mode, select **Edit layout** on a board you manage. Select a module to see its blue outline. Drag its top grip to move it or pull its bottom-right handle to resize it. Open **Position & size** to enter exact grid dimensions. **Save layout** shares the board with its viewers. Smaller modules emphasize the current reading, while larger modules show more of its comparisons and history. On narrow screens, modules follow the saved reading order.
+
+Player Mode attendance charts show the reported Sundays in the 12-week window ending on the selected reporting Sunday. The line connects those readings in date order. Year-over-year comparisons use the prior-year figures independently. On any trend chart, point or tap to see the report date and value. With the chart focused, use the arrow keys to move between observations, Home or End to jump, and Escape to dismiss the readout.
+
 ## Browse weekly reports
 
 Use **Previous week** and **Next week** in either workspace to browse Sunday–Saturday reporting weeks. A completed week opens through Saturday. **This week** returns to today. **As of date** opens an exact day. Switching between Reporting and Scoreboard keeps that date, and the dated address also works when reopened or reached with the browser’s Back button.
@@ -78,11 +86,13 @@ Provider references are available in the [Google Sheets API](https://developers.
 
 The optional weekly `centralReportingGroupsSync` reads the current roster on its actual Chicago run date. Set `REPORTING_PCO_GROUP_TYPE_IDS` for whole reporting categories and/or `REPORTING_PCO_GROUP_IDS` for individual groups. Include untyped Unique Groups by group ID. The union defines the reporting scope. Use a Planning Center account that can read every reporting group and its roster. Reconcile the first snapshot with the churchwide Groups report. The integration skips archived groups, counts group memberships and deduplicates people across groups. It writes the three overall roster counts and preserves staff corrections. Each automated snapshot identifies its configured reporting scope. Both settings empty disables the sync. Attendance, category counts and 90-day measures accept staff entry and workbook imports.
 
-## Optional Planning Center pilot
+## Planning Center People workflow counts
 
-A scheduled Function checks for `REPORTING_PCO_WORKFLOW_ID` and `REPORTING_PCO_METRIC_ID`. To configure a pilot, select one People workflow, create a nonfinancial weekly count measure, and use its saved metric ID as the destination. The source account behind Central’s PCO secrets needs read access to that workflow and its completed cards. With no configuration the function performs no source requests or writes.
+In Scoreboard, open the destination tab, switch to Coach Mode, and expand **Planning Center workflows**. A Reporting Admin can choose an active workflow and add a weekly count for entries, completions, or exits. Exits count removed cards. Each addition appears as a featured measure on that tab. Pause or resume a measure in the same panel. Pausing retains history.
 
-The daily check uses America/Chicago and counts unique workflow cards by completion timestamp for the most recent three closed Sunday–Saturday reporting weeks. `REPORTING_PCO_LOOKBACK_WEEKS` accepts 1–8. An incomplete source read cannot publish a partial count. Manual corrections take precedence over subsequent synchronizations. Verify the first weekly count against Planning Center before relying on this measure at staff meeting.
+The daily refresh runs at 6:15 a.m. Chicago time. It counts cards in Sunday–Saturday weeks using the recorded creation, completion, or removal time. Entries include ready, snoozed, completed and removed cards. Completion and exit counts reflect the cards currently in those stages. Reopening or restoring cards can revise a recent count. The collector refreshes the open week and the last three closed weeks by default. Only aggregate counts are saved. A detected source error leaves existing counts in place. If a card moves between stages during collection, the next successful refresh can correct the count within the lookback window. Staff corrections retain priority. Until the first successful refresh, the measure has no reading. The source account needs access to the workflow and its cards.
+
+The existing deployment-configured pilot can run alongside these measures. `REPORTING_PCO_WORKFLOW_ID` and `REPORTING_PCO_METRIC_ID` continue to send completions to one existing nonfinancial weekly count measure for closed weeks. `REPORTING_PCO_LOOKBACK_WEEKS` selects 1–8 closed weeks for both sources.
 
 Run `npm run test:reporting` for reporting, workbook and workflow tests. Run `npm run test:reporting-emulator` to verify that staff changes survive a second sign-in and are recorded in Firestore.
 

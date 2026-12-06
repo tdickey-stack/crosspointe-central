@@ -572,3 +572,22 @@ test("artwork metadata refresh guards version, rendered hash, source and input s
   await f.execute(owner, "cancelPackage", {packageId: pkg.id});
   await assert.rejects(studioSave(f, pkg, [{...entry, expectedVersion: 2}]), {code: "package_closed"});
 });
+
+test("private upload reservations survive workflow changes but never appear in detail or list projections", async () => {
+  const f = fixture();
+  let pkg = await f.save(await f.create());
+  const ref = f.db.collection("centralApprovalPackages").doc(pkg.id);
+  const uploadReservations = {"pending-asset": {packageId: pkg.id, uploaderUid: owner.uid,
+    storagePath: "private-source", status: "uploading", size: 100, maxBytes: 200, contentType: "image/png", uploadExpiresAtMs: f.now() + 100000}};
+  await ref.update({uploadReservations});
+  pkg = await f.send(pkg);
+  assert.equal(Object.hasOwn(pkg, "uploadReservations"), false);
+  await f.execute(owner, "updatePackage", {packageId: pkg.id, title: "Updated title"});
+  for (const actor of [owner, alice, {...owner, uid: "admin", email: "admin@example.com", isAdmin: true}]) {
+    assert.equal(Object.hasOwn((await f.service.get(actor, pkg.id)).package, "uploadReservations"), false);
+    const listed = (await f.service.list(actor)).packages.find((row) => row.id === pkg.id);
+    assert.ok(listed);
+    assert.equal(Object.hasOwn(listed, "uploadReservations"), false);
+  }
+  assert.deepEqual((await ref.get()).data().uploadReservations, uploadReservations);
+});

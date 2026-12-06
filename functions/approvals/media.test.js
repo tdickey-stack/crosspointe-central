@@ -462,3 +462,112 @@ test("cleanup expires abandoned uploads and failed sources without deleting fina
   assert.equal((await asset(rejected)).status, "failed");
   await assert.rejects(media.retryAsset(OWNER, rejected), {code: "asset_not_retryable"});
 });
+
+test("upload reservations are atomic, minimal, retryable, and hydrate legacy grants without extending expiry", async () => {
+  const f = await setup();
+  const command = {packageId: PACKAGE, actionId: randomUUID(), fileName: "Image.png", contentType: "image/png", size: PNG.length};
+  const [first, retry] = await Promise.all([f.media.createUpload(OWNER, command), f.media.createUpload(OWNER, command)]);
+  assert.deepEqual(first, retry);
+  const record = await f.asset(first);
+  const expected = {packageId: PACKAGE, uploaderUid: OWNER.uid, storagePath: first.storagePath, status: "uploading",
+    size: PNG.length, maxBytes: record.maxBytes, contentType: "image/png", uploadExpiresAtMs: record.uploadExpiresAtMs};
+  assert.deepEqual((await f.pkg.get()).data().uploadReservations, {[first.assetId]: expected});
+  assert.equal((await f.pkg.get()).data().revision, 0);
+  await f.pkg.update({uploadReservations: {}});
+  f.advance(MINUTE);
+  assert.deepEqual(await f.media.createUpload(OWNER, command), first);
+  assert.deepEqual((await f.pkg.get()).data().uploadReservations, {[first.assetId]: expected});
+  const second = {...command, actionId: randomUUID()};
+  const third = {...command, actionId: randomUUID()};
+  const uploads = await Promise.all([f.media.createUpload(OWNER, second), f.media.createUpload(OWNER, third)]);
+  const reservations = (await f.pkg.get()).data().uploadReservations;
+  assert.equal(Object.keys(reservations).length, 3);
+  for (const entry of uploads) assert.equal(reservations[entry.assetId].storagePath, entry.storagePath);
+  assert.equal((await f.pkg.get()).data().ownerUid, OWNER.uid);
+});
+
+test("upload retries cannot resurrect expired, completed, rejected or deleted grants", async () => {
+  for (const state of ["expired", "ready", "processing", "failed", "deleted", "rejected"]) {
+    const f = await setup();
+    const command = {packageId: PACKAGE, actionId: randomUUID(), fileName: "Image.png", contentType: "image/png", size: PNG.length};
+    const upload = await f.media.createUpload(OWNER, command);
+    await f.pkg.update({uploadReservations: {}});
+    const ref = f.firestore.collection(APPROVAL_ASSETS_COLLECTION).doc(upload.assetId);
+    if (state === "expired") f.advance(DAY);
+    else await ref.update(state === "rejected" ? {rejected: true} : {status: state});
+    await assert.rejects(f.media.createUpload(OWNER, command), {code: state === "expired" ? "upload_expired" : "upload_not_pending"});
+    assert.deepEqual((await f.pkg.get()).data().uploadReservations, {});
+  }
+});
+
+test("pending upload cap prunes expired entries and allows an existing reservation retry at capacity", async () => {
+  const f = await setup();
+  const command = {packageId: PACKAGE, actionId: randomUUID(), fileName: "Image.png", contentType: "image/png", size: PNG.length};
+  const first = await f.media.createUpload(OWNER, command);
+  const original = (await f.pkg.get()).data().uploadReservations;
+  const reservations = {...original};
+  for (let n = 0; n < 99; n++) reservations[`other-${n}`] = {...original[first.assetId]};
+  await f.pkg.update({uploadReservations: reservations});
+  assert.deepEqual(await f.media.createUpload(OWNER, command), first);
+  const next = {...command, actionId: randomUUID()};
+  const before = (await f.firestore.collection(APPROVAL_ASSETS_COLLECTION).get()).size;
+  await assert.rejects(f.media.createUpload(OWNER, next), {code: "too_many_pending_uploads"});
+  assert.equal((await f.firestore.collection(APPROVAL_ASSETS_COLLECTION).get()).size, before);
+  reservations["other-0"].uploadExpiresAtMs = f.now();
+  await f.pkg.update({uploadReservations: reservations});
+  const accepted = await f.media.createUpload(OWNER, next);
+  const result = (await f.pkg.get()).data().uploadReservations;
+  assert.equal(Object.keys(result).length, 100);
+  assert.equal(result["other-0"], undefined);
+  assert.equal(result[accepted.assetId].storagePath, accepted.storagePath);
+});
+
+test("completion and rejection remove only their pending authorization while preserving other uploads", async () => {
+  const f = await setup();
+  const ready = await f.upload(PNG, "image/png");
+  const rejected = await f.upload(Buffer.from("invalid image"), "image/png");
+  const pending = await f.upload(PNG, "image/png");
+  await Promise.all([
+    f.media.completeUpload(OWNER, ready),
+    assert.rejects(f.media.completeUpload(OWNER, rejected), {code: "invalid_media"}),
+  ]);
+  const pkg = (await f.pkg.get()).data();
+  assert.deepEqual(Object.keys(pkg.uploadReservations), [pending.assetId]);
+  assert.equal(pkg.revision, 2);
+  assert.equal((await f.asset(ready)).status, "ready");
+  assert.equal((await f.asset(rejected)).rejected, true);
+});
+
+test("expired upload cleanup removes reservation atomically before source deletion", async () => {
+  const f = await setup();
+  const expired = await f.upload(PNG, "image/png");
+  f.advance(DAY - MINUTE);
+  const live = await f.upload(PNG, "image/png");
+  f.advance(MINUTE);
+  f.bucket.onDelete(async (path) => {
+    if (path !== expired.storagePath) return;
+    assert.equal((await f.asset(expired)).status, "deleted");
+    assert.deepEqual(Object.keys((await f.pkg.get()).data().uploadReservations), [live.assetId]);
+  });
+  await f.media.cleanup();
+  assert.equal(f.bucket.files.has(expired.storagePath), false);
+  assert.deepEqual(Object.keys((await f.pkg.get()).data().uploadReservations), [live.assetId]);
+  assert.equal((await f.pkg.get()).data().revision, 1);
+});
+
+test("concurrent issuance cannot overfill the pending reservation cap", async () => {
+  const f = await setup();
+  const command = {packageId: PACKAGE, actionId: randomUUID(), fileName: "Image.png", contentType: "image/png", size: PNG.length};
+  const first = await f.media.createUpload(OWNER, command);
+  const reservations = (await f.pkg.get()).data().uploadReservations;
+  for (let n = 0; n < 98; n++) reservations[`other-${n}`] = {...reservations[first.assetId]};
+  await f.pkg.update({uploadReservations: reservations});
+  const outcomes = await Promise.allSettled([
+    f.media.createUpload(OWNER, {...command, actionId: randomUUID()}),
+    f.media.createUpload(OWNER, {...command, actionId: randomUUID()}),
+  ]);
+  assert.equal(outcomes.filter((result) => result.status === "fulfilled").length, 1);
+  assert.equal(outcomes.find((result) => result.status === "rejected").reason.code, "too_many_pending_uploads");
+  assert.equal(Object.keys((await f.pkg.get()).data().uploadReservations).length, 100);
+  assert.equal((await f.firestore.collection(APPROVAL_ASSETS_COLLECTION).get()).size, 2);
+});

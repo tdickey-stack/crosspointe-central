@@ -79,7 +79,8 @@ test("retry probes completion and reuses the original path when no object was co
   } });
   await assert.rejects(f.upload(), /Upload interrupted/);
   assert.equal(await f.upload(), originalCreateId);
-  assert.deepEqual(f.actions(), ["createUpload", "put", "completeUpload", "put", "completeUpload"]);
+  assert.deepEqual(f.actions(), ["createUpload", "put", "completeUpload", "createUpload", "put", "completeUpload"]);
+  assert.equal(f.calls[3].actionId, originalCreateId);
   assert.deepEqual(f.calls.filter(call => call.action === "completeUpload").map(call => call.actionId),
     [originalCompleteId, originalCompleteId]);
 });

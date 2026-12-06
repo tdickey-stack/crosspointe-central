@@ -26,6 +26,17 @@ const READ_URL_WINDOW = 30 * MINUTE;
 const CLAIM_WINDOW = 5 * MINUTE;
 const RECONCILIATION_WINDOW = 30 * MINUTE;
 const WORK_BATCH = 12;
+const MAX_PENDING_UPLOADS = 100;
+
+function uploadReservation(asset) {
+  const {packageId, uploaderUid, storagePath, status, size, maxBytes, contentType, uploadExpiresAtMs} = asset;
+  return {packageId, uploaderUid, storagePath, status, size, maxBytes, contentType, uploadExpiresAtMs};
+}
+
+function pendingUploads(pkg, time, omitId) {
+  return Object.fromEntries(Object.entries(pkg.uploadReservations || {}).filter(([id, entry]) =>
+    id !== omitId && entry?.status === "uploading" && Number.isSafeInteger(entry.uploadExpiresAtMs) && entry.uploadExpiresAtMs > time));
+}
 
 function assertActionId(actionId) {
   check(typeof actionId === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(actionId),
@@ -41,6 +52,7 @@ function assertWritable(actor, pkg) {
   check(pkg, 404, "not_found", "Package not found.");
   check(canManage(actor, pkg), 403, "forbidden", "You do not have permission to manage this package.");
   check(!isClosed(pkg), 409, "package_closed", "Reopen the package to change its assets.");
+  check(!pkg.mediaPurgeLock, 409, "media_cleanup_running", "Video cleanup is finishing. Try again shortly.");
 }
 
 function assetView(asset, url = "") {
@@ -151,17 +163,27 @@ export function createApprovalsMediaService({
       const pkg = (await tx.get(pkgRef)).data();
       assertWritable(actor, pkg);
       const existing = (await tx.get(assetRef)).data();
+      const time = now();
+      const reservations = pendingUploads(pkg, time, assetId);
       if (existing) {
         check(existing.fileName === fileName && existing.contentType === contentType && existing.size === size,
             409, "action_conflict", "This upload action was already used for another file.");
-        return;
+        check(existing.status === "uploading" && !existing.rejected && !existing.sourceCleanupClaimed,
+            409, "upload_not_pending", "This upload is no longer pending. Start a new upload.");
+        check(existing.uploadExpiresAtMs > time, 409, "upload_expired", "This upload expired. Start a new upload.");
+        check(existing.packageId === packageId && existing.uploaderUid === actor.uid && existing.storagePath === storagePath && existing.maxBytes === format.maxBytes,
+            409, "action_conflict", "This upload action is not valid for this file.");
       }
-      const expiresAt = now() + UPLOAD_WINDOW;
-      tx.set(assetRef, {
+      check(Object.keys(reservations).length < MAX_PENDING_UPLOADS, 429, "too_many_pending_uploads",
+          "Too many uploads are pending. Finish an upload or try again after pending uploads expire.");
+      const expiresAt = time + UPLOAD_WINDOW;
+      const asset = existing || {
         id: assetId, packageId, uploaderUid: actor.uid, fileName, storagePath, contentType, size,
-        maxBytes: format.maxBytes, status: "uploading", createdAtMs: now(), uploadExpiresAtMs: expiresAt,
+        maxBytes: format.maxBytes, status: "uploading", createdAtMs: time, uploadExpiresAtMs: expiresAt,
         sourceCleanupAtMs: expiresAt, processingAttempt: 0, retryActionIds: [],
-      });
+      };
+      if (!existing) tx.set(assetRef, asset);
+      tx.update(pkgRef, {uploadReservations: {...reservations, [assetId]: uploadReservation(asset)}});
     });
     return {assetId, storagePath, maxBytes: format.maxBytes};
   }
@@ -294,7 +316,7 @@ export function createApprovalsMediaService({
       if (current.status !== "uploading") return {asset: current, pkg: currentPkg};
       check(current.uploadExpiresAtMs > now(), 409, "upload_expired", "This upload expired. Start a new upload.");
       tx.update(assetRef, patch);
-      updatePackageSignal(tx, pkgRef, currentPkg);
+      updatePackageSignal(tx, pkgRef, currentPkg, {uploadReservations: pendingUploads(currentPkg, now(), assetRef.id)});
       return {asset: {...current, ...patch}, pkg: currentPkg};
     });
     check(!result.asset.rejected, 422, "invalid_media", result.asset.error);
@@ -443,7 +465,7 @@ export function createApprovalsMediaService({
       tx.update(ref, {sourceCleanupClaimed: true, ...(entry.status === "uploading" ? {
         status: "deleted", error: "The upload was not completed before it expired.",
       } : {})});
-      if (pkg) updatePackageSignal(tx, pkgRef, pkg);
+      if (pkg) updatePackageSignal(tx, pkgRef, pkg, {uploadReservations: pendingUploads(pkg, now(), ref.id)});
       return entry;
     });
     if (!asset) return;

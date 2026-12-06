@@ -25,6 +25,10 @@ test('staff actions require a confirmed API response even when Hosting returns H
   await assert.rejects(client.write(placement), e => e.status === 403 && e.code === 'denied');
   response = () => Response.json({metric: {id: 'children', revision: 2}});
   assert.equal((await client.write(placement)).metric.revision, 2);
+  const board = {label: 'Students', explicit: true, revision: 1, items: []};
+  response = () => Response.json({board});
+  assert.deepEqual((await client.write({action: 'boardCreate', label: 'Students'})).board, board);
+  await assert.rejects(client.write({action: 'boardLayout', label: 'Creative'}), /could not confirm/);
   response = () => Response.json({added: 0, changed: 1, skipped: 0});
   assert.equal((await client.write({action: 'save'})).changed, 1);
 });

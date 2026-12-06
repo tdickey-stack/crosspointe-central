@@ -6,6 +6,8 @@ const PROJECT = "crosspointe-central";
 const PROJECT_NUMBER = "37770648166";
 const ACCOUNT = `central-approvals@${PROJECT}.iam.gserviceaccount.com`;
 const MEMBER = `serviceAccount:${ACCOUNT}`;
+const STORAGE_RULES_MEMBER = `serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-firebasestorage.iam.gserviceaccount.com`;
+const STORAGE_RULES_ROLE = "roles/firebaserules.firestoreServiceAgent";
 const BUCKET = `${PROJECT}.firebasestorage.app`;
 const ORIGIN = "https://central.crosspointe.tv";
 const PREVIEW = `https://${PROJECT}--approvals-abc123.web.app`;
@@ -172,8 +174,11 @@ test("default mode reads policies and prints only intended changes", async () =>
   assert.equal(plan.projectNumber, PROJECT_NUMBER);
   assert.equal(plan.createServiceAccount, false);
   assert.deepEqual(plan.apisToEnable, ["transcoder.googleapis.com"]);
-  assert.equal(plan.iamGrants.length, 11);
-  assert.ok(plan.iamGrants.every(({member}) => member === MEMBER));
+  assert.equal(plan.iamGrants.length, 12);
+  assert.equal(plan.iamGrants.filter(({member}) => member === MEMBER).length, 11);
+  assert.deepEqual(plan.iamGrants.filter(({member}) => member !== MEMBER), [
+    {resource: PROJECT, role: STORAGE_RULES_ROLE, member: STORAGE_RULES_MEMBER},
+  ]);
   assert.deepEqual(plan.corsRulesToAdd[0].origin, [PREVIEW]);
   assert.ok(calls.some(({method, resource}) => method === "POST" && resource === `${ACCOUNT_POLICY}:getIamPolicy`));
   assert.equal(writes(calls).length, 0);
@@ -208,4 +213,59 @@ test("apply requests are opt-in, preserve concurrent writes, and become no-ops o
   assert.deepEqual(bucket.cors[2].origin, ["https://concurrent.example"]);
   await runCloudSetup({...options, apply: true});
   assert.equal(writes(calls).length, applied.length);
+});
+
+test("Storage Rules grant targets only the managed Storage agent and preserves conditional and unrelated bindings", async () => {
+  const {options, calls, policies} = mockGoogle();
+  const policy = policies.get(PROJECT_POLICY);
+  const conditional = {role: STORAGE_RULES_ROLE, members: [STORAGE_RULES_MEMBER],
+    condition: {title: "temporary", expression: "request.time < timestamp('2027-01-01T00:00:00Z')"}};
+  const existingRole = {role: "roles/firebasestorage.serviceAgent", members: [STORAGE_RULES_MEMBER]};
+  const otherAgent = "serviceAccount:service-123@gcp-sa-firebasestorage.iam.gserviceaccount.com";
+  policy.bindings.push(conditional, existingRole, {role: STORAGE_RULES_ROLE, members: [otherAgent]});
+  const snapshot = structuredClone(policy);
+  const plan = await runCloudSetup(options);
+  assert.deepEqual(plan.iamGrants.filter(({role}) => role === STORAGE_RULES_ROLE), [
+    {resource: PROJECT, role: STORAGE_RULES_ROLE, member: STORAGE_RULES_MEMBER},
+  ]);
+  const verified = await runCloudSetup({...options, apply: true});
+  assert.deepEqual(verified.iamGrants, []);
+  const updated = policies.get(PROJECT_POLICY);
+  assert.equal(updated.etag, snapshot.etag);
+  assert.equal(updated.version, 3);
+  assert.deepEqual(updated.auditConfigs, snapshot.auditConfigs);
+  assert.deepEqual(updated.bindings.find(({condition}) => condition?.title === "temporary"), conditional);
+  assert.deepEqual(updated.bindings.find(({role}) => role === existingRole.role), existingRole);
+  assert.deepEqual(updated.bindings.find(({role, condition}) => role === STORAGE_RULES_ROLE && !condition),
+    {role: STORAGE_RULES_ROLE, members: [otherAgent, STORAGE_RULES_MEMBER]});
+  for (const [resource, actual] of policies) {
+    for (const binding of actual.bindings) {
+      if (binding.role === STORAGE_RULES_ROLE) {
+        assert.equal(resource, PROJECT_POLICY);
+        assert.equal(binding.members.includes(MEMBER), false);
+      }
+      if (binding.members.includes(STORAGE_RULES_MEMBER)) {
+        assert.equal(resource, PROJECT_POLICY);
+        assert.ok([STORAGE_RULES_ROLE, "roles/firebasestorage.serviceAgent"].includes(binding.role));
+      }
+      assert.equal(binding.members.includes("allUsers"), false);
+      assert.equal(binding.members.includes("allAuthenticatedUsers"), false);
+    }
+  }
+  const writeCount = writes(calls).length;
+  await runCloudSetup({...options, apply: true});
+  assert.equal(writes(calls).length, writeCount);
+});
+
+test("verification fails if the Storage agent role is not retained by the policy service", async () => {
+  const {options, policies} = mockGoogle();
+  const fetchImpl = async (url, request) => {
+    const response = await options.fetchImpl(url, request);
+    if (url.href === `${PROJECT_POLICY}:setIamPolicy`) {
+      const policy = policies.get(PROJECT_POLICY);
+      policy.bindings = policy.bindings.filter(({role}) => role !== STORAGE_RULES_ROLE);
+    }
+    return response;
+  };
+  await assert.rejects(runCloudSetup({...options, fetchImpl, apply: true}), /could not be verified/);
 });

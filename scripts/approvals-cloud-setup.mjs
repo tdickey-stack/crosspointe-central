@@ -11,6 +11,11 @@ const BUCKET = "crosspointe-central.firebasestorage.app";
 const ACCOUNT_ID = "central-approvals";
 const ACCOUNT_EMAIL = `${ACCOUNT_ID}@${PROJECT_ID}.iam.gserviceaccount.com`;
 const MEMBER = `serviceAccount:${ACCOUNT_EMAIL}`;
+const STORAGE_RULES_MEMBER = `serviceAccount:service-${PROJECT_NUMBER}@gcp-sa-firebasestorage.iam.gserviceaccount.com`;
+// Cross-service Storage Rules require this Google-managed agent's read-only
+// Firestore role, not an additional role on the Approvals runtime account.
+// https://firebase.google.com/docs/rules/manage-deploy#manage_permissions_for_cross-service
+const STORAGE_RULES_ROLE = "roles/firebaserules.firestoreServiceAgent";
 const DEFAULT_ORIGIN = "https://central.crosspointe.tv";
 const GOOGLE_HOSTS = new Set([
   "serviceusage.googleapis.com", "cloudresourcemanager.googleapis.com", "iam.googleapis.com",
@@ -49,7 +54,7 @@ export function validateOrigin(origin) {
   return origin;
 }
 
-function missingRoles(policy, roles) {
+function missingGrants(policy, grants) {
   if (!policy || typeof policy.etag !== "string" || !policy.etag ||
     (policy.bindings && !Array.isArray(policy.bindings))) {
     throw new SetupError("Google returned an IAM policy without a usable concurrency token.");
@@ -57,18 +62,22 @@ function missingRoles(policy, roles) {
   if (policy.version !== 3 && policy.bindings?.some(({condition}) => condition)) {
     throw new SetupError("Google returned a conditional IAM policy without version 3.");
   }
-  return roles.filter((role) => !(policy.bindings || []).some((binding) =>
-    binding.role === role && !binding.condition && binding.members.includes(MEMBER)));
+  return grants.filter(({role, member}) => !(policy.bindings || []).some((binding) =>
+    binding.role === role && !binding.condition && binding.members.includes(member)));
 }
 
 export function mergePolicy(policy, roles) {
-  const additions = missingRoles(policy, roles);
+  return mergePolicyGrants(policy, roles.map((role) => ({role, member: MEMBER})));
+}
+
+function mergePolicyGrants(policy, grants) {
+  const additions = missingGrants(policy, grants);
   if (!additions.length) return policy;
   const bindings = [...(policy.bindings || [])];
-  for (const role of additions) {
+  for (const {role, member} of additions) {
     const index = bindings.findIndex((binding) => binding.role === role && !binding.condition);
-    if (index < 0) bindings.push({role, members: [MEMBER]});
-    else bindings[index] = {...bindings[index], members: [...bindings[index].members, MEMBER]};
+    if (index < 0) bindings.push({role, members: [member]});
+    else bindings[index] = {...bindings[index], members: [...bindings[index].members, member]};
   }
   return {...policy, bindings};
 }
@@ -151,7 +160,7 @@ function createClient({apply, fetchImpl, getToken}) {
 
 function policyResource(resource, url, roles, readMethod = "POST") {
   return {
-    resource, roles,
+    resource, grants: roles.map((role) => ({role, member: MEMBER})),
     get: (request) => request(readMethod, `${url}:getIamPolicy${readMethod === "GET" ? "?options.requestedPolicyVersion=3" : ""}`,
       `Read ${resource} IAM`, readMethod === "POST" ? POLICY_OPTIONS : undefined),
     set: (request, policy) => request("POST", `${url}:setIamPolicy`, `Update ${resource} IAM`, {policy}),
@@ -160,10 +169,14 @@ function policyResource(resource, url, roles, readMethod = "POST") {
 
 const ACCOUNT_POLICY = policyResource(ACCOUNT_EMAIL, ACCOUNT_URL, [SIGNING_ROLE]);
 const POLICY_RESOURCES = [
-  policyResource(PROJECT_ID, `https://cloudresourcemanager.googleapis.com/v3/projects/${PROJECT_NUMBER}`, PROJECT_ROLES),
+  {
+    ...policyResource(PROJECT_ID, `https://cloudresourcemanager.googleapis.com/v3/projects/${PROJECT_NUMBER}`, PROJECT_ROLES),
+    grants: [...PROJECT_ROLES.map((role) => ({role, member: MEMBER})),
+      {role: STORAGE_RULES_ROLE, member: STORAGE_RULES_MEMBER}],
+  },
   {
     resource: BUCKET,
-    roles: ["roles/storage.objectUser"],
+    grants: [{role: "roles/storage.objectUser", member: MEMBER}],
     get: (request) => request("GET", `${BUCKET_URL}/iam?optionsRequestedPolicyVersion=3`, "Read bucket IAM"),
     set: (request, policy) => request("PUT", `${BUCKET_URL}/iam`, "Update bucket IAM", policy),
   },
@@ -210,9 +223,9 @@ async function makePlan(request, origin) {
     Promise.all(POLICY_RESOURCES.map((resource) => resource.get(request))),
   ]);
   const signingPolicy = account ? await ACCOUNT_POLICY.get(request) : null;
-  const grants = POLICY_RESOURCES.flatMap(({resource, roles}, index) =>
-    missingRoles(policies[index], roles).map((role) => ({resource, role})));
-  if (!signingPolicy || missingRoles(signingPolicy, [SIGNING_ROLE]).length) grants.push({resource: ACCOUNT_EMAIL, role: SIGNING_ROLE});
+  const grants = POLICY_RESOURCES.flatMap(({resource, grants}, index) =>
+    missingGrants(policies[index], grants).map((grant) => ({resource, ...grant})));
+  if (!signingPolicy || missingGrants(signingPolicy, ACCOUNT_POLICY.grants).length) grants.push({resource: ACCOUNT_EMAIL, role: SIGNING_ROLE, member: MEMBER});
   const existingCors = bucket.cors ?? [];
   const nextCors = mergeCors(existingCors, origin);
   return {
@@ -222,7 +235,7 @@ async function makePlan(request, origin) {
     serviceAccount: ACCOUNT_EMAIL,
     createServiceAccount: account === null,
     apisToEnable: APIS.filter((_, index) => states[index] === "DISABLED"),
-    iamGrants: grants.map((grant) => ({...grant, member: MEMBER})),
+    iamGrants: grants,
     corsOrigin: origin,
     corsRulesToAdd: nextCors.slice(0, nextCors.length - existingCors.length),
   };
@@ -267,7 +280,7 @@ async function retryConcurrent(work, wait) {
 async function applyPolicy(request, resource, wait) {
   await retryConcurrent(async () => {
     const policy = await resource.get(request);
-    const next = mergePolicy(policy, resource.roles);
+    const next = mergePolicyGrants(policy, resource.grants);
     if (next !== policy) await resource.set(request, next);
   }, wait);
 }

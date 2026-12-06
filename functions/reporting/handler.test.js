@@ -13,7 +13,7 @@ const metricPath = "centralReportingMetrics/";
 const observationPath = "centralReportingObservations/";
 const sunday = "2026-11-29";
 
-function fixture() {
+function fixture(handlerOptions = {}) {
   const profiles = {
     admin: {reporting: "admin", scoreboard: "view", reportingFinance: "admin"},
     editor: {reporting: "edit", reportingFinance: "view"},
@@ -43,7 +43,7 @@ function fixture() {
       };
     },
   };
-  const handler = createReportingHandler({firestore, auth});
+  const handler = createReportingHandler({firestore, auth, ...handlerOptions});
   async function request(token, {method = "GET", year = "2026", body} = {}) {
     const result = {headers: {}};
     await handler({
@@ -339,4 +339,63 @@ test("ministry leaders feature their own measures independently while history an
     expectedRevision: 2, featured: true, boards: ["Groups"]});
   assert.equal(legacy.status, 200);
   assert.ok(!legacy.body.metric.scoreboardFeatures);
+});
+
+test("creates an empty board, reserves its name and restricts setup to reporting admins", async () => {
+  const {request, post} = fixture();
+  const create = {action: "boardCreate", label: "  Guest   Services "};
+  assert.equal((await post("viewer", create)).status, 403);
+  const saved = await post("admin", create);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.board, {label: "Guest Services", revision: 1, explicit: true, items: []});
+  assert.deepEqual((await request("viewer")).body.boardConfigs, [saved.body.board]);
+  assert.equal((await post("admin", {...create, label: "Guest SERVICES"})).status, 409);
+  assert.equal((await post("admin", {...create, label: "worship"})).status, 409);
+});
+
+test("persists permitted layout cells and protects finance visibility and concurrent edits", async () => {
+  const {request, post} = fixture();
+  const cell = {id: "panel:attendance", x: 0, y: 0, w: 4, h: 2};
+  const financial = {id: "metric:offering", x: 4, y: 0, w: 2, h: 1};
+  const layout = {action: "boardLayout", label: WHOLE_CHURCH_BOARD, expectedRevision: 0, items: [cell, financial]};
+  assert.equal((await post("viewer", layout)).status, 403);
+  const saved = await post("admin", layout);
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.body.board.items, layout.items);
+  assert.deepEqual((await request("viewer")).body.boardConfigs[0].items, [cell]);
+  assert.equal((await post("admin", layout)).status, 409);
+  for (const items of [[{...cell, x: 6}], [cell, cell], [{...cell, id: "metric:made-up"}]]) {
+    assert.equal((await post("admin", {...layout, expectedRevision: 1, items})).status, 400);
+  }
+});
+
+test("only reporting admins can list workflows and configure a verified source for a scoreboard", async () => {
+  const record = {id: "123", type: "Workflow", attributes: {name: "Next steps", archived_at: null}};
+  let calls = 0;
+  const {post, request} = fixture({fetchWorkflowPage: async (href) => {
+    calls++;
+    return new URL(href).pathname.endsWith("/123") ? {data: record} :
+      {data: [record], meta: {count: 1, total_count: 1}};
+  }});
+  const add = {action: "workflowTracking", workflowId: "123", outcome: "removed", ministry: "Connections"};
+  for (const token of ["viewer", "editor"]) {
+    assert.equal((await post(token, {action: "workflowOptions"})).status, 403);
+    assert.equal((await post(token, add)).status, 403);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual((await post("admin", {action: "workflowOptions"})).body.workflows, [{id: "123", name: "Next steps"}]);
+  const response = await post("admin", add);
+  assert.equal(response.status, 200);
+  const {metric} = response.body;
+  assert.equal(metric.featured, true);
+  assert.equal(metric.workflowTracking.workflowName, "Next steps");
+  assert.equal(metric.workflowTracking.outcome, "removed");
+  assert.deepEqual(metric.boards, ["Connections"]);
+  assert.equal((await post("admin", add)).status, 409);
+  assert.equal((await post("admin", {...add, workflowId: "123/other"})).status, 400);
+  assert.equal((await post("admin", {...add, outcome: "updated"})).status, 400);
+  const paused = {action: "workflowTrackingEnabled", metricId: metric.id, expectedRevision: 1, enabled: false};
+  assert.equal((await post("editor", paused)).status, 403);
+  assert.equal((await post("admin", paused)).body.metric.workflowTracking.enabled, false);
+  assert.equal((await request("admin")).body.metrics.find((m) => m.id === metric.id).workflowTracking.enabled, false);
 });

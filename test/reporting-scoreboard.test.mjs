@@ -517,3 +517,28 @@ test('Whole Church Coach Mode includes unfeatured measures and honors Stewardshi
   const featured = {...metric, scoreboardFeatures: {ministry: false, church: true}};
   assert.match(render([], {finance: false}, [...BUILTIN_METRICS, featured]), /New group hosts/);
 });
+
+test('attendance trend uses recent reporting Sundays and connects only recorded values', () => {
+  const rows = [
+    ['2025-11-30', 400], ['2026-09-06', 415], ['2026-09-13', 420],
+    ['2026-11-08', 450], ['2026-11-29', 467], ['2026-12-06', 475], ['2027-01-03', 480],
+  ].map(([date, value]) => row('archived-sunday', date, value));
+  function chart(date) {
+    const markup = renderToStaticMarkup(React.createElement(Scoreboard, {
+      metrics: BUILTIN_METRICS, observations: rows, selectedDate: date, access: {finance: true},
+    }));
+    return markup.match(/<h3>Attendance trend<\/h3>([\s\S]*?)<\/figure>/)?.[1];
+  }
+  const plotted = chart(friday);
+  assert.ok(plotted);
+  const path = plotted.match(/<path d="([^"]+)" class="scoreboard-trend-line"/)[1];
+  assert.deepEqual(path.match(/[ML]/g), ['M', 'L', 'L']);
+  assert.match(plotted, /Sep 13, 2026/);
+  assert.match(plotted, /Nov 29, 2026/);
+  assert.doesNotMatch(plotted, /2025|Sep 6, 2026|Dec 6, 2026/);
+  assert.equal((plotted.match(/class="scoreboard-trend-point"/g) || []).length, 3);
+  const newYear = chart('2027-01-04');
+  assert.match(newYear, /Dec 6, 2026/);
+  assert.match(newYear, /Jan 3, 2027/);
+  assert.doesNotMatch(newYear, /Sep 13, 2026/);
+});

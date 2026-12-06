@@ -126,7 +126,7 @@ import {
 } from "./helpers/helpers.js";
 
 import admin from "firebase-admin";
-import {syncWorkflowReporting} from "./reporting/pco.js";
+import {syncReportingWorkflows} from "./reporting/pco.js";
 import {syncGroupsReporting} from "./reporting/groups-sync.js";
 import {syncCreativeReporting} from "./reporting/creative-sync.js";
 import {createReportingStore} from "./reporting/store.js";
@@ -2150,25 +2150,28 @@ function getApprovalsRuntime_() {
   return approvalsRuntime;
 }
 
-export const centralReportingApi = onRequest({region: "us-central1", timeoutSeconds: 60},
-    createReportingHandler({firestore, auth: admin.auth()}));
+const fetchReportingWorkflowPage = (url) =>
+  fetchPcoJson_(url, {redirect: "error", apiVersion: "2025-07-17"});
+
+export const centralReportingApi = onRequest({
+  region: "us-central1", timeoutSeconds: 60, secrets: PLANNING_CENTER_SECRETS,
+}, createReportingHandler({firestore, auth: admin.auth(),
+  fetchWorkflowPage: fetchReportingWorkflowPage}));
 
 export const centralReportingWorkflowSync = onSchedule({
   schedule: "15 6 * * *", timeZone: "America/Chicago",
   region: "us-central1", timeoutSeconds: 300, maxInstances: 1,
   secrets: PLANNING_CENTER_SECRETS,
 }, async (event) => {
-  const result = await syncWorkflowReporting({
+  const result = await syncReportingWorkflows({
     firestore,
-    fetchPage: (url) => fetchPcoJson_(url, {redirect: "error"}),
+    fetchPage: fetchReportingWorkflowPage,
     workflowId: process.env.REPORTING_PCO_WORKFLOW_ID,
     metricId: process.env.REPORTING_PCO_METRIC_ID,
     lookbackWeeks: process.env.REPORTING_PCO_LOOKBACK_WEEKS,
     now: new Date(event.scheduleTime),
   });
-  if (result.status === "synced") {
-    console.info("Central Reporting workflow sync", result.weeks);
-  }
+  console.info("Central Reporting workflow sync", result);
 });
 
 export const centralReportingGroupsSync = onSchedule({

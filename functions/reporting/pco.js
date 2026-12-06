@@ -1,5 +1,7 @@
 /* eslint-disable require-jsdoc */
 
+import {readWorkflowOption, readWorkflowStage} from "./workflow-source.js";
+import {workflowOutcomes} from "./workflow-model.js";
 import {createReportingStore} from "./store.js";
 import {isReportingDate} from "./model.js";
 
@@ -66,18 +68,18 @@ function nextPageUrl(next, current) {
   return url;
 }
 
-function completionDate(card) {
+function cardDate(card, field = "completed_at") {
   if (card?.type !== "WorkflowCard" ||
       typeof card.id !== "string" || !card.id ||
-      card.attributes?.completed_at === undefined) {
+      card.attributes?.[field] === undefined) {
     throw new Error("Planning Center returned an invalid workflow card.");
   }
-  const timestamp = card.attributes.completed_at;
+  const timestamp = card.attributes[field];
   if (timestamp === null) return null;
   if (typeof timestamp !== "string" || !isoTimestamp.test(timestamp) ||
       !isReportingDate(timestamp.slice(0, 10)) ||
       !Number.isFinite(Date.parse(timestamp))) {
-    throw new Error("Planning Center returned an invalid completion time.");
+    throw new Error("Planning Center returned an invalid workflow event time.");
   }
   return new Date(timestamp);
 }
@@ -102,7 +104,7 @@ async function countCompletions(fetchPage, workflowId, counts) {
       throw new Error("Planning Center returned an invalid workflow page.");
     }
     for (const card of page.data) {
-      const completed = completionDate(card);
+      const completed = cardDate(card);
       if (!completed) continue;
       const weekStart = localWeekStart(completed).toISOString().slice(0, 10);
       if (completedCards.has(card.id)) {
@@ -133,11 +135,7 @@ export async function syncWorkflowReporting({firestore, fetchPage, workflowId,
   if (!/^[1-9]\d*$/.test(workflow)) {
     throw new Error("REPORTING_PCO_WORKFLOW_ID must be a positive numeric ID.");
   }
-  const weeks = String(lookbackWeeks ?? "").trim() || defaultLookbackWeeks;
-  const weekCount = Number(weeks);
-  if (!/^\d+$/.test(weeks) || weekCount < 1 || weekCount > maxLookbackWeeks) {
-    throw new Error("REPORTING_PCO_LOOKBACK_WEEKS must be 1 to 8.");
-  }
+  const weekCount = lookbackCount(lookbackWeeks);
 
   const counts = previousWeeks(localWeekStart(now), weekCount);
   const store = createReportingStore(firestore);
@@ -157,4 +155,91 @@ export async function syncWorkflowReporting({firestore, fetchPage, workflowId,
     weeksSynced.push({date, status});
   }
   return {status: "synced", weeks: weeksSynced};
+}
+
+function lookbackCount(lookbackWeeks) {
+  const weeks = String(lookbackWeeks ?? "").trim() || defaultLookbackWeeks;
+  const weekCount = Number(weeks);
+  if (!/^\d+$/.test(weeks) || weekCount < 1 || weekCount > maxLookbackWeeks) {
+    throw new Error("REPORTING_PCO_LOOKBACK_WEEKS must be 1 to 8.");
+  }
+  return weekCount;
+}
+
+async function syncConfiguredWorkflow({store, fetchPage, workflowId, metrics,
+  now, lookbackWeeks}) {
+  // Some inaccessible child collections can appear empty. Confirm the parent.
+  await readWorkflowOption(fetchPage, workflowId);
+  const outcomes = new Map();
+  const sunday = localWeekStart(now);
+  for (const {workflowTracking: {outcome}} of metrics) {
+    if (!Object.hasOwn(workflowOutcomes, outcome)) {
+      throw new Error("Unknown Planning Center workflow outcome.");
+    }
+    const counts = previousWeeks(sunday, lookbackCount(lookbackWeeks));
+    counts.set(sunday.toISOString().slice(0, 10), 0);
+    outcomes.set(outcome, {...workflowOutcomes[outcome], counts,
+      seen: new Set()});
+  }
+  const stages = new Set([...outcomes.values()].flatMap((o) => o.stages));
+  for (const stage of stages) {
+    const counters = [...outcomes.values()].filter((o) =>
+      o.stages.includes(stage));
+    const fields = counters.map((o) => o.field);
+    const cards = readWorkflowStage(fetchPage, workflowId, stage, fields);
+    for await (const card of cards) {
+      for (const counter of counters) {
+        const date = cardDate(card, counter.field);
+        if (!date || counter.seen.has(card.id)) {
+          throw new Error("Workflow card records changed during collection.");
+        }
+        counter.seen.add(card.id);
+        const week = localWeekStart(date).toISOString().slice(0, 10);
+        if (counter.counts.has(week) && date <= now) {
+          counter.counts.set(week, counter.counts.get(week) + 1);
+        }
+      }
+    }
+  }
+  // Only a complete source read can publish a count, including zero.
+  for (const {id, workflowTracking} of metrics) {
+    const {outcome} = workflowTracking;
+    for (const [date, value] of outcomes.get(outcome).counts) {
+      await store.saveSyncedObservation({metricId: id, date, value,
+        source: "Planning Center", actorUid: "system:reporting-pco",
+        sourceKey: "pco-workflow:" + workflowId + ":" + outcome,
+        workflowTracking});
+    }
+  }
+}
+
+export async function syncReportingWorkflows(options) {
+  const store = createReportingStore(options.firestore);
+  const metrics = await store.trackedWorkflowMetrics();
+  const byWorkflow = new Map();
+  for (const metric of metrics) {
+    const id = metric.workflowTracking.workflowId;
+    if (!byWorkflow.has(id)) byWorkflow.set(id, []);
+    byWorkflow.get(id).push(metric);
+  }
+  const failed = [];
+  let pilot;
+  try {
+    pilot = await syncWorkflowReporting(options);
+  } catch (error) {
+    failed.push(error);
+  }
+  for (const [workflowId, definitions] of byWorkflow) {
+    try {
+      await syncConfiguredWorkflow({...options, store, workflowId,
+        now: options.now || new Date(), metrics: definitions});
+    } catch (error) {
+      failed.push(error);
+    }
+  }
+  if (failed.length) {
+    throw new Error(failed.length + " workflow sync(s) failed.",
+        {cause: failed[0]});
+  }
+  return {trackedMeasures: metrics.length, pilot: pilot.status};
 }

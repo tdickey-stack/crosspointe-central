@@ -1,7 +1,10 @@
+import { exampleWorkflows, previewWorkflowTracking } from './workflow-preview.mjs';
+import { boardLabel, boardModules, validBoardItems } from '../../functions/reporting/board-model.js';
 import { isCreativeMetricId } from '../../functions/reporting/creative-model.js';
 import { creativeTrackerSources } from '../../functions/reporting/creative-sources.js';
 import {
   BUILTIN_METRICS,
+  boardKey,
   canonicalMetricLabels,
   deriveReportingObservations,
   isFinanceMetric,
@@ -162,7 +165,7 @@ const demoAccess = {
 export function exampleClient() {
   return {
     async load(year) {
-      const { metrics, observations } = readExample();
+      const { metrics, observations, boardConfigs = [] } = readExample();
       const rows = observations.filter((row) =>
         row.date.startsWith(year + '-'),
       );
@@ -170,13 +173,36 @@ export function exampleClient() {
         metrics,
         observations: [...rows, ...deriveReportingObservations(rows)],
         access: demoAccess,
+        boardConfigs,
         creativeSources: creativeTrackerSources(privateHistory?.creativeTrackerId),
       };
     },
     async write(request) {
       const data = readExample();
+      if (request.action === 'workflowOptions') return { workflows: exampleWorkflows };
       let result;
-      if (request.action === 'save') {
+      if (request.action === 'boardCreate' || request.action === 'boardLayout') {
+        const label = boardLabel(request.label);
+        if (!label) throw Error('Enter a scoreboard name of 1–80 characters.');
+        const configs = data.boardConfigs ||= [];
+        const key = boardKey(label);
+        const current = configs.find((b) => boardKey(b.label) === key);
+        const creating = request.action === 'boardCreate';
+        const exists = data.metrics.some((m) => [m.ministry, ...m.boards].some((v) => boardKey(v) === key));
+        if (creating && (current || exists)) throw Error('A scoreboard with that name already exists.');
+        if (!creating && (!current && !exists || (current?.revision || 0) !== request.expectedRevision)) {
+          throw Object.assign(Error('This layout changed. Reload the saved layout before editing.'), { status: 409 });
+        }
+        const allowed = boardModules(label, data.metrics);
+        const items = creating ? [] : request.items;
+        if (!validBoardItems(items, allowed)) throw Error('Select valid scoreboard positions.');
+        const ids = new Set(items.map(({ id }) => id));
+        const board = { label: current?.label || label, revision: (current?.revision || 0) + 1,
+          explicit: current?.explicit || creating, items: [...items, ...(current?.items || []).filter(({ id }) => allowed.has(id) && !ids.has(id))] };
+        if (current) Object.assign(current, board);
+        else configs.push(board);
+        result = { board };
+      } else if (request.action === 'save') {
         if (
           !request.entries.length ||
           request.entries.length > MAX_SAVE_ENTRIES
@@ -226,6 +252,8 @@ export function exampleClient() {
             result.added++;
           }
         }
+      } else if (request.action === 'workflowTracking' || request.action === 'workflowTrackingEnabled') {
+        result = previewWorkflowTracking(request, data.metrics);
       } else if (request.action === 'metric') {
         const m = canonicalMetricLabels({ featured: false, boards: [], ...request.metric });
         const id = ('custom-' + m.ministry + '-' + m.name)
@@ -309,11 +337,20 @@ export function staffClient(user) {
       );
       throw Object.assign(error, { status: response.status, code: data?.code, details: data?.details });
     }
-    const confirmed = !body
-      ? data?.access && Array.isArray(data.metrics) && Array.isArray(data.observations)
-      : body.action === 'save'
-        ? ['added', 'changed', 'skipped'].every((key) => Number.isInteger(data?.[key]))
-        : typeof data?.metric?.id === 'string' && Number.isInteger(data.metric.revision);
+    let confirmed;
+    if (!body) {
+      confirmed = data?.access && Array.isArray(data.metrics) && Array.isArray(data.observations);
+    } else if (body.action === 'workflowOptions') {
+      confirmed = Array.isArray(data?.workflows) && data.workflows.every((w) => typeof w?.id === 'string' && typeof w.name === 'string');
+    } else if (body.action === 'boardCreate' || body.action === 'boardLayout') {
+      const board = data?.board;
+      confirmed = typeof board?.label === 'string' && boardKey(board.label) === boardKey(body.label)
+        && Number.isInteger(board.revision) && Array.isArray(board.items);
+    } else if (body.action === 'save') {
+      confirmed = ['added', 'changed', 'skipped'].every((key) => Number.isInteger(data?.[key]));
+    } else {
+      confirmed = typeof data?.metric?.id === 'string' && Number.isInteger(data.metric.revision);
+    }
     if (!confirmed) {
       throw Error(body
         ? 'Central could not confirm the save. Reload and check the latest report before retrying.'

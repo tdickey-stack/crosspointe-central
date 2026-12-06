@@ -18,7 +18,7 @@ import {
   staffClient,
   standalone,
 } from './client.mjs';
-import { isFinanceMetric, isReportingDate } from '../../functions/reporting/model.js';
+import { boardKey, isFinanceMetric, isReportingDate } from '../../functions/reporting/model.js';
 import './workspace.css';
 import './history.css';
 
@@ -208,7 +208,18 @@ function Workspace({ client, auth }) {
       }
       throw error;
     }
-    if (response.metric) {
+    if (action.action === 'workflowOptions') return response;
+    if (response.board) {
+      const saved = response.board;
+      setSnapshot((current) => {
+        if (!current) return current;
+        const boards = current.boardConfigs || [];
+        const prior = boards.find(({ label }) => boardKey(label) === boardKey(saved.label));
+        if (prior?.revision > saved.revision) return current;
+        return { ...current, boardConfigs: [...boards.filter((board) => board !== prior), saved] };
+      });
+      reloadRef.current().catch(() => {});
+    } else if (response.metric) {
       // The POST returns the committed definition. Apply it to every board
       // immediately, even when a comparison year is slow or unavailable.
       const saved = response.metric;
@@ -349,6 +360,7 @@ function Workspace({ client, auth }) {
               selectedDate={date}
               today={today}
               onWrite={write}
+              boardConfigs={snapshot.boardConfigs}
               creativeSources={snapshot.creativeSources}
               access={snapshot.access}
             />
@@ -358,6 +370,7 @@ function Workspace({ client, auth }) {
           <Reporting
             today={today}
             metrics={snapshot.metrics}
+            boardConfigs={snapshot.boardConfigs}
             observations={data?.observations || []}
             historyObservations={data ? [...data.previous, ...data.observations] : []}
             access={snapshot.access}

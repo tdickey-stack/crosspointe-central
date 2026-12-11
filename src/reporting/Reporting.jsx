@@ -14,14 +14,13 @@ import {
 } from '../../functions/reporting/model.js';
 import { precedingSunday } from './client.mjs';
 import { lastClosedMonthEnd, monthLabel, reportingPeriodKey } from './comparisons.mjs';
-import { canEditReportMetric, canViewReportMetric, formatReportValue, reportGroup } from './history.mjs';
+import { canEditReportMetric, canViewReportMetric, formatReportValue, reportCadenceLabel, reportGroup } from './history.mjs';
 import { choicesFor, FeatureChoices } from './ScoreboardPlacement.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
 
 const attendance = new Set(['first-service', 'second-service', 'children', 'children-check-ins']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
-const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 const unique = (values) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
 function metricDate(metric, date, closedMonth) {
@@ -208,7 +207,7 @@ function EntryForm({
           const date = entryDate(m);
           const yearEnd = isYearEndSnapshotDate(m, date);
           const period = yearEnd ? 'Year-end snapshot' :
-            m.id === 'baptisms' ? 'Year to date' : cadenceLabels[m.cadence];
+            m.id === 'baptisms' ? 'Year to date' : reportCadenceLabel(m);
           const row = observationFor(m, date);
           const automaticSource = planningCenterSource(m);
           const edit = canEnter(m, date);

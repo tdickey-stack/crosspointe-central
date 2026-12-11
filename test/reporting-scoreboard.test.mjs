@@ -485,11 +485,41 @@ test('Groups shows roster scope and only joins coverage dated with the displayed
 
   const roster = articleWith(markup, 'Unique Group Members');
   assert.equal(headlineValue(roster, 'Unique Group Members'), '397');
+  assert.match(visibleText(roster), /Weekly snapshot/);
   assert.ok(visibleText(roster).includes(findMetric('group-members').description));
   assertNumberStatus(roster, '+97', 'good');
   const activeGroups = articleWith(markup, 'Active Groups');
   assert.match(visibleText(activeGroups), /\+11 vs\. prior month/);
   assert.doesNotMatch(activeGroups, /data-score-status/);
+});
+
+test('the open Groups week shows a dated prior Saturday and its coverage only while the current reading is missing', () => {
+  const visits = 'Group Meeting Attendance';
+  const metrics = BUILTIN_METRICS.filter(({ id }) =>
+    ['group-attendance', 'groups-meetings-reported', 'groups-meetings-eligible'].includes(id));
+  const earlier = [row('group-attendance', '2026-11-21', 88), row('group-attendance', '2026-11-27', 91)];
+  const previous = [row('group-attendance', '2026-11-28', 0), row('groups-meetings-reported', '2026-11-28', 9),
+    row('groups-meetings-eligible', '2026-11-28', 12)];
+  const renderVisits = (observations, selectedDate = friday) => articleWith(renderToStaticMarkup(React.createElement(Scoreboard, {
+    metrics, observations, selectedDate, today: friday, access: {},
+  })), visits);
+
+  const fallback = renderVisits([...earlier, ...previous]);
+  assert.equal(headlineValue(fallback, visits), '0');
+  assert.match(visibleText(fallback), /Latest completed week.*Week ended Nov 28, 2026.*Records for 9 of 12 eligible meetings/);
+
+  const current = renderVisits([...earlier, ...previous, row('group-attendance', friday, 0)]);
+  assert.equal(headlineValue(current, visits), '0');
+  assert.match(visibleText(current), /Week to date through Dec 4, 2026/);
+  assert.doesNotMatch(visibleText(current), /Latest completed week|Records for 9 of 12 eligible meetings/);
+
+  const earlierRowsOnly = renderVisits(earlier);
+  const historical = renderVisits(earlier, '2026-11-25');
+  const future = renderVisits([...earlier, ...previous], '2026-12-05');
+  for (const card of [earlierRowsOnly, historical, future]) {
+    assert.match(headlineValue(card, visits), /aria-label="Not reported"/);
+    assert.doesNotMatch(visibleText(card), /Latest completed week/);
+  }
 });
 
 test('Groups roster headline does not compare population scopes that differ', () => {
@@ -512,6 +542,7 @@ test('Coach shows raw reported values and the scope of the selected metric', () 
   assert.match(markup, /aria-pressed="true">Coach Mode<\/button>/);
   assert.match(markup, /<td>397<\/td>/);
   assert.match(markup, /<td>300<\/td>/);
+  assert.match(markup, /<h2>Unique Group Members<\/h2><span>Weekly snapshot<\/span>/);
   assert.ok(visibleText(markup).includes(groupMembers.description));
   assert.doesNotMatch(markup, /data-score-status|scoreboard-delta|Compare weekly values with/);
 });

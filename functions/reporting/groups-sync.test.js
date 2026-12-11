@@ -123,6 +123,8 @@ test("the sync counts overlapping groups and people once where appropriate",
       assert.equal(nextGroupsUrl.searchParams.get("per_page"), "100");
       assert.equal(nextGroupsUrl.searchParams.get("where[archive_status]"),
           "include");
+      assert.equal(nextGroupsUrl.searchParams.get("include"), "group_type");
+      assert.equal(requests[0].searchParams.get("include"), "group_type");
       const nextMembersUrl = requests.find((url) =>
         url.pathname.endsWith("/memberships") &&
         url.searchParams.has("offset"));
@@ -168,7 +170,7 @@ test("churchwide sync writes category snapshots and closed Chicago weeks",
         meeting("5011", "3003", "2026-11-06T19:00:00Z"),
         meeting("5012", "1001", "2026-11-09T18:00:00Z"),
       ];
-      const fetchPage = fetchFrom({
+      const fetchMock = fetchFrom({
         "groups": page([group("1001", 1, "2211"), group("2002", 1, "unique"),
           group("3003", 1, "2211", "2026-11-05T00:00:00Z")]),
         "group_types": page([groupType("unique", "Unique Groups"),
@@ -193,6 +195,15 @@ test("churchwide sync writes category snapshots and closed Chicago weeks",
         "events/5007/attendances": page([attendance("8006", "7777")]),
         "events/5008/attendances": page([attendance("8007", "8888")]),
       }, requests);
+      const fetchPage = (href) => {
+        const url = new URL(href);
+        if (url.pathname === "/groups/v2/groups" &&
+            url.searchParams.get("include") !== "group_type") {
+          // The bare API response uses a different ID for this category.
+          return page([group("2002", 1, "274020")]);
+        }
+        return fetchMock(href);
+      };
 
       const result = await syncGroupsReporting({firestore, fetchPage,
         now: new Date("2026-11-09T12:30:00Z")});

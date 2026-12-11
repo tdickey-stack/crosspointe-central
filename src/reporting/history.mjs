@@ -1,4 +1,4 @@
-import { isFinanceMetric, isReportingDate } from '../../functions/reporting/model.js';
+import { isFinanceMetric, isReportingDate, planningCenterSource } from '../../functions/reporting/model.js';
 import { reportingSunday } from './comparisons.mjs';
 import { LAST_REPORTING_DATE, shiftReportingDays } from './weeks.mjs';
 
@@ -8,9 +8,15 @@ const sundayAttendance = new Set([
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const currencyFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 
 export function reportGroup(metric) {
   return sundayAttendance.has(metric.id) ? 'Sunday attendance' : metric.ministry;
+}
+
+export function reportCadenceLabel(metric) {
+  if (metric.cadence === 'monthly' && planningCenterSource(metric) === 'Planning Center Groups') return 'Weekly snapshot';
+  return cadenceLabels[metric.cadence] || metric.cadence;
 }
 
 export function canViewReportMetric(metric, access) {

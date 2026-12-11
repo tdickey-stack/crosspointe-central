@@ -100,8 +100,8 @@ function exampleData() {
       'groups-type-small': 7, 'groups-type-campus': 5, 'groups-type-community': 3,
       'groups-type-support': 2, 'groups-type-unique': 1, 'groups-small-members': 72,
       'groups-small-memberships': 81 }],
-    ['2026-11-27', { 'group-attendance': 88, 'groups-meetings-reported': 8, 'groups-meetings-eligible': 11 }],
-    ['2026-12-04', { 'group-attendance': 102, 'groups-meetings-reported': 9, 'groups-meetings-eligible': 12 }],
+    ['2026-11-21', { 'group-attendance': 88, 'groups-meetings-reported': 8, 'groups-meetings-eligible': 11 }],
+    ['2026-11-28', { 'group-attendance': 102, 'groups-meetings-reported': 9, 'groups-meetings-eligible': 12 }],
   ]) {
     for (const [metricId, value] of Object.entries(values)) {
       observations.push({ metricId, date, value, source: 'Illustrative Groups data', revision: 1 });

@@ -11,7 +11,11 @@ const numericId = /^[1-9]\d*$/;
 const isoTimestamp =
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
 const groupFields = {
+  // Planning Center resolves the archive-visible Unique Groups type to its
+  // canonical ID when the type is included in the group response.
+  "include": "group_type",
   "fields[Group]": "archived_at,memberships_count,group_type",
+  "fields[GroupType]": "name",
 };
 const groupListingFields = {...groupFields, "where[archive_status]": "include"};
 const typeFields = {"fields[GroupType]": "name"};

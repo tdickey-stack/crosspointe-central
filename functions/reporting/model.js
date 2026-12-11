@@ -34,7 +34,7 @@ const groupMetrics = [
       "Each person counts once across those groups.",
       {featured: true, boards: [WHOLE_CHURCH_BOARD, GROUPS_BOARD]}),
   groupMetric("group-attendance", "Group Meeting Attendance",
-      "Recorded visits at group meetings this reporting week. " +
+      "Recorded visits at group meetings during the displayed week. " +
       "Attending two meetings counts as two visits.",
       {cadence: "weekly", featured: true}),
   groupMetric("groups-active", "Active Groups",

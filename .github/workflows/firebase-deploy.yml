@@ -193,7 +193,12 @@ jobs:
               case "$status" in
                 INFO,2??,*|INFO,,OK|INFO,,) echo "$job completed."; return 0 ;;
                 "") continue ;;
-                *) echo "$job failed ($status)."; return 1 ;;
+                *)
+                  echo "$job failed ($status)."
+                  # Surface only source locations and sanitized upstream status.
+                  gcloud logging read "resource.type=\"cloud_run_revision\" AND resource.labels.service_name=\"${2,,}\" AND severity>=ERROR AND timestamp>=\"$started\"" --project="$project" --limit=4 --format=json |
+                    grep -Eo 'reporting/(groups-sync|check-ins-sync|store)\.js:[0-9]+:[0-9]+|Planning Center (Groups|Check-Ins) request failed \([0-9]{3}\)' | sort -u || true
+                  return 1 ;;
               esac
             done
             echo "Timed out waiting for $job."

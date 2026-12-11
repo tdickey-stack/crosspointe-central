@@ -15,9 +15,10 @@ import WorkflowTracking from './WorkflowTracking.jsx';
 import ScoreboardPlacement from './ScoreboardPlacement.jsx';
 import { canEditBoard } from '../../functions/reporting/board-model.js';
 import GridDashboard from './GridDashboard.jsx';
-import { childrenAttendanceDifference } from './history.mjs';
+import { childrenAttendanceDifference, reportCadenceLabel } from './history.mjs';
 import PeriodDetails, { ReadingDelta } from './PeriodComparisons.jsx';
 import { budgetDescriptions, budgetStatus, changeStatus } from './ScoreStatus.jsx';
+import { shiftReportingDays } from './weeks.mjs';
 import './scoreboard.css';
 
 const WHOLE_CHURCH_ID = WHOLE_CHURCH_BOARD.toLowerCase();
@@ -38,7 +39,7 @@ function dateLabel(date) {
 
 function cadenceLabel(metric) {
   if (isYtd(metric)) return 'Year to date';
-  return { weekly: 'Weekly', monthly: 'Monthly', annual: 'Annual' }[metric.cadence] || metric.cadence;
+  return reportCadenceLabel(metric);
 }
 
 function groupScoreboards(metrics, configs) {
@@ -147,6 +148,13 @@ function ChildrenAttendanceComparison({ series, sunday, showCheckIns = false }) 
 
 function weekday(date) {
   return new Date(timestamp(date)).getUTCDay();
+}
+
+function previousCompletedGroupWeek(series, cutoff, today) {
+  const start = reportingSunday(cutoff);
+  if (cutoff > today || start !== reportingSunday(today)) return;
+  const end = shiftReportingDays(start, -1);
+  return series.get('group-attendance')?.find(({ date }) => date === end);
 }
 
 function GroupAttendanceReport({ point, series }) {
@@ -402,12 +410,14 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline, size 
 }
 
 function MetricCard({ metric, series, cutoff, today, weeklyBaseline, size, compareChildren }) {
-  const point = currentReading(metric, series, cutoff, today);
+  const reading = currentReading(metric, series, cutoff, today);
   const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
   const weeklyGiving = metric.id === 'offering';
   const childrenCheckIns = metric.id === 'children-check-ins';
   const sunday = childrenCheckIns ? reportingSunday(cutoff) : '';
   const groupAttendance = metric.id === 'group-attendance';
+  const priorGroupWeek = groupAttendance && !reading ? previousCompletedGroupWeek(series, cutoff, today) : undefined;
+  const point = reading ?? priorGroupWeek;
   const compact = size === 'compact';
   const trendTitle = closedMonth ? 'Monthly trend' : weeklyGiving ? 'Giving trend'
     : groupAttendance ? 'Group attendance trend' : size === 'expanded' && 'Reported trend';
@@ -417,10 +427,10 @@ function MetricCard({ metric, series, cutoff, today, weeklyBaseline, size, compa
   return (
     <article className={'scoreboard-card scoreboard-metric' + (closedMonth ? ' scoreboard-creative-metric' : '')}>
       {!closedMonth && <div className="scoreboard-metric-caption">{childrenCheckIns ? planningCenterSource(metric)
-        : weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>}
+        : priorGroupWeek ? 'Latest completed week' : weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>}
       <h3>{metric.name}</h3>
       {compact ? <strong><Value point={point} unit={metric.unit} /></strong>
-        : <ReportedValue {...{ point, metric, series, cutoff, today, weeklyBaseline }} />}
+        : <ReportedValue {...{ point, metric, series, today, weeklyBaseline }} cutoff={priorGroupWeek?.date ?? cutoff} />}
       {closedMonth ? <small><time dateTime={closedMonth}>{monthLabel(closedMonth)}</time>{!point && ' · Not reported'}</small>
         : childrenCheckIns ? <small><time dateTime={sunday}>Sunday · {dateLabel(sunday)}</time>{point ? ' · Children only' : ' · Not reported'}</small>
         : groupAttendance ? <GroupAttendanceReport point={point} series={series} /> : <small><ReadingDate point={point} /></small>}

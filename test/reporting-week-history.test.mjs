@@ -147,7 +147,7 @@ test('automatic measures use the latest in-period reading and offer a correction
     metrics, observations, selectedDate: '2026-12-11', loadedYear: '2026', ready: true,
     access: { edit: true }, onDateChange() {},
   }));
-  assert.match(markup, /2026-12-07 · Monthly<\/small><small>Automatic · Planning Center Groups/);
+  assert.match(markup, /2026-12-07 · Weekly snapshot<\/small><small>Automatic · Planning Center Groups/);
   assert.match(markup, /<strong>0<\/strong>/);
   assert.match(markup, /Correct Unique Group Members, 2026-12-07/);
   assert.match(markup, /Awaiting collection/);

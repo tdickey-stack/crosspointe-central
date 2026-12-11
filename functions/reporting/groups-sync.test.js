@@ -10,6 +10,7 @@ import {MemoryReportingFirestore} from "./testing/memory-firestore.js";
 const ids = ["group-members", "group-memberships", "groups-active"];
 const now = new Date("2026-06-01T04:59:59Z");
 const localDate = "2026-05-31";
+const weeklyCoverageDocuments = 12;
 
 function group(id, members, typeId = null, archivedAt = null) {
   return {type: "Group", id, attributes: {
@@ -21,6 +22,24 @@ function group(id, members, typeId = null, archivedAt = null) {
 function membership(id, groupId, personId, role = "member") {
   return {type: "Membership", id, attributes: {role}, relationships: {
     group: {data: {type: "Group", id: groupId}},
+    person: {data: {type: "Person", id: personId}},
+  }};
+}
+
+function groupType(id, name = "Other Groups") {
+  return {type: "GroupType", id, attributes: {name}};
+}
+
+function meeting(id, groupId, startsAt,
+    {visitors = null, canceled = false} = {}) {
+  return {type: "Event", id,
+    attributes: {starts_at: startsAt, visitors_count: visitors, canceled},
+    relationships: {group: {data: {type: "Group", id: groupId}}},
+  };
+}
+
+function attendance(id, personId, attended = true) {
+  return {type: "Attendance", id, attributes: {attended}, relationships: {
     person: {data: {type: "Person", id: personId}},
   }};
 }
@@ -38,6 +57,7 @@ function fetchFrom(responses, requests = []) {
     const offset = url.searchParams.get("offset");
     const key = url.pathname.slice("/groups/v2/".length) +
       (offset ? `?offset=${offset}` : "");
+    if (key === "events" && !(key in responses)) return page([]);
     if (!(key in responses)) throw new Error(`Unexpected request for ${key}`);
     const response = responses[key];
     if (response instanceof Error) throw response;
@@ -53,8 +73,7 @@ function statuses(...values) {
   return ids.map((metricId, index) => ({metricId, status: values[index]}));
 }
 
-test("an empty or invalid configuration makes no external reads", async () => {
-  assert.deepEqual(await syncGroupsReporting(), {status: "disabled"});
+test("an invalid configuration makes no external reads", async () => {
   for (const options of [
     {groupIds: "123,", groupTypeIds: "789"},
     {groupTypeIds: "789/people"},
@@ -75,7 +94,7 @@ test("the sync counts overlapping groups and people once where appropriate",
       const fetchPage = fetchFrom({
         "groups/1001": {data: group("1001", 1)},
         "groups/2002": {data: typed},
-        "group_types/7007": {data: {type: "GroupType", id: "7007"}},
+        "group_types/7007": {data: groupType("7007")},
         "group_types/7007/groups": page([typed], 3, {href: "?offset=1"}),
         "group_types/7007/groups?offset=1": page([
           group("3003", 0, "7007"), archived,
@@ -94,16 +113,20 @@ test("the sync counts overlapping groups and people once where appropriate",
       const options = {firestore, now, fetchPage, groupIds: "1001, 2002, 1001",
         groupTypeIds: "7007"};
 
-      assert.deepEqual(await syncGroupsReporting(options), {
-        status: "synced", date: localDate,
-        observations: statuses("added", "added", "added"),
-      });
-      assert.equal(requests.length, 9);
+      const result = await syncGroupsReporting(options);
+      assert.equal(result.status, "synced");
+      assert.equal(result.date, localDate);
+      assert.deepEqual(result.observations,
+          statuses("added", "added", "added"));
+      assert.equal(requests.length, 10);
       const nextGroupsUrl = requests[4];
       assert.equal(nextGroupsUrl.searchParams.get("per_page"), "100");
       assert.equal(nextGroupsUrl.searchParams.get("where[archive_status]"),
           "include");
-      assert.equal(requests[7].searchParams.get("fields[Membership]"),
+      const nextMembersUrl = requests.find((url) =>
+        url.pathname.endsWith("/memberships") &&
+        url.searchParams.has("offset"));
+      assert.equal(nextMembersUrl.searchParams.get("fields[Membership]"),
           "role,group,person");
       const values = ids.map((id) => firestore.records.get(rowPath(id)).value);
       assert.deepEqual(values, [2, 3, 3]);
@@ -117,9 +140,173 @@ test("the sync counts overlapping groups and people once where appropriate",
         const history = firestore.records.get(rowPath(id) + "/history/1");
         assert.deepEqual(history, row);
       }
-      assert.equal(firestore.records.size, 6);
+      assert.equal(firestore.records.size, 6 + weeklyCoverageDocuments);
       assert.doesNotMatch(JSON.stringify([...firestore.records]),
           /"(?:5555|6666|8008|9010|1001|2002|7007)"/);
+    });
+
+test("churchwide sync writes category snapshots and closed Chicago weeks",
+    async () => {
+      const firestore = new MemoryReportingFirestore();
+      const requests = [];
+      const snapshotDate = "2026-11-09";
+      const first = meeting("5001", "1001", "2026-11-01T05:00:00Z",
+          {visitors: 2});
+      const second = meeting("5002", "1001", "2026-11-08T05:59:59Z");
+      const lastWeek = meeting("5003", "2002", "2026-11-01T04:59:59Z",
+          {visitors: 3});
+      const archived = meeting("5004", "3003", "2026-11-03T19:00:00Z");
+      const zero = meeting("5005", "2002", "2026-11-04T19:00:00Z",
+          {visitors: 0});
+      const missing = meeting("5006", "1001", "2026-11-05T19:00:00Z");
+      const currentWeek = meeting("5007", "1001", "2026-11-08T06:00:00Z");
+      const firstOf90 = meeting("5008", "1001", "2026-08-12T05:00:00Z");
+      const events = [first, second, lastWeek, archived, zero, missing,
+        currentWeek, firstOf90,
+        meeting("5009", "1001", "2026-08-12T04:59:59Z"),
+        meeting("5010", "1001", "2026-11-05T19:00:00Z", {canceled: true}),
+        meeting("5011", "3003", "2026-11-06T19:00:00Z"),
+        meeting("5012", "1001", "2026-11-09T18:00:00Z"),
+      ];
+      const fetchPage = fetchFrom({
+        "groups": page([group("1001", 1, "2211"), group("2002", 1, "unique"),
+          group("3003", 1, "2211", "2026-11-05T00:00:00Z")]),
+        "group_types": page([groupType("unique", "Unique Groups"),
+          groupType("2211", " Small  Groups "),
+          groupType("2212", "Support Groups")]),
+        "groups/1001/memberships": page([membership("6001", "1001", "5555")]),
+        "groups/2002/memberships": page([membership("6002", "2002", "5555")]),
+        "events": page(events.slice(0, 3), events.length, "?offset=3"),
+        "events?offset=3": page(events.slice(3), events.length),
+        "events/5001/attendances": page([attendance("8001", "5555")],
+            2, "?offset=1"),
+        "events/5001/attendances?offset=1": page([
+          attendance("8002", "6666", false),
+        ], 2),
+        "events/5002/attendances": page([
+          attendance("8003", "5555"), attendance("8004", "7777"),
+        ]),
+        "events/5003/attendances": page([]),
+        "events/5004/attendances": page([attendance("8005", "5555")]),
+        "events/5005/attendances": page([]),
+        "events/5006/attendances": page([]),
+        "events/5007/attendances": page([attendance("8006", "7777")]),
+        "events/5008/attendances": page([attendance("8007", "8888")]),
+      }, requests);
+
+      const result = await syncGroupsReporting({firestore, fetchPage,
+        now: new Date("2026-11-09T12:30:00Z")});
+      const value = (metric, date = snapshotDate) =>
+        firestore.records.get(rowPath(metric, date))?.value;
+      assert.equal(result.date, snapshotDate);
+      assert.deepEqual(result.weeks.map(({date}) => date),
+          ["2026-11-07", "2026-10-31", "2026-10-24"]);
+      assert.deepEqual(ids.map((id) => value(id)), [1, 2, 2]);
+      assert.equal(value("groups-type-small"), 1);
+      assert.equal(value("groups-type-unique"), 1);
+      assert.equal(value("groups-type-support"), 0);
+      assert.equal(value("groups-type-campus"), undefined);
+      assert.equal(value("groups-small-members"), 1);
+      assert.equal(value("groups-small-memberships"), 1);
+      assert.equal(value("groups-small-attendees-90d"), 3);
+      assert.equal(value("groups-small-visits-90d"), 8);
+      const measures = ["groups-meetings-eligible", "groups-meetings-reported",
+        "group-attendance"];
+      assert.deepEqual(measures.map((id) => value(id, "2026-11-07")),
+          [5, 4, 6]);
+      assert.deepEqual(measures.map((id) => value(id, "2026-10-31")),
+          [1, 1, 3]);
+      assert.deepEqual(measures.map((id) => value(id, "2026-10-24")),
+          [0, 0, undefined]);
+      assert.equal(value("groups-active-adults-90d"), undefined);
+      const eventPages = requests.filter((url) =>
+        url.pathname === "/groups/v2/events");
+      const lowerBounds = eventPages.map((url) =>
+        url.searchParams.get("where[starts_at][gte]"));
+      assert.deepEqual(lowerBounds,
+          ["2026-08-12T00:00:00.000Z", "2026-08-12T00:00:00.000Z"]);
+      assert.equal(requests.filter((url) =>
+        url.pathname.endsWith("/5002/attendances")).length, 1);
+      assert.doesNotMatch(JSON.stringify([...firestore.records]),
+          /"(?:5555|7777|8001)"/);
+    });
+
+test("late reports refresh closed weeks and staff edits are preserved",
+    async () => {
+      const firestore = new MemoryReportingFirestore();
+      const store = createReportingStore(firestore);
+      const metricId = "group-attendance";
+      const dates = ["2026-11-07", "2026-10-31", "2026-10-24"];
+      const events = [
+        meeting("5001", "1001", "2026-11-05T19:00:00Z", {visitors: 2}),
+        meeting("5002", "1001", "2026-10-29T19:00:00Z"),
+        meeting("5003", "1001", "2026-10-22T19:00:00Z"),
+      ];
+      const responses = {"events": page(events),
+        "groups/1001": {data: group("1001", 0)},
+        "groups/1001/memberships": page([]),
+        "events/5001/attendances": page([]),
+        "events/5002/attendances": page([]),
+        "events/5003/attendances": page([attendance("8001", "5555", false)]),
+      };
+      const options = {firestore, groupIds: "1001",
+        fetchPage: fetchFrom(responses), now: new Date("2026-11-09T12:30:00Z")};
+      const values = async () => {
+        const {observations} = await store.list("2026", {finance: false});
+        return dates.map((date) => observations.find((row) =>
+          row.metricId === metricId && row.date === date)?.value);
+      };
+      await syncGroupsReporting(options);
+      assert.deepEqual(await values(), [2, undefined, 0]);
+      await store.save([{metricId, date: dates[0], value: 10,
+        source: "Staff correction", expectedRevision: 1}],
+      {uid: "editor"}, async () => ({financeEdit: false}));
+
+      responses["events/5002/attendances"] = page([attendance("8002", "5555")]);
+      responses.events = page(events.slice(0, 2));
+      await syncGroupsReporting({...options,
+        now: new Date("2026-11-16T12:30:00Z")});
+      assert.deepEqual(await values(), [10, 1, 0]);
+      responses.events = page([]);
+      await syncGroupsReporting(options);
+      assert.deepEqual(await values(), [10, undefined, undefined]);
+      const withdrawn = rowPath(metricId, dates[1]) + "/history/2";
+      assert.equal(firestore.records.get(withdrawn).value, null);
+      const manual = firestore.records.get(rowPath(metricId, dates[0]));
+      assert.equal(manual.updatedByUid, "editor");
+      const reported = rowPath("groups-meetings-reported", dates[0]);
+      const eligible = rowPath("groups-meetings-eligible", dates[1]);
+      assert.equal(firestore.records.get(reported).value, 0);
+      assert.equal(firestore.records.get(eligible).value, 0);
+    });
+
+test("an incomplete attendance page preserves its week's saved readings",
+    async () => {
+      const firestore = new MemoryReportingFirestore();
+      const date = "2026-11-07";
+      const responses = {
+        "groups/1001": {data: group("1001", 0)},
+        "groups/1001/memberships": page([]),
+        "events": page([meeting("5001", "1001", "2026-11-05T19:00:00Z",
+            {visitors: 1})]),
+        "events/5001/attendances": page([attendance("8001", "5555")]),
+      };
+      const options = {firestore, groupIds: "1001",
+        fetchPage: fetchFrom(responses), now: new Date("2026-11-09T12:30:00Z")};
+      await syncGroupsReporting(options);
+      responses["events/5001/attendances"] = page([
+        attendance("8001", "5555"),
+      ], 2);
+      responses["groups/1001"] = {data: group("1001", 1)};
+      responses["groups/1001/memberships"] = page([
+        membership("9001", "1001", "5555"),
+      ]);
+      await assert.rejects(syncGroupsReporting(options),
+          /incomplete collection/);
+      const visits = firestore.records.get(rowPath("group-attendance", date));
+      assert.equal(visits.value, 2);
+      assert.equal(firestore.records.get(rowPath("group-members", "2026-11-09"))
+          .value, 1);
     });
 
 test("scope keys ignore order, spaces, and duplicate configuration IDs",
@@ -130,8 +317,8 @@ test("scope keys ignore order, spaces, and duplicate configuration IDs",
         "groups/2002": {data: group("2002", 0)},
         "groups/1001/memberships": page([]),
         "groups/2002/memberships": page([]),
-        "group_types/7007": {data: {type: "GroupType", id: "7007"}},
-        "group_types/7008": {data: {type: "GroupType", id: "7008"}},
+        "group_types/7007": {data: groupType("7007")},
+        "group_types/7008": {data: groupType("7008")},
         "group_types/7007/groups": page([]),
         "group_types/7008/groups": page([]),
       });
@@ -147,7 +334,8 @@ test("scope keys ignore order, spaces, and duplicate configuration IDs",
       assert.equal(status.date, "2026-06-01");
       const store = createReportingStore(firestore);
       const {observations} = await store.list("2026", {finance: false});
-      assert.equal(observations.length, 6);
+      assert.equal(observations.filter((row) =>
+        ids.includes(row.metricId)).length, 6);
       const {scopeKey} = observations[0];
       assert.match(scopeKey, /^[a-f0-9]{64}$/);
       assert.ok(observations.every((row) => row.scopeKey === scopeKey));
@@ -197,7 +385,7 @@ test("manual observations and audit revisions survive same-day replays",
           statuses("preserved", "added", "added"));
       assert.deepEqual((await syncGroupsReporting(options)).observations,
           statuses("preserved", "skipped", "skipped"));
-      assert.equal(firestore.records.size, 6);
+      assert.equal(firestore.records.size, 6 + weeklyCoverageDocuments);
       responses["groups/1001"] = {data: group("1001", 1)};
       responses["groups/1001/memberships"] = page([
         membership("8008", "1001", "5555"),
@@ -210,7 +398,7 @@ test("manual observations and audit revisions survive same-day replays",
       assert.equal(manualRow.scopeKey, undefined);
       assert.equal(firestore.records.get(rowPath("group-memberships") +
         "/history/2").value, 1);
-      assert.equal(firestore.records.size, 7);
+      assert.equal(firestore.records.size, 7 + weeklyCoverageDocuments);
 
       const path = rowPath("group-memberships");
       const {scopeKey} = firestore.records.get(path);
@@ -238,7 +426,7 @@ test("the sync fails if any configured group or type cannot be confirmed",
         }],
         [{groupTypeIds: "7007"}, {"group_types/7007": {data: null}}],
         [{groupTypeIds: "7007"}, {
-          "group_types/7007": {data: {type: "GroupType", id: "7007"}},
+          "group_types/7007": {data: groupType("7007")},
           "group_types/7007/groups": page([group("1001", 0)]),
         }],
       ]) {

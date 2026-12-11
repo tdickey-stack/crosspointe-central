@@ -29,11 +29,25 @@
   overflow: hidden;
 }
 .rp-history-date h4 {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
   margin: 0;
   padding: 8px 12px;
   background: var(--rp-raised);
   font-size: 12px;
   font-weight: 650;
+}
+.rp-history-date h4 span {
+  color: var(--rp-muted);
+}
+.rp-history-date li > :nth-child(2) {
+  font-variant-numeric: tabular-nums;
+}
+.rp-history-date li > span small {
+  display: block;
+  margin-top: 2px;
 }
 .rp-history-date ul {
   list-style: none;
@@ -50,9 +64,6 @@
   border-top: 1px solid var(--rp-line);
   font-size: 13px;
   overflow-wrap: anywhere;
-}
-.rp-history-date strong {
-  font-variant-numeric: tabular-nums;
 }
 .rp-history-action {
   justify-self: start;
@@ -75,7 +86,7 @@
     grid-template-columns: minmax(0, 1fr) auto;
     gap: 2px 10px;
   }
-  .rp-history-date li > strong {
+  .rp-history-date li > :nth-child(2) {
     text-align: right;
   }
   .rp-history-date li > button {

@@ -110,3 +110,60 @@ test('normal entry shows the prior-year Sunday value and links to its original d
   assert.match(markup, /Go to entry date for First Service Attendance, 2025-12-28/);
   assert.doesNotMatch(markup, /<input|<option>Stewardship/);
 });
+
+test('attendance history shows a missing counterpart and compares exact Sundays including a prior-year zero', () => {
+  const History = loadComponent('WeeklyHistory');
+  const observations = [
+    saved('children', '2025-12-28', 24, 'Reported attendance'),
+    saved('children-check-ins', '2025-12-28', 0, 'Planning Center Check-Ins'),
+    saved('children-check-ins', '2025-12-21', 15, 'Planning Center Check-Ins'),
+    saved('children', '2025-12-14', 17, 'Reported attendance'),
+    saved('children-check-ins', '2026-01-04', 57, 'Planning Center Check-Ins'),
+  ];
+  const render = (access) => renderToStaticMarkup(React.createElement(History, {
+    metrics: BUILTIN_METRICS, observations, selectedDate: '2026-01-02',
+    selectedGroup: 'Sunday attendance', ready: true, access, onCorrect() {},
+  }));
+  const markup = render({ edit: true });
+  assert.match(markup, /Dec 28, 2025<\/time><span>Children’s attendance · 24 fewer check-ins/);
+  assert.match(markup, /<strong>0<\/strong><small>Planning Center Check-Ins/);
+  assert.match(markup, /Children’s Ministry Attendance<small>Includes adults serving<\/small><\/span><small>Not reported/);
+  assert.match(markup, /Children’s Ministry Check-Ins<small>Children only<\/small><\/span><small>Not reported/);
+  assert.match(markup, /Correct Children’s Ministry Check-Ins dated Dec 28, 2025/);
+  assert.doesNotMatch(markup, /Correct Children’s Ministry Attendance dated Dec 21|Jan 4, 2026/);
+  assert.doesNotMatch(render({}), /Correct Children/);
+});
+
+test('automatic measures use the latest in-period reading and offer a correction only for a saved value', () => {
+  const Reporting = loadComponent('Reporting');
+  const metrics = BUILTIN_METRICS.filter(({ id }) => ['group-members', 'group-attendance', 'groups-active', 'groups-active-adults-90d'].includes(id));
+  const observations = [
+    saved('group-members', '2026-11-30', 209),
+    saved('group-members', '2026-12-07', 0),
+    saved('group-members', '2026-12-14', 251),
+    saved('group-attendance', '2026-12-05', 111),
+  ];
+  const markup = renderToStaticMarkup(React.createElement(Reporting, {
+    metrics, observations, selectedDate: '2026-12-11', loadedYear: '2026', ready: true,
+    access: { edit: true }, onDateChange() {},
+  }));
+  assert.match(markup, /2026-12-07 · Monthly<\/small><small>Automatic · Planning Center Groups/);
+  assert.match(markup, /<strong>0<\/strong>/);
+  assert.match(markup, /Correct Unique Group Members, 2026-12-07/);
+  assert.match(markup, /Awaiting collection/);
+  assert.match(markup, /<input[^>]*aria-label="Active Adults in Pointe Groups"/);
+  assert.doesNotMatch(markup, /<input[^>]*aria-label="(Unique Group Members|Group Meeting Attendance|Active Groups)"|\b209\b|\b251\b|\b111\b/);
+});
+
+test('pausing a Planning Center workflow makes its figures available for normal entry', () => {
+  const Reporting = loadComponent('Reporting');
+  const workflow = { id: 'custom-workflow', name: 'First Visit Follow-Up', ministry: 'Connections',
+    cadence: 'weekly', unit: 'count', boards: [], featured: false };
+  const render = (enabled) => renderToStaticMarkup(React.createElement(Reporting, {
+    metrics: [{ ...workflow, workflowTracking: { enabled } }], observations: [], selectedDate: '2026-12-11',
+    loadedYear: '2026', ready: true, access: { edit: true }, onDateChange() {},
+  }));
+  assert.match(render(true), /Automatic · Planning Center People/);
+  assert.doesNotMatch(render(true), /<input|Save entries/);
+  assert.match(render(false), /<input[^>]*aria-label="First Visit Follow-Up"/);
+});

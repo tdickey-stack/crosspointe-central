@@ -95,6 +95,11 @@ export const BUILTIN_METRICS = [
   {id: "children", name: "Children’s Ministry Attendance", ministry: children,
     cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, children]},
+  {id: "children-check-ins", name: "Children’s Ministry Check-Ins",
+    description: "Regular and guest check-ins in Kingdom Kids child rooms " +
+      "across Sunday services. Volunteer check-ins are excluded.",
+    ministry: children, cadence: "weekly", unit: "count", featured: true,
+    boards: [children]},
   {id: "combined-worship", name: "Combined Worship Attendance",
     ministry: worship, cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, worship], derived: true},
@@ -123,6 +128,20 @@ export const BUILTIN_METRICS = [
     boards: [WHOLE_CHURCH_BOARD, baptisms]},
   ...CREATIVE_METRICS,
 ];
+
+const automaticGroupMetrics = new Set(groupMetrics
+    .filter(({id, derived}) => !derived && id !== "groups-active-adults-90d")
+    .map((metric) => metric.id));
+
+export function planningCenterSource(metric) {
+  if (metric.id === "children-check-ins") return "Planning Center Check-Ins";
+  if (automaticGroupMetrics.has(metric.id)) return "Planning Center Groups";
+  if ((metric.workflowTracking?.enabled || metric.planningCenterPilot) &&
+      !isFinanceMetric(metric)) {
+    return "Planning Center People";
+  }
+  return "";
+}
 
 export function boardKey(name) {
   return canonicalReportingTag(name || "").normalize("NFKC").trim()

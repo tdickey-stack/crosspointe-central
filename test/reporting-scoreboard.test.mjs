@@ -100,6 +100,30 @@ test('Sunday calculations exclude entries from other dates and preserve recorded
   assert.match(headlineValue(markup, 'Second Service Attendance'), /<span[^>]+aria-label="Not reported">—/);
 });
 
+test('the Children’s board compares check-ins to the exact Sunday without adding them to attendance totals', () => {
+  const board = "children's ministry";
+  const otherDates = [row('children-check-ins', '2026-11-22', 91), row('children-check-ins', '2026-12-06', 90)];
+  const missing = render([...attendance, ...otherDates], {}, BUILTIN_METRICS, undefined, 'player', board);
+  const checkIns = (markup) => articleWith(markup, 'Children’s Ministry Check-Ins');
+  assert.match(visibleText(checkIns(missing)), /Not reported .*Reported attendance .*78 .*Difference unavailable/);
+
+  const rows = [...attendance, ...otherDates, row('children-check-ins', sunday, 0)];
+  const childBoard = render(rows, {}, BUILTIN_METRICS, undefined, 'player', board);
+  assert.equal(visibleText(headlineValue(childBoard, 'Children’s Ministry Check-Ins')), '0');
+  assert.match(visibleText(checkIns(childBoard)), /78 fewer check-ins/);
+  assert.match(visibleText(checkIns(render([...rows, row('children-check-ins', sunday, 78, 2)], {},
+    BUILTIN_METRICS, undefined, 'player', board))), /Counts match/);
+  assert.match(visibleText(checkIns(render([...rows, row('children-check-ins', sunday, 80, 2)], {},
+    BUILTIN_METRICS, undefined, 'player', board))), /2 more check-ins/);
+  const wholeChurch = render(rows);
+  assert.equal(visibleText(headlineValue(wholeChurch, 'Total Sunday Attendance')), '509');
+  assert.doesNotMatch(wholeChurch, /Children’s Ministry Check-Ins/);
+
+  const metrics = BUILTIN_METRICS.map((metric) => metric.id === 'children'
+    ? { ...metric, boards: ['Whole Church'] } : metric);
+  assert.doesNotMatch(checkIns(render(rows, {}, metrics, undefined, 'player', board)), /Reported attendance|fewer check-ins/);
+});
+
 test('giving uses snapshot values from the same report date and honors finance access', () => {
   const rows = [
     row('offering-ytd', '2026-11-22', 900),

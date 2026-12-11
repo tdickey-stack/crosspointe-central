@@ -39,6 +39,12 @@ export function reportingSunday(date) {
   return shiftDays(date, -new Date(timestamp(date)).getUTCDay());
 }
 
+export function reportingPeriodKey(metric, date) {
+  if (isSnapshotMetric(metric)) return date.slice(0, 4);
+  if (metric.cadence === 'weekly') return reportingSunday(date);
+  return date.slice(0, metric.cadence === 'monthly' ? 7 : 4);
+}
+
 function firstSunday(date) {
   const sunday = reportingSunday(date);
   return sunday === date ? date : shiftDays(sunday, 7);

@@ -319,6 +319,57 @@
   vertical-align: middle;
 }
 
+.scoreboard-children-comparison {
+  background: var(--score-raised);
+  border: 1px solid var(--score-line);
+  border-radius: 9px;
+  font-size: 0.75rem;
+  margin-top: 10px;
+  padding: 9px 11px;
+}
+
+.scoreboard-children-comparison dl {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+}
+
+.scoreboard-children-comparison dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+}
+
+.scoreboard-children-comparison :is(time, small) {
+  color: var(--score-muted);
+  display: block;
+  font-size: 0.71rem;
+}
+
+.scoreboard-children-comparison dd {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  margin: 0;
+}
+
+.scoreboard-children-comparison p {
+  border-top: 1px solid var(--score-line);
+  color: var(--score-muted);
+  font-weight: 650;
+  margin-top: 7px;
+  padding-top: 7px;
+}
+
+.scoreboard-history .scoreboard-children-comparison {
+  margin: 12px 22px;
+}
+
+.scoreboard-children-comparison time {
+  margin-bottom: 7px;
+}
+
 .scoreboard-metric-trend {
   background: var(--score-raised);
   border: 1px solid var(--score-line);
@@ -647,6 +698,10 @@
   }
 
   .scoreboard-card .scoreboard-history-scope {
+    margin-inline: 16px;
+  }
+
+  .scoreboard-history .scoreboard-children-comparison {
     margin-inline: 16px;
   }
 }

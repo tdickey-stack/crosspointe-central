@@ -269,8 +269,12 @@ a:focus-visible {
   padding: 16px 0;
   border-top: 1px solid var(--rp-line);
 }
-.rp-entry label {
+.rp-entry label,
+.rp-entry-name {
   font-size: 15px;
+}
+.rp-entry-name {
+  font-weight: 650;
 }
 .rp-entry small {
   display: block;

@@ -16,6 +16,7 @@ import {
   isMetricDate,
   isMetricValue,
   isReportingDate,
+  planningCenterSource,
   reportingMetricAliases,
 } from "./model.js";
 
@@ -235,15 +236,6 @@ function validateSyncMetric(metric) {
   return metric;
 }
 
-function validateGroupsMetric(metric) {
-  if (!metric || metric.derived || metric.cadence !== "monthly" ||
-      metric.unit !== "count" || isFinanceMetric(metric)) {
-    throw new ReportingError(400, "reporting-sync-metric-invalid",
-        "Planning Center Groups requires nonfinancial monthly count metrics.");
-  }
-  return metric;
-}
-
 export function createReportingStore(firestore, today = currentReportingDate) {
   const metrics = firestore.collection(metricsCollection);
   const observations = firestore.collection(observationsCollection);
@@ -344,12 +336,20 @@ export function createReportingStore(firestore, today = currentReportingDate) {
     const derivedIds = new Set(visible.filter((metric) =>
       metric.derived).map((metric) => metric.id));
     const rows = data.docs.map(readObservation).filter((row) =>
-      visibleIds.has(row.metricId) && !derivedIds.has(row.metricId));
+      row.value !== null && visibleIds.has(row.metricId) &&
+      !derivedIds.has(row.metricId));
     rows.push(...deriveReportingObservations(rows).filter((row) =>
       visibleIds.has(row.metricId)));
     rows.sort((left, right) => left.date.localeCompare(right.date) ||
       left.metricId.localeCompare(right.metricId));
-    return {metrics: visible, observations: rows, access, boardConfigs};
+    const pilot = process.env.REPORTING_PCO_WORKFLOW_ID &&
+      process.env.REPORTING_PCO_METRIC_ID?.trim();
+    const labeled = pilot ? visible.map((metric) =>
+      metric.id === pilot && metric.id.startsWith("custom-") &&
+      metric.unit === "count" && metric.cadence === "weekly" &&
+      !isFinanceMetric(metric) ? {...metric, planningCenterPilot: true} :
+        metric) : visible;
+    return {metrics: labeled, observations: rows, access, boardConfigs};
   }
 
   async function save(entries, actor, getWriteAccess) {
@@ -378,7 +378,9 @@ export function createReportingStore(firestore, today = currentReportingDate) {
           counts.skipped++;
           return;
         }
-        if (entry.expectedRevision !== revision) {
+        // A withdrawn automatic reading appears as an empty cell to editors.
+        if (entry.expectedRevision !== revision &&
+            !(previous?.value === null && entry.expectedRevision === 0)) {
           throw new ReportingError(409, "reporting-observation-conflict",
               "A value changed after you loaded it. Refresh and try again.",
               {metricId: entry.metricId, date: entry.date, revision});
@@ -561,22 +563,51 @@ export function createReportingStore(firestore, today = currentReportingDate) {
     return status;
   }
 
-  async function saveGroupsSnapshot({date, scopeKey, members, memberships,
-    activeGroups}) {
+  async function savePlanningCenterCounts({date, scopeKey, values},
+      {source, sourceKey, actorUid, cadence, withdrawable}) {
     if (typeof scopeKey !== "string" || !scopeKeyPattern.test(scopeKey)) {
-      throw invalid("A valid Planning Center Groups scope key is required.");
+      throw invalid("A valid Planning Center scope key is required.");
     }
-    const entries = [
-      {metricId: "group-members", value: members},
-      {metricId: "group-memberships", value: memberships},
-      {metricId: "groups-active", value: activeGroups},
-    ].map((entry) => ({...entry, date, source: "Planning Center Groups"}));
-    const statuses = await saveSyncedEntries(entries, {
-      sourceKey: "pco-groups-roster", actorUid: "system:reporting-pco-groups",
-      scopeKey,
-    }, validateGroupsMetric);
+    const entries = Object.entries(values).map(([metricId, value]) =>
+      ({metricId, value, date, source}));
+    const statuses = await saveSyncedEntries(entries, {sourceKey, actorUid,
+      scopeKey, withdrawable}, (metric) => {
+      if (!metric || planningCenterSource(metric) !== source ||
+          metric.derived || metric.cadence !== cadence ||
+          metric.unit !== "count" || isFinanceMetric(metric)) {
+        throw new ReportingError(400, "reporting-sync-metric-invalid",
+            `${source} requires nonfinancial ${cadence} count metrics.`);
+      }
+      return metric;
+    });
     return entries.map(({metricId}, index) =>
       ({metricId, status: statuses[index]}));
+  }
+
+  function saveGroupsSnapshot({date, scopeKey, members, memberships,
+    activeGroups, values}) {
+    return savePlanningCenterCounts({date, scopeKey, values: {
+      "group-members": members, "group-memberships": memberships,
+      "groups-active": activeGroups, ...values,
+    }}, {source: "Planning Center Groups", sourceKey: "pco-groups-roster",
+      actorUid: "system:reporting-pco-groups", cadence: "monthly",
+      withdrawable: ["groups-small-attendees-90d", "groups-small-visits-90d"]});
+  }
+
+  function saveGroupsWeek(input) {
+    return savePlanningCenterCounts(input, {source: "Planning Center Groups",
+      sourceKey: "pco-groups-attendance",
+      actorUid: "system:reporting-pco-groups",
+      cadence: "weekly", withdrawable: ["group-attendance"]});
+  }
+
+  async function saveChildrenCheckIns({date, scopeKey, value}) {
+    const [row] = await savePlanningCenterCounts({date, scopeKey,
+      values: {"children-check-ins": value}}, {
+      source: "Planning Center Check-Ins",
+      sourceKey: "pco-children-check-ins",
+      actorUid: "system:reporting-pco-check-ins", cadence: "weekly"});
+    return row.status;
   }
 
   async function saveCreativeSnapshot(provider, account, {date, values}) {
@@ -646,8 +677,11 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         if (integration.preserveFinance && isFinanceMetric(metric)) {
           return "preserved";
         }
-        validateMeasurement(entry, metric, {financeEdit: false});
+        const withdraw = entry.value === null &&
+          integration.withdrawable?.includes(metric.id);
+        if (!withdraw) validateMeasurement(entry, metric, {financeEdit: false});
         const previous = previousRows[index];
+        if (withdraw && !previous) return "skipped";
         if (previous && previous.sourceKey !== sourceKey &&
             !integration.canReplaceSource?.(previous.sourceKey)) {
           return "preserved";
@@ -660,6 +694,7 @@ export function createReportingStore(firestore, today = currentReportingDate) {
               updatedAt, updatedByUid: actorUid, sourceKey,
               ...(scopeKey ? {scopeKey} : {}),
             });
+        if (withdraw) return "withdrawn";
         return previous ? "changed" : "added";
       });
     });
@@ -668,6 +703,7 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   return {
     list, save, writeBoard, createMetric, updatePlacement, requireSyncMetric,
     createWorkflowMetric, setWorkflowEnabled, trackedWorkflowMetrics,
-    saveSyncedObservation, saveGroupsSnapshot, saveCreativeSnapshot,
+    saveSyncedObservation, saveGroupsSnapshot, saveGroupsWeek,
+    saveChildrenCheckIns, saveCreativeSnapshot,
   };
 }

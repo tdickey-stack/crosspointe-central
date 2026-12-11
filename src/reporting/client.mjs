@@ -72,6 +72,9 @@ function exampleData() {
       revision: 1,
     })),
   );
+  for (const [date, value] of [['2026-11-15', 62], ['2026-11-22', 60], ['2026-11-29', 63]]) {
+    observations.push({ metricId: 'children-check-ins', date, value, source: 'Illustrative Check-Ins data', revision: 1 });
+  }
   observations.push({
     metricId: 'baptisms',
     date: '2026-12-04',

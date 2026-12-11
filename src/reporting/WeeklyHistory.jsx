@@ -1,7 +1,7 @@
 import React from 'react';
 import { isMetricDate } from '../../functions/reporting/model.js';
 import {
-  canEditReportMetric, canViewReportMetric, formatReportValue, reportingHistoryWeeks,
+  canEditReportMetric, canViewReportMetric, childrenAttendanceDifference, formatReportValue, reportingHistoryWeeks,
 } from './history.mjs';
 
 const dateFormat = new Intl.DateTimeFormat('en-US', {
@@ -9,12 +9,56 @@ const dateFormat = new Intl.DateTimeFormat('en-US', {
 });
 const toDate = (date) => new Date(`${date}T00:00:00Z`);
 
+function HistoryDate({ rows, date, compareChildren, attendanceMetric, checkInsMetric, access, onCorrect }) {
+  const title = dateFormat.format(toDate(date));
+  const attendance = rows.find(({ metric }) => metric.id === 'children');
+  const checkIns = rows.find(({ metric }) => metric.id === 'children-check-ins');
+  const showComparison = compareChildren && (attendance || checkIns);
+  const displayedRows = showComparison && !(attendance && checkIns) ? rows.flatMap((entry) => {
+    if (entry === attendance) return [entry, { metric: checkInsMetric }];
+    if (entry === checkIns) return [{ metric: attendanceMetric }, entry];
+    return [entry];
+  }) : rows;
+  return (
+    <div className="rp-history-date">
+      <h4>
+        <time dateTime={date}>{title}</time>
+        {showComparison && <span>Children’s attendance · {childrenAttendanceDifference(attendance?.row, checkIns?.row)}</span>}
+      </h4>
+      <ul role="list" aria-label={`Figures saved for ${title}`}>
+        {displayedRows.map(({ metric, row }) => (
+          <li key={metric.id}>
+            <span>{metric.name}
+              {showComparison && metric.id === 'children' && <small>Includes adults serving</small>}
+              {showComparison && metric.id === 'children-check-ins' && <small>Children only</small>}
+            </span>
+            {row ? <strong>{formatReportValue(row.value, metric.unit)}</strong> : <small>Not reported</small>}
+            <small>{row?.source}</small>
+            {row && onCorrect && canEditReportMetric(metric, access) && isMetricDate(metric, date) && (
+              <button
+                className="rp-history-action"
+                type="button"
+                aria-label={`Correct ${metric.name} dated ${title}`}
+                onClick={() => onCorrect(metric, date)}
+              >
+                Correct
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export default function WeeklyHistory({
   access, metrics, observations, selectedDate, groupPicker, selectedGroup,
   ready, loadError, onCorrect, onOpenScoreboard,
 }) {
   const visibleMetrics = metrics.filter((metric) => canViewReportMetric(metric, access));
   const weeks = ready ? reportingHistoryWeeks(visibleMetrics, observations, selectedDate, selectedGroup) : [];
+  const attendanceMetric = visibleMetrics.find(({ id }) => id === 'children');
+  const checkInsMetric = visibleMetrics.find(({ id }) => id === 'children-check-ins');
   return (
     <section className="rp-panel rp-weekly-history" aria-labelledby="rp-weekly-history-heading">
       <div className="rp-panel-head">
@@ -44,28 +88,8 @@ export default function WeeklyHistory({
             </header>
             {dates.length === 0 && <p className="rp-history-empty">No figures saved for this week.</p>}
             {dates.map(({ date, rows }) => (
-              <div className="rp-history-date" key={date}>
-                <h4><time dateTime={date}>{dateFormat.format(toDate(date))}</time></h4>
-                <ul role="list" aria-label={`Figures saved for ${dateFormat.format(toDate(date))}`}>
-                  {rows.map(({ metric, row }) => (
-                    <li key={metric.id}>
-                      <span>{metric.name}</span>
-                      <strong>{formatReportValue(row.value, metric.unit)}</strong>
-                      <small>{row.source}</small>
-                      {onCorrect && canEditReportMetric(metric, access) && isMetricDate(metric, date) && (
-                        <button
-                          className="rp-history-action"
-                          type="button"
-                          aria-label={`Correct ${metric.name} dated ${dateFormat.format(toDate(date))}`}
-                          onClick={() => onCorrect(metric, date)}
-                        >
-                          Correct
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </div>
+              <HistoryDate key={date} {...{ rows, date, attendanceMetric, checkInsMetric, access, onCorrect }}
+                compareChildren={date === start && !!attendanceMetric && !!checkInsMetric} />
             ))}
           </section>
         );

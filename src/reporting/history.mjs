@@ -3,7 +3,7 @@ import { reportingSunday } from './comparisons.mjs';
 import { LAST_REPORTING_DATE, shiftReportingDays } from './weeks.mjs';
 
 const sundayAttendance = new Set([
-  'first-service', 'second-service', 'children', 'combined-worship', 'total-sunday',
+  'first-service', 'second-service', 'children', 'children-check-ins', 'combined-worship', 'total-sunday',
 ]);
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
@@ -24,6 +24,13 @@ export function canEditReportMetric(metric, access) {
 export function formatReportValue(value, unit) {
   if (unit === 'currency') return currencyFormat.format(value);
   return numberFormat.format(value) + (unit === 'percent' ? '%' : '');
+}
+
+export function childrenAttendanceDifference(attendance, checkIns) {
+  if (!attendance || !checkIns) return 'Difference unavailable';
+  const difference = checkIns.value - attendance.value;
+  if (difference === 0) return 'Counts match';
+  return `${formatReportValue(Math.abs(difference), 'count')} ${difference > 0 ? 'more' : 'fewer'} check-ins`;
 }
 
 export function reportingHistoryWeeks(metrics, observations, cutoff, group) {

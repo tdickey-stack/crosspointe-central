@@ -82,9 +82,19 @@ Provider references are available in the [Google Sheets API](https://developers.
 - **Small Groups** is a Planning Center category alongside Campus Studies, Community Groups, Support Groups and Unique Groups. Its 90-day attendee measure deduplicates named people marked present. Its visits also include anonymous visitor counts.
 - **Active Adults in Pointe Groups** is a separate 90-day measure. It counts eligible adults once across groups, uses the adult roster when a group has no attendance data for the window, and excludes children, youth, Pastor’s Study, Men’s Whetstone and Ladies Connect. Enter this measure after the adult eligibility review.
 
-### Planning Center roster snapshots
+### Weekly Planning Center Groups reports
 
-The optional weekly `centralReportingGroupsSync` reads the current roster on its actual Chicago run date. Set `REPORTING_PCO_GROUP_TYPE_IDS` for whole reporting categories and/or `REPORTING_PCO_GROUP_IDS` for individual groups. Include untyped Unique Groups by group ID. The union defines the reporting scope. Use a Planning Center account that can read every reporting group and its roster. Reconcile the first snapshot with the churchwide Groups report. The integration skips archived groups, counts group memberships and deduplicates people across groups. It writes the three overall roster counts and preserves staff corrections. Each automated snapshot identifies its configured reporting scope. Both settings empty disables the sync. Attendance, category counts and 90-day measures accept staff entry and workbook imports.
+Every Monday at 6:30 a.m. Chicago time, Central reads Planning Center Groups. It saves the active roster, memberships, category totals and Small Groups figures on the date it observed them. It also refreshes the last three closed Sunday–Saturday weeks of meeting visits and coverage. Open the week ending on the relevant Saturday to see those visits. Group leaders still record attendance in Planning Center. The Scoreboard picks up late reports in that three-week window. A production release that updates a weekly collector also runs it once to populate and verify its reports.
+
+Groups defaults to the churchwide scope visible to the connected Planning Center account. Set `REPORTING_PCO_GROUP_TYPE_IDS` or `REPORTING_PCO_GROUP_IDS` to limit the scope to the union of the listed categories and groups. The account needs access to every group in scope, its roster, meetings and attendance. Central stores aggregate figures and preserves staff corrections. A week with no recorded attendance shows its meeting coverage and leaves visits blank. **Active Adults in Pointe Groups** still requires the ministry’s adult eligibility review.
+
+### Children’s Ministry Check-Ins
+
+Open **Scoreboard → Children’s Ministry** to compare Sunday attendance with check-ins for the same Sunday. Report attendance as usual, including adults serving. Central collects **Children’s Ministry Check-Ins** on Mondays at 6:45 a.m. Chicago time from **Kingdom Kids Sunday Morning**. It adds regular and guest check-ins across the child rooms and services. A child checked in to both services contributes twice. Volunteer check-ins and the two volunteer rooms are excluded. Total Sunday continues to use the reported Children’s Ministry Attendance.
+
+Each run revisits the last three completed Sundays. A missing Sunday stays blank. A confirmed zero displays as zero. **Reporting → Weekly history → Sunday attendance** shows the figures together. Use **Correct** on a saved figure when needed. A staff correction takes priority over later automated updates.
+
+The deployed defaults use event `505265` and its twelve child rooms. When rooms change, update `REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS` with the comma-separated IDs of all child classrooms. To change events, set that list together with `REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID`. Set `REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS` to refresh one to eight completed Sundays. The Planning Center account needs read access to the event and its Check-Ins reports.
 
 ## Planning Center People workflow counts
 

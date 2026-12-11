@@ -128,6 +128,7 @@ import {
 import admin from "firebase-admin";
 import {syncReportingWorkflows} from "./reporting/pco.js";
 import {syncGroupsReporting} from "./reporting/groups-sync.js";
+import {syncChildrenCheckIns} from "./reporting/check-ins-sync.js";
 import {syncCreativeReporting} from "./reporting/creative-sync.js";
 import {createReportingStore} from "./reporting/store.js";
 import {createReportingHandler} from "./reporting/handler.js";
@@ -2176,7 +2177,8 @@ export const centralReportingWorkflowSync = onSchedule({
 
 export const centralReportingGroupsSync = onSchedule({
   schedule: "30 6 * * 1", timeZone: "America/Chicago",
-  region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
+  region: "us-central1", timeoutSeconds: 540, maxInstances: 1, concurrency: 1,
+  retryCount: 2, minBackoffSeconds: 300, maxBackoffSeconds: 1800,
   secrets: PLANNING_CENTER_SECRETS,
 }, async () => {
   const result = await syncGroupsReporting({
@@ -2190,6 +2192,24 @@ export const centralReportingGroupsSync = onSchedule({
   if (result.status === "synced") {
     console.info("Central Reporting Groups sync", result.date, result.observations);
   }
+});
+
+export const centralReportingChildrenCheckInsSync = onSchedule({
+  schedule: "45 6 * * 1", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
+  retryCount: 2, minBackoffSeconds: 300, maxBackoffSeconds: 1800,
+  secrets: PLANNING_CENTER_SECRETS,
+}, async () => {
+  const result = await syncChildrenCheckIns({
+    firestore,
+    fetchPage: (url) => fetchPcoJson_(url, {
+      redirect: "error", apiVersion: "2025-05-28",
+    }),
+    eventId: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID,
+    locationIds: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS,
+    lookbackWeeks: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS,
+  });
+  console.info("Central Reporting children’s check-ins sync", result);
 });
 
 export const centralReportingCreativeSync = onSchedule({

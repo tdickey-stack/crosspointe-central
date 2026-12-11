@@ -27,6 +27,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
 
       - name: Set up pnpm
         uses: pnpm/action-setup@v6
@@ -172,6 +174,35 @@ jobs:
 
       - name: Deploy live Firebase project
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only hosting,functions,firestore,storage --non-interactive
+
+      - name: Run updated weekly Planning Center reports
+        if: github.event_name == 'push'
+        run: |
+          set -euo pipefail
+          project=crosspointe-central
+          region=us-central1
+          refresh() {
+            local source=$1 job="firebase-schedule-$2-$region"
+            if git diff --quiet HEAD^ HEAD -- "functions/reporting/$source"; then return; fi
+            local started status
+            started=$(date -u +%FT%TZ)
+            gcloud scheduler jobs run "$job" --project="$project" --location="$region" || return 1
+            for attempt in {1..50}; do
+              sleep 15
+              status=$(gcloud logging read "resource.type=\"cloud_scheduler_job\" AND resource.labels.job_id=\"$job\" AND timestamp>=\"$started\" AND jsonPayload.\"@type\"=\"type.googleapis.com/google.cloud.scheduler.logging.AttemptFinished\"" --project="$project" --limit=1 --format='csv[no-heading](severity,httpRequest.status,jsonPayload.status)') || return 1
+              case "$status" in
+                INFO,2??,*|INFO,,OK|INFO,,) echo "$job completed."; return 0 ;;
+                "") continue ;;
+                *) echo "$job failed ($status)."; return 1 ;;
+              esac
+            done
+            echo "Timed out waiting for $job."
+            return 1
+          }
+          result=0
+          refresh check-ins-sync.js centralReportingChildrenCheckInsSync || result=1
+          refresh groups-sync.js centralReportingGroupsSync || result=1
+          exit "$result"
 
   deploy-preview:
     if: github.ref == 'refs/heads/dev'

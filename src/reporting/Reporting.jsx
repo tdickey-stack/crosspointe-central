@@ -10,15 +10,16 @@ import {
   isMetricValue,
   isReportingDate,
   isYearEndSnapshotDate,
+  planningCenterSource,
 } from '../../functions/reporting/model.js';
 import { precedingSunday } from './client.mjs';
-import { lastClosedMonthEnd, monthLabel } from './comparisons.mjs';
+import { lastClosedMonthEnd, monthLabel, reportingPeriodKey } from './comparisons.mjs';
 import { canEditReportMetric, canViewReportMetric, formatReportValue, reportGroup } from './history.mjs';
 import { choicesFor, FeatureChoices } from './ScoreboardPlacement.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
 
-const attendance = new Set(['first-service', 'second-service', 'children']);
+const attendance = new Set(['first-service', 'second-service', 'children', 'children-check-ins']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
 const cadenceLabels = { annual: 'Annual', monthly: 'Monthly', weekly: 'Weekly' };
 const unique = (values) =>
@@ -90,12 +91,27 @@ function EntryForm({
   const displayedRows = showChannels ? rows.filter((metric) => channelFor(metric) === selectedChannel) : rows;
   const showMonth = showChannels && displayedRows.some(({ id }) => isCreativeMetricId(id));
   const priorYearMonth = isReportingDate(closedMonth) && ready && !closedMonth.startsWith(loadedYear + '-');
-  const entryDate = (metric) => correction?.date ?? metricDate(metric, selectedDate, closedMonth);
-  const isEditable = (metric, date) => canEditReportMetric(metric, access) && isMetricDate(metric, date) &&
+  const automaticDates = new Map();
+  if (!correction) {
+    const automaticMetrics = new Map(rows.filter(planningCenterSource).map((metric) => [metric.id, metric]));
+    for (const { metricId, date } of historyObservations) {
+      const metric = automaticMetrics.get(metricId);
+      if (metric && date <= selectedDate && isMetricDate(metric, date) &&
+          reportingPeriodKey(metric, date) === reportingPeriodKey(metric, selectedDate) &&
+          date > (automaticDates.get(metricId) ?? '')) automaticDates.set(metricId, date);
+    }
+  }
+  const entryDate = (metric) => correction?.date ?? automaticDates.get(metric.id) ?? metricDate(metric, selectedDate, closedMonth);
+  const inLoadedYear = (date) => date.startsWith(loadedYear + '-');
+  const observationFor = (metric, date) => (inLoadedYear(date) ? observations : historyObservations)
+    .find((row) => row.metricId === metric.id && row.date === date);
+  const canEditDate = (metric, date) => canEditReportMetric(metric, access) && isMetricDate(metric, date) &&
     (!isCreativeMetricId(metric.id) || date <= closedMonth);
+  const canEnter = (metric, date) => canEditDate(metric, date) &&
+    (!planningCenterSource(metric) || (!!correction && !!observationFor(metric, date)));
   const entries = rows
     .filter((m) => Object.hasOwn(changes, m.id) && changes[m.id].raw !== '' &&
-      isEditable(m, entryDate(m)) && entryDate(m).startsWith(loadedYear + '-'))
+      canEnter(m, entryDate(m)) && inLoadedYear(entryDate(m)))
     .map((m) => {
       const { raw, expectedRevision } = changes[m.id];
       return {
@@ -193,27 +209,35 @@ function EntryForm({
           const yearEnd = isYearEndSnapshotDate(m, date);
           const period = yearEnd ? 'Year-end snapshot' :
             m.id === 'baptisms' ? 'Year to date' : cadenceLabels[m.cadence];
-          const inLoadedYear = date.startsWith(loadedYear + '-');
-          const row = (inLoadedYear ? observations : historyObservations).find(
-            (r) => r.metricId === m.id && r.date === date,
-          );
-          const edit = isEditable(m, date);
+          const row = observationFor(m, date);
+          const automaticSource = planningCenterSource(m);
+          const edit = canEnter(m, date);
+          const showInput = edit && inLoadedYear(date);
+          const showCorrection = automaticSource && row && !correction &&
+            canEditDate(m, date) && ready && onOpenEntry;
           return (
             <div className="rp-entry" key={m.id}>
               <div>
-                <label htmlFor={'v-' + m.id}>{m.name}</label>
+                {showInput ? <label htmlFor={'v-' + m.id}>{m.name}</label> : <span className="rp-entry-name">{m.name}</span>}
                 <small>{date} · {period}</small>
+                {automaticSource && <small>Automatic · {automaticSource}</small>}
                 {m.description && <small>{m.description}</small>}
               </div>
               <div className="rp-entry-value">
                 {row ? (
                   <>
                     <strong>{formatReportValue(row.value, m.unit)}</strong>
-                    <small>{row.source}</small>
+                    {row.source !== automaticSource && <small>{row.source}</small>}
                   </>
-                ) : ready && <small>Awaiting report</small>}
+                ) : ready && <small>{automaticSource ? 'Awaiting collection' : 'Awaiting report'}</small>}
               </div>
-              {edit && ready && !inLoadedYear && onOpenEntry && !(showChannels && isCreativeMetricId(m.id)) && (
+              {showCorrection && (
+                <button className="rp-history-action" type="button" disabled={busy}
+                  aria-label={`Correct ${m.name}, ${date}`} onClick={() => onOpenEntry(m, date)}>
+                  Correct
+                </button>
+              )}
+              {edit && ready && !inLoadedYear(date) && onOpenEntry && !(showChannels && isCreativeMetricId(m.id)) && (
                 <button
                   className="rp-history-action"
                   type="button"
@@ -223,7 +247,7 @@ function EntryForm({
                   Go to entry date
                 </button>
               )}
-              {edit && inLoadedYear && (
+              {showInput && (
                 <input
                   id={'v-' + m.id}
                   aria-label={m.name}
@@ -258,7 +282,7 @@ function EntryForm({
             </div>
           );
         })}
-        {access.edit && (
+        {rows.some((m) => canEnter(m, entryDate(m))) && (
           <div className="rp-form-actions">
             <button
               className="reporting-primary"

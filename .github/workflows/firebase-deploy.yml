@@ -18,8 +18,57 @@ permissions:
   contents: read
 
 jobs:
+  deploy-next-steps-pilot:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, 'Deploy Next Steps pilot')
+    runs-on: ubuntu-latest
+    env:
+      CI: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.7.0
+          run_install: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - name: Install Firebase CLI and Functions dependencies
+        run: |
+          pnpm install --frozen-lockfile
+          npm ci --prefix functions
+
+      - name: Test Next Steps and the signed Planning Center webhook
+        run: node --test functions/next-steps/*.test.js functions/reporting/next-steps-*.test.js functions/planner/pco-form-webhook.test.js
+
+      - name: Prepare pilot Functions configuration
+        env:
+          FIREBASE_FUNCTIONS_ENV: ${{ secrets.FIREBASE_FUNCTIONS_ENV }}
+          NEXT_STEPS_PILOT_PHONE_SHA256: ${{ vars.NEXT_STEPS_PILOT_PHONE_SHA256 }}
+        run: |
+          printf '%s' "$FIREBASE_FUNCTIONS_ENV" > functions/.env
+          node scripts/prepare-next-steps-pilot.mjs --require-pilot
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
+
+      - name: Recover the shared Clearstream account setting
+        run: node functions/scripts/prepare-creative-release.mjs
+
+      - name: Deploy the retryable Next Steps worker
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:nextStepsEvaluateSubmission --force --non-interactive
+
+      - name: Deploy the signed Planning Center webhook
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:planningCenterPlannerWebhook --non-interactive
+
   deploy-live:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'Deploy Next Steps pilot'))
     runs-on: ubuntu-latest
     env:
       CI: true
@@ -156,6 +205,11 @@ jobs:
           FIREBASE_FUNCTIONS_ENV: ${{ secrets.FIREBASE_FUNCTIONS_ENV }}
         run: printf '%s' "$FIREBASE_FUNCTIONS_ENV" > functions/.env
 
+      - name: Configure shared Next Steps pilot
+        env:
+          NEXT_STEPS_PILOT_PHONE_SHA256: ${{ vars.NEXT_STEPS_PILOT_PHONE_SHA256 }}
+        run: node scripts/prepare-next-steps-pilot.mjs
+
       - name: Configure shared Approvals delivery
         run: node scripts/prepare-approvals-release.mjs --write
 
@@ -170,7 +224,7 @@ jobs:
       # Explicitly accept retries for these idempotent outbox triggers only.
       # Keep --force away from broad deploys and function deletions.
       - name: Deploy notification triggers with retries
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated --force --non-interactive
+        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated,functions:nextStepsEvaluateSubmission --force --non-interactive
 
       - name: Deploy live Firebase project
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only hosting,functions,firestore,storage --non-interactive
@@ -350,6 +404,11 @@ jobs:
             CONTENT="$FIREBASE_FUNCTIONS_ENV_DEV"
           fi
           printf '%s' "$CONTENT" > functions/.env
+
+      - name: Configure shared Next Steps pilot
+        env:
+          NEXT_STEPS_PILOT_PHONE_SHA256: ${{ vars.NEXT_STEPS_PILOT_PHONE_SHA256 }}
+        run: node scripts/prepare-next-steps-pilot.mjs
 
       # Dev and main update the same Approvals backend. Keep its canonical
       # delivery mode and return links stable across either deployment.

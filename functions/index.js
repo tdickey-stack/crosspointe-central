@@ -132,6 +132,9 @@ import {syncChildrenCheckIns} from "./reporting/check-ins-sync.js";
 import {syncCreativeReporting} from "./reporting/creative-sync.js";
 import {createReportingStore} from "./reporting/store.js";
 import {createReportingHandler} from "./reporting/handler.js";
+import {
+  createNextStepsRuntime, evaluationCollection, nextStepsFormId,
+} from "./next-steps/runtime.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
   onDocumentCreated,
@@ -552,6 +555,11 @@ const CENTRAL_GMAIL_REFRESH_TOKEN =
   defineSecret("CENTRAL_GMAIL_REFRESH_TOKEN");
 const PCO_APP_ID = defineSecret("PCO_APP_ID");
 const PCO_SECRET = defineSecret("PCO_SECRET");
+const nextStepsClearstreamKey = defineSecret("REPORTING_CLEARSTREAM_API_KEY");
+const nextStepsRuntime = createNextStepsRuntime({
+  db: firestore, increment: (n) => admin.firestore.FieldValue.increment(n),
+  apiKey: () => nextStepsClearstreamKey.value(),
+});
 const PCO_WEBHOOK_AUTHENTICITY_SECRET =
   defineSecret("PCO_WEBHOOK_AUTHENTICITY_SECRET");
 const CENTRAL_CALENDAR_SIGNING_KEY =
@@ -2263,6 +2271,15 @@ export const approvalCleanupScheduled = onSchedule({
   await runtime.access.cleanup();
 });
 
+export const nextStepsEvaluateSubmission = onDocumentWritten({
+  region: "us-central1", document: evaluationCollection + "/{submissionId}",
+  secrets: [nextStepsClearstreamKey], retry: true,
+}, async (event) => {
+  if (event.data && event.data.after.exists) {
+    await nextStepsRuntime.evaluate(event.params.submissionId);
+  }
+});
+
 export const planningCenterPlannerWebhook = onRequest(
     {
       region: "us-central1",
@@ -2306,6 +2323,7 @@ export const planningCenterPlannerWebhook = onRequest(
       }
 
       const supportedFormIds = new Set(["930568", "1229879", CREATIVE_REQUEST_FORM_ID]);
+      if (nextStepsRuntime.trackingConfigured()) supportedFormIds.add(nextStepsFormId);
       const refs = extractPlanningCenterFormSubmissionRefs(payload)
           .filter((ref) => supportedFormIds.has(ref.formId));
       const result = {
@@ -2324,6 +2342,10 @@ export const planningCenterPlannerWebhook = onRequest(
                   ref.submissionId,
               ),
           );
+          if (ref.formId === nextStepsFormId) {
+            await nextStepsRuntime.acceptSubmission(apiDocument, ref.formId);
+            continue;
+          }
           if (ref.formId === CREATIVE_REQUEST_FORM_ID) {
             const source = buildCreativeApprovalSource(apiDocument);
             if (source) {

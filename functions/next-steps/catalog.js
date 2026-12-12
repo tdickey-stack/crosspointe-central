@@ -14,7 +14,7 @@ async function readPco(kind, formId, getPcoCollection) {
   const forms = kind === "forms";
   const id = numericId(formId);
   if (!forms && !id) throw invalid("Provide a numeric form ID.");
-  const url = new URL(forms ? formsRoot : `${formsRoot}/${id}/form_fields`);
+  const url = new URL(forms ? formsRoot : `${formsRoot}/${id}/fields`);
   const type = forms ? "Form" : "FormField";
   url.searchParams.set("per_page", "100");
   url.searchParams.set(`fields[${type}]`,

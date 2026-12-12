@@ -31,7 +31,7 @@ test("reads only phone_number question labels for the requested form",
       const result = await readWorkflowCatalog("fields", {formId: "123",
         getPcoCollection: async (href) => {
           assert.equal(new URL(href).pathname,
-              "/people/v2/forms/123/form_fields");
+              "/people/v2/forms/123/fields");
           return {data: [
             pco("FormField", "30", {label: "Mobile", field_type: "phone_number",
               settings: {private: "private"}}),

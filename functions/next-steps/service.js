@@ -2,6 +2,7 @@ import {createHash} from "node:crypto";
 
 const dayMs = 86400000;
 const claimGraceMs = 10 * 60000;
+const legacyForm = "324465";
 
 function digest(...parts) {
   return createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -93,22 +94,33 @@ export function createNextStepsService({db, sendText, now = Date.now,
   }
 
   async function recordKeyword({accountNumber, mobileNumber, pcoPersonId,
-    occurredAt, keyword}) {
-    if (String(keyword).trim().toUpperCase() !== "NEXT") {
+    occurredAt, keyword}, workflow) {
+    const selected = workflow?.keyword ?? "NEXT";
+    const formId = workflow?.formId ?? legacyForm;
+    const from = senderNumber(accountNumber);
+    if (String(keyword).trim().toUpperCase() !== selected ||
+        (workflow && (!workflow.enabled || workflow.accountNumber !== from))) {
       return {submissionIds: []};
     }
-    const from = senderNumber(accountNumber);
     const mobile = phone(mobileNumber);
     if (!mobile) throw new Error("Invalid keyword mobile number.");
     const atMs = instant(occurredAt);
+    if (workflow && atMs < instant(workflow.activeFrom)) {
+      return {submissionIds: []};
+    }
     const personId = idText(pcoPersonId);
-    const useRef = uses.doc(digest("NEXT", from, mobile, atMs));
+    const useRef = uses.doc(digest(selected, from, mobile, atMs));
     const indexed = await db.runTransaction(async (tx) => {
       const [existing, owner] = await Promise.all([
         tx.get(useRef), tx.get(mobileIdentity(mobile)),
       ]);
+      if (existing.exists &&
+          (existing.data().formId ?? legacyForm) !== formId) {
+        return [];
+      }
       const linkedId = existing.data()?.personId ?? personId;
-      const record = {atMs, mobile, from, personId: linkedId};
+      const record = {atMs, mobile, from, personId: linkedId,
+        formId, keyword: selected};
       if (!existing.exists || existing.data().personId !== linkedId) {
         tx.set(useRef, record);
       }
@@ -121,12 +133,17 @@ export function createNextStepsService({db, sendText, now = Date.now,
     });
     const snapshots = await Promise.all(indexed.map((ref) =>
       within(ref.collection("submissions"), atMs + 1, atMs + windowMs).get()));
-    const ids = snapshots.flatMap((snap) => snap.docs.map((doc) => doc.id));
+    const ids = snapshots.flatMap((snap) => snap.docs.filter((doc) => {
+      const stored = doc.data();
+      return (stored.formId ?? legacyForm) === formId &&
+        (stored.keyword ?? "NEXT") === selected &&
+        (!stored.accountNumber || stored.accountNumber === from);
+    }).map((doc) => doc.id));
     return {submissionIds: [...new Set(ids)].sort()};
   }
 
   async function recordSubmission({submissionId, personId, submittedAt,
-    mobileNumbers = []}) {
+    mobileNumbers = []}, workflow) {
     const id = idText(submissionId);
     if (!id) throw new Error("A submission ID is required.");
     const person = idText(personId);
@@ -135,11 +152,16 @@ export function createNextStepsService({db, sendText, now = Date.now,
     const distinctMobiles = new Set(mobileNumbers.map(phone).filter(Boolean));
     const mobiles = [...distinctMobiles].sort();
     const suppliedMobile = mobileNumbers.some((v) => String(v ?? "").trim());
+    const route = workflow ? {formId: workflow.formId,
+      phoneFieldId: workflow.phoneFieldId, keyword: workflow.keyword,
+      accountNumber: workflow.accountNumber, activeFrom: workflow.activeFrom} :
+      {};
     const formRef = forms.doc(id);
     await db.runTransaction(async (tx) => {
       const previous = await tx.get(formRef);
       if (previous.exists) {
-        if (previous.data().atMs !== atMs ||
+        if ((previous.data().formId ?? legacyForm) !==
+            (route.formId ?? legacyForm) || previous.data().atMs !== atMs ||
             previous.data().personId !== person) {
           throw new Error("Conflicting source submission.");
         }
@@ -148,25 +170,29 @@ export function createNextStepsService({db, sendText, now = Date.now,
       }
       const owners = await Promise.all(mobiles.map((mobile) =>
         tx.get(mobileIdentity(mobile))));
-      tx.set(formRef, {atMs, personId: person, mobiles, suppliedMobile,
-        status: "pending"});
+      tx.set(formRef, {...route, atMs, personId: person, mobiles,
+        suppliedMobile, status: "pending"});
       for (const owner of owners) noteOwner(tx, owner, person);
       for (const ref of routes(mobiles, person)) {
-        tx.set(ref.collection("submissions").doc(id), {atMs});
+        tx.set(ref.collection("submissions").doc(id), {...route, atMs});
       }
     });
     return {submissionIds: [id]};
   }
 
   async function findMatch(tx, form, from) {
+    const first = Math.max(form.atMs - windowMs,
+        form.activeFrom ? instant(form.activeFrom) : -Infinity);
     const snapshots = await Promise.all(routes(form.mobiles, form.personId)
         .map((ref) => tx.get(within(ref.collection("keywordUses"),
-            form.atMs - windowMs, form.atMs - 1))));
+            first, form.atMs - 1))));
     const byMobile = new Map();
     for (const snapshot of snapshots) {
       for (const doc of snapshot.docs) {
         const use = doc.data();
-        if (use.from !== from) continue;
+        if (use.from !== from ||
+            (use.formId ?? legacyForm) !== (form.formId ?? legacyForm) ||
+            (use.keyword ?? "NEXT") !== (form.keyword ?? "NEXT")) continue;
         if (use.personId && form.personId && use.personId !== form.personId) {
           return {status: "ambiguous"};
         }
@@ -190,18 +216,19 @@ export function createNextStepsService({db, sendText, now = Date.now,
   }
 
   async function dispatchConfirmation({submissionId, expectedAccountNumber,
-    textBody = "", sendAfter}) {
+    textBody = "", sendAfter, workflowActive = true, recheckWorkflow}) {
     const id = idText(submissionId);
     if (!id) throw new Error("A submission ID is required.");
     const ref = forms.doc(id);
     const from = senderNumber(expectedAccountNumber);
     const launchMs = sendAfter == null ? Infinity : instant(sendAfter);
-    const body = textBody.trim();
+    let body = textBody.trim();
     const claim = await db.runTransaction(async (tx) => {
       const form = (await tx.get(ref)).data();
       if (!form) throw new Error("Submission has not been recorded.");
       if (form.status === "sent") return {status: "already_sent"};
-      if (["uncertain", "matched_no_sms"].includes(form.status)) {
+      if (["uncertain", "matched_no_sms", "workflow_inactive"]
+          .includes(form.status)) {
         return {status: form.status};
       }
       const at = Number(now());
@@ -211,6 +238,11 @@ export function createNextStepsService({db, sendText, now = Date.now,
         }
         tx.update(ref, {status: "uncertain"});
         return {status: "uncertain"};
+      }
+      if (!workflowActive ||
+          (form.accountNumber && form.accountNumber !== from)) {
+        tx.update(ref, {status: "workflow_inactive"});
+        return {status: "workflow_inactive"};
       }
       const match = await findMatch(tx, form, from);
       if (match.status !== "matched") {
@@ -228,12 +260,33 @@ export function createNextStepsService({db, sendText, now = Date.now,
         return {status: "matched_no_sms"};
       }
       tx.update(ref, {...evidence, status: "sending", claimedAtMs: at});
-      return {status: "sending", to: match.use.mobile};
+      return {status: "sending", to: match.use.mobile, claimedAtMs: at};
     });
     if (claim.status !== "sending") return claim;
+    if (recheckWorkflow) {
+      let current;
+      try {
+        current = await recheckWorkflow();
+      } catch (error) {
+        // No provider request has started. Release this claim for a retry.
+        await db.runTransaction(async (tx) => {
+          const form = (await tx.get(ref)).data();
+          if (form.status === "sending" &&
+              form.claimedAtMs === claim.claimedAtMs) {
+            tx.update(ref, {status: "pending"});
+          }
+        });
+        throw error;
+      }
+      if (!current) {
+        await ref.update({status: "workflow_inactive"});
+        return {status: "workflow_inactive"};
+      }
+      body = current.message.trim();
+    }
     // Recheck the recipient after the asynchronous Firestore commit, directly
     // before the provider call. A disabled pilot consumes this submission.
-    if (!pilotRecipient(getSmsPolicy(), claim.to)) {
+    if (!body || !pilotRecipient(getSmsPolicy(), claim.to)) {
       await ref.update({status: "matched_no_sms"});
       return {status: "matched_no_sms"};
     }

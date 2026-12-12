@@ -140,6 +140,9 @@ jobs:
       - name: Test Central Approvals
         run: pnpm run test:approvals && pnpm run test:approvals-setup
 
+      - name: Test keyword workflows and pilot delivery
+        run: ./node_modules/.bin/firebase emulators:exec --project demo-next-steps --only firestore "node --test functions/next-steps/*.test.js functions/planner/pco-form-webhook.test.js"
+
       - name: Test approval access and workflow
         run: pnpm run test:approvals-rules
 

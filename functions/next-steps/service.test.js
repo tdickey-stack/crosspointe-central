@@ -190,3 +190,54 @@ test("stale claims become uncertain and are never reclaimed", async () => {
   assert.equal((await h.dispatchConfirmation(delivery)).status, "uncertain");
   assert.deepEqual(h.sent, []);
 });
+
+test("scopes evidence to the original form, keyword and sender", async () => {
+  const h = harness();
+  const route = {formId: "100", phoneFieldId: "44", accountNumber: from,
+    activeFrom: delivery.sendAfter, keyword: "SERVE", enabled: true};
+  const another = {...route, formId: "101"};
+  await h.recordSubmission(form, route);
+  await h.recordSubmission({...form, submissionId: "f2"}, another);
+  await h.recordKeyword(keyword);
+  assert.equal((await h.dispatchConfirmation(delivery)).status, "unmatched");
+  const use = {...keyword, keyword: "SERVE"};
+  assert.deepEqual(await h.recordKeyword({...use, accountNumber: "12345"},
+      route), {submissionIds: []});
+  assert.deepEqual(await h.recordKeyword({...use, occurredAt:
+    "2026-10-13T23:59:00Z"}, route), {submissionIds: []});
+  assert.deepEqual(await h.recordKeyword(use, route), {submissionIds: ["f1"]});
+  assert.deepEqual(await h.recordKeyword(use, another), {submissionIds: []});
+  assert.equal((await h.dispatchConfirmation({...delivery, submissionId: "f2"}))
+      .status, "unmatched");
+  assert.equal((await h.dispatchConfirmation(delivery)).status, "sent");
+  await assert.rejects(h.recordSubmission(form, another), /Conflicting/);
+  assert.equal(h.sent.length, 1);
+});
+
+test("legacy untagged evidence matches the original NEXT form", async () => {
+  const h = harness();
+  await h.recordKeyword(keyword);
+  for (const record of h.db.data.values()) {
+    delete record.keyword;
+    delete record.formId;
+  }
+  await h.recordSubmission(form);
+  assert.equal((await h.dispatchConfirmation(delivery)).status, "sent");
+  assert.equal((await h.dispatchConfirmation(delivery)).status, "already_sent");
+});
+
+test("a failed final settings read releases the unsent claim", async () => {
+  const h = harness();
+  await h.recordSubmission(form);
+  await h.recordKeyword(keyword);
+  await assert.rejects(h.dispatchConfirmation({...delivery,
+    recheckWorkflow: async () => {
+      throw new Error("Temporary read failure");
+    },
+  }), /Temporary read failure/);
+  assert.equal(h.sent.length, 0);
+  const result = await h.dispatchConfirmation({...delivery,
+    recheckWorkflow: async () => ({message: "Updated wording"})});
+  assert.equal(result.status, "sent");
+  assert.equal(h.sent[0].textBody, "Updated wording");
+});

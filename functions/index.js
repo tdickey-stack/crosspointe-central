@@ -133,8 +133,10 @@ import {syncCreativeReporting} from "./reporting/creative-sync.js";
 import {createReportingStore} from "./reporting/store.js";
 import {createReportingHandler} from "./reporting/handler.js";
 import {
-  createNextStepsRuntime, evaluationCollection, nextStepsFormId,
+  createNextStepsRuntime, evaluationCollection,
 } from "./next-steps/runtime.js";
+import {createWorkflowAdmin} from "./next-steps/admin.js";
+import {readWorkflowCatalog} from "./next-steps/catalog.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
   onDocumentCreated,
@@ -2271,6 +2273,16 @@ export const approvalCleanupScheduled = onSchedule({
   await runtime.access.cleanup();
 });
 
+export const keywordWorkflowsAdmin = onRequest({
+  region: "us-central1", secrets: [...PLANNING_CENTER_SECRETS, nextStepsClearstreamKey],
+}, createWorkflowAdmin({db: firestore, permissionFor: async (request) => {
+  const actor = await verifyCentralAdminRequest_(request);
+  return getManagedAdminSectionPermission_(actor.userData.pageAccess || {}, "integrations", "settings");
+}, catalog: (kind, formId) => readWorkflowCatalog(kind, {formId,
+  getPcoCollection: fetchPcoCollectionJson_, accountId: process.env.REPORTING_CLEARSTREAM_ACCOUNT_ID,
+  apiKey: kind === "keywords" ? nextStepsClearstreamKey.value() : undefined,
+})}));
+
 export const nextStepsEvaluateSubmission = onDocumentWritten({
   region: "us-central1", document: evaluationCollection + "/{submissionId}",
   secrets: [nextStepsClearstreamKey], retry: true,
@@ -2323,29 +2335,35 @@ export const planningCenterPlannerWebhook = onRequest(
       }
 
       const supportedFormIds = new Set(["930568", "1229879", CREATIVE_REQUEST_FORM_ID]);
-      if (nextStepsRuntime.trackingConfigured()) supportedFormIds.add(nextStepsFormId);
-      const refs = extractPlanningCenterFormSubmissionRefs(payload)
-          .filter((ref) => supportedFormIds.has(ref.formId));
+      const refs = extractPlanningCenterFormSubmissionRefs(payload);
       const result = {
         ok: true,
-        received: refs.length,
+        received: 0,
         created: 0,
         duplicates: 0,
         ignored: 0,
       };
 
       try {
+        const workflows = new Map();
         for (const ref of refs) {
+          if (nextStepsRuntime.trackingConfigured() && !workflows.has(ref.formId)) {
+            workflows.set(ref.formId, await nextStepsRuntime.getWorkflow(ref.formId));
+          }
+          const workflow = workflows.get(ref.formId);
+          const plannerForm = supportedFormIds.has(ref.formId);
+          if (!workflow?.enabled && !plannerForm) continue;
+          result.received++;
           const apiDocument = await fetchPcoJson_(
               buildPlanningCenterFormSubmissionUrl(
                   ref.formId,
                   ref.submissionId,
               ),
           );
-          if (ref.formId === nextStepsFormId) {
-            await nextStepsRuntime.acceptSubmission(apiDocument, ref.formId);
-            continue;
+          if (workflow?.enabled) {
+            await nextStepsRuntime.acceptSubmission(apiDocument, ref.formId, workflow);
           }
+          if (!plannerForm) continue;
           if (ref.formId === CREATIVE_REQUEST_FORM_ID) {
             const source = buildCreativeApprovalSource(apiDocument);
             if (source) {

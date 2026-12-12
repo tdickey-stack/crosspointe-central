@@ -12,11 +12,12 @@ const start = "2025-04-01T00:00:00Z";
 const useTime = "2025-04-03T12:00:00Z";
 const formTime = "2025-04-03T12:04:00Z";
 
-function submission(mobiles) {
+function submission(mobiles, {id = "93", phoneFieldId = "2303593"} = {}) {
   const answers = mobiles.map((number, i) => ({id: String(i + 1),
     type: "FormSubmissionValue", attributes: {display_value: number},
-    relationships: {form_field: {data: {id: "2303593", type: "FormField"}}}}));
-  return {data: {id: "93", type: "FormSubmission",
+    relationships: {form_field: {data: {id: phoneFieldId,
+      type: "FormField"}}}}));
+  return {data: {id, type: "FormSubmission",
     attributes: {created_at: formTime}, relationships: {person: {
       data: {id: "35", type: "Person"}}, form_submission_values: {
       data: answers.map(({type, id}) => ({type, id})),
@@ -66,6 +67,13 @@ test("the deployed worker sends the configured copy only to the pilot",
       assert.equal((await runtime.evaluate("p1")).status, "matched_no_sms");
       await populate(db, other, "p2");
       assert.equal((await runtime.evaluate("p2")).status, "matched_no_sms");
+      const legacy = createNextStepsService({db});
+      const legacyPhones = [["94", []], ["95", [pilot, "+14055550199"]]];
+      for (const [id, phones] of legacyPhones) {
+        await legacy.recordSubmission({submissionId: id, personId: "p1",
+          submittedAt: formTime, mobileNumbers: phones});
+        assert.equal((await runtime.evaluate(id)).status, "matched_no_sms");
+      }
       assert.deepEqual(lookups, []);
       const pilotDb = memoryStore();
       const pilotRuntime = createNextStepsRuntime({db: pilotDb, env,
@@ -86,4 +94,69 @@ test("the deployed worker sends the configured copy only to the pilot",
       assert.equal(sends[0].to, pilot);
       assert.equal(sends[0].text_body, env.NEXT_STEPS_CONFIRMATION_TEXT);
       assert.equal(sends[0].override_optouts, false);
+    });
+
+test("configured form, phone field, keyword, sender and copy drive the pilot",
+    async (t) => {
+      const db = memoryStore();
+      const env = {NEXT_STEPS_LIVE_FROM: start, NEXT_STEPS_SMS_FROM: start,
+        NEXT_STEPS_SMS_MODE: "pilot", NEXT_STEPS_PILOT_PHONE_SHA256:
+          createHash("sha256").update(pilot).digest("hex"),
+        REPORTING_CLEARSTREAM_ACCOUNT_ID: "77"};
+      const runtime = createNextStepsRuntime({db, env,
+        apiKey: () => "fixture", increment: (n) => n});
+      const ref = db.doc("centralKeywordWorkflowSettings/config");
+      const workflow = {formId: "70", phoneFieldId: "71",
+        accountNumber: "12345", enabled: true, keyword: "SERVE",
+        activeFrom: start, message: "Original"};
+      const save = (overrides) => ref.set({workflows: {"70": {
+        ...workflow, ...overrides,
+      }}});
+      await save({});
+      assert.equal((await runtime.getWorkflow("70")).keyword, "SERVE");
+      const doc = (id) => submission([pilot], {id, phoneFieldId: "71"});
+      await runtime.acceptSubmission(submission([pilot]), "70");
+      await runtime.acceptSubmission(doc("97"), "72", workflow);
+      assert.equal((await db.collection("centralNextStepsSubmissions")
+          .get()).size, 0);
+      await runtime.acceptSubmission(doc("94"), "70", workflow);
+      const stored = (await db.doc("centralNextStepsSubmissions/94").get())
+          .data();
+      assert.equal(stored.formId, "70");
+      assert.equal(stored.keyword, "SERVE");
+      assert.equal(stored.phoneFieldId, "71");
+      assert.equal(stored.accountNumber, "12345");
+      const texts = [{number: sender, text: "SERVE"},
+        {number: "12345", text: "NEXT"}];
+      const outgoing = [];
+      let onRead = null;
+      t.mock.method(global, "fetch", async (_url, options) => {
+        assert.equal(options.headers["X-Account-Id"], "77");
+        if (options.method === "GET") {
+          if (onRead) await onRead();
+          return Response.json({meta: {next_cursor: null}, data: texts.map(
+              (item) => ({...item, contact: {mobile_number: pilot},
+                direction: "IN", created_at: useTime}))});
+        }
+        const body = JSON.parse(options.body);
+        outgoing.push(body);
+        return Response.json({data: {id: "87", status: "QUEUED", to: pilot,
+          from: "12345"}});
+      });
+      assert.equal((await runtime.evaluate("94")).status, "unmatched");
+      texts.unshift({number: "12345", text: "SERVE"});
+      onRead = () => save({message: "Current confirmation"});
+      assert.equal((await runtime.evaluate("94")).status, "sent");
+      assert.equal((await runtime.evaluate("94")).status, "already_sent");
+      assert.equal(outgoing[0].from, "12345");
+      assert.equal(outgoing[0].text_body, "Current confirmation");
+      await runtime.acceptSubmission(doc("95"), "70");
+      onRead = () => save({enabled: false});
+      assert.equal((await runtime.evaluate("95")).status, "workflow_inactive");
+      await save({});
+      assert.equal((await runtime.evaluate("95")).status, "workflow_inactive");
+      await runtime.acceptSubmission(doc("96"), "70");
+      await save({keyword: "VOLUNTEER", activeFrom: formTime});
+      assert.equal((await runtime.evaluate("96")).status, "workflow_inactive");
+      assert.equal(outgoing.length, 1);
     });

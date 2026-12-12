@@ -43,11 +43,28 @@ the reporting account setting. The key needs access to read individual
 incoming texts and send to a single number. The PCO webhook owner and API
 identity need access to the Next Steps form.
 
-The confirmation wording lives in Central's release configuration in
-`scripts/prepare-next-steps-pilot.mjs`. Changing it takes effect on the next
-worker deployment. To test, text NEXT, open the returned link, and submit the
+Integrations admins can edit the confirmation under **Admin → Integrations**.
+Select the NEXT workflow, edit the confirmation, and save. The next eligible
+submission uses the saved wording. Before the first save, NEXT uses the
+confirmation from Central's release configuration. To test, text NEXT, open
+the returned link, and submit the
 Next Steps form with the same mobile number. Both the text and the form must
 be newer than the launch timestamp. The pilot does not enable churchwide SMS.
+
+## Connect another keyword and form
+
+In Clearstream, set the keyword workflow's first reply to link to the desired
+Planning Center form. In Central's **Admin → Integrations**, add a keyword
+workflow. Select its sending number and keyword, the destination PCO form,
+and that form's phone-number question. Write the confirmation, enable the
+workflow, and save. During the pilot, submit with the designated mobile.
+Saving a workflow does not submit a form or send a message.
+
+Each form has one mapping. Each sending-number and keyword combination can
+have one active form. New mappings, routing changes, and reactivations apply
+to keyword texts and submissions from that point forward. Pausing a mapping
+stops new confirmations. Editing only the message preserves its start time.
+The church's pilot recipient is configured separately from these settings.
 
 ## Delivery and additional actions
 

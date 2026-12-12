@@ -1165,6 +1165,43 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
+[data-app-route="admin"] #admin-keyword-workflows [hidden] {
+  display: none;
+}
+
+[data-app-route="admin"] #admin-keyword-workflows .central-admin-item-header {
+  flex-wrap: wrap;
+}
+
+[data-app-route="admin"] #admin-keyword-workflows h3 {
+  margin: 0;
+}
+
+[data-app-route="admin"] .central-admin-workflow-fields p:empty {
+  display: none;
+}
+
+[data-app-route="admin"] .central-admin-workflow-fields {
+  display: grid;
+  gap: 16px;
+  margin: 0;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(39, 39, 42, 0.12);
+  border-radius: 16px;
+}
+
+[data-app-route="admin"] .central-admin-workflow-fields legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+
+[data-app-route="admin"] #admin-keyword-workflows article p {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 [data-app-route="admin"] .central-admin-field,
 [data-app-route="admin"] .central-admin-checkbox {
   display: grid;

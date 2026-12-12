@@ -21,6 +21,7 @@
   var PUBLISH_PREVIEW_CONTENT_ENDPOINT = "/api/admin/publish-preview-content";
   var BULLETIN_MODE_ENDPOINT = "/api/admin/bulletin-mode";
   var homePromotionsView = null;
+  var keywordWorkflowView = null;
   var BULLETIN_CAMPAIGN_ICON_PATH = "/bulletin-campaign-icons/";
   var BULLETIN_CAMPAIGN_ICONS = [
     {id: "general", label: "General"},
@@ -5997,6 +5998,7 @@
 
     if (!adminState.user) {
       disposeHomePromotions_();
+      keywordWorkflowView = null;
       appEl.innerHTML = renderAdminAccessGate_();
       return;
     }
@@ -6058,6 +6060,7 @@
     syncAdminQuickLinkReveal_();
     syncAdminUserEditorModal_();
     syncHomePromotions_(currentPage);
+    syncKeywordWorkflows_(currentPage);
     maybeLoadCurrentPageData_();
     if (currentPage.id === "bulletin" && adminState.bulletinLoaded) {
       syncBulletinEventImages_(appEl);
@@ -6077,6 +6080,42 @@
           },
       );
     }
+  }
+
+  function syncKeywordWorkflows_(page) {
+    var root = document.getElementById("admin-keyword-workflows");
+    var permission = getPageAccessLevel_("integrations");
+    if (page.id !== "integrations" || !root || !isActiveAdminUserRecord_() ||
+        permission === "none") {
+      keywordWorkflowView = null;
+      return;
+    }
+    var user = adminState.user;
+    if (keywordWorkflowView && keywordWorkflowView.user === user &&
+        keywordWorkflowView.permission === permission) {
+      root.replaceWith(keywordWorkflowView.root);
+      return;
+    }
+    var view = {root: root, user: user, permission: permission};
+    keywordWorkflowView = view;
+    import("/admin-keyword-workflows.js?v=1").then(function(module) {
+      if (keywordWorkflowView !== view) return;
+      module.mountKeywordWorkflows(root, permission === "admin", async function(query, payload) {
+        var token = await user.getIdToken();
+        if (adminState.user !== user || keywordWorkflowView !== view) {
+          throw new Error("Reopen Integrations to manage keyword workflows.");
+        }
+        var response = await fetch("/api/admin/keyword-workflows" + query, {
+          method: payload ? "POST" : "GET",
+          cache: "no-store",
+          headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+          body: payload ? JSON.stringify(payload) : undefined,
+        });
+        return parseAdminEndpointResponse_(response);
+      });
+    }).catch(function() {
+      root.textContent = "Keyword workflows could not load. Refresh this page to retry.";
+    });
   }
 
   function disposeHomePromotions_() {
@@ -13311,7 +13350,7 @@
       renderInlineMeta_("Route", currentPage.route),
       canViewServiceSettings ? renderInlineMeta_(
           "Service settings",
-          "Changes take effect after they are published.",
+          "Publish changes to Calendar, Resi, and YouVersion settings.",
       ) : "",
       "</div>",
       "<div class=\"central-admin-stack\">",
@@ -13364,6 +13403,7 @@
       ">Reset Changes</button>",
       "</div>",
       "</div>",
+      "<section class=\"central-admin-item\" id=\"admin-keyword-workflows\" aria-label=\"Clearstream keyword workflows\">Loading keyword workflows…</section>",
       ].join("") : "",
       "</div>",
       "</div>",

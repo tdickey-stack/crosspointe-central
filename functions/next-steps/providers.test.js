@@ -40,6 +40,20 @@ test("reads only the target submission and phone field", () => {
   assert.deepEqual(readSubmissionEvent(doc, field).mobileNumbers, []);
 });
 
+test("reads PCO's Mobile label for a single submitted number", (t) => {
+  t.mock.method(console, "warn", () => {});
+  const doc = form();
+  const phoneAnswer = doc.included[0].attributes;
+  phoneAnswer.display_value = "Mobile: (405) 555-0101";
+  assert.deepEqual(readSubmissionEvent(doc, field).mobileNumbers, [to]);
+  for (const invalid of ["Mobile:", "Mobile: invalid", "Home: " + to,
+    "Mobile: " + to + ", " + from, "Mobile: " + to + "\nMobile: " + from,
+    "Mobile: +447000\n111111"]) {
+    phoneAnswer.display_value = invalid;
+    assert.equal(readSubmissionEvent(doc, field), null);
+  }
+});
+
 test("rejects referenced answers with missing or conflicting ownership", () => {
   const doc = form();
   doc.included[0].relationships.form_submission.data.id = "99";
@@ -102,6 +116,7 @@ test("checks the queued receipt and never retries a send", async () => {
     {ok: false, status: 422},
     {ok: true, json: async () => ({data: {...queued, skipped: [to]}})},
     {ok: true, json: async () => ({data: {...queued, to: [to]}})},
+    {ok: true, json: async () => ({data: {...queued, to: "Mobile: " + to}})},
     {ok: true, json: async () => ({data: {...queued, status: "FAILED"}})},
     {ok: true, json: async () => ({data: {...queued, from: to}})},
     {ok: true, json: async () => ({data: {...queued, id: null}})},

@@ -21,6 +21,14 @@ function mobile(value) {
   return null;
 }
 
+function submissionMobile(value) {
+  if (typeof value !== "string") return null;
+  const display = value.trim();
+  if (/[\r\n]/.test(display)) return null;
+  // PCO's phone question can render a single number as "Mobile: (405) ...".
+  return mobile(display.replace(/^Mobile:[ \t]*/i, ""));
+}
+
 function sender(value) {
   if (typeof value === "string" && /^\d{5,6}$/.test(value)) return value;
   return mobile(value);
@@ -104,7 +112,7 @@ export function readSubmissionEvent(apiDocument,
     if (id(question.id) !== field) continue;
     const raw = answer.attributes?.display_value;
     if (raw == null || (typeof raw === "string" && !raw.trim())) continue;
-    const number = mobile(raw);
+    const number = submissionMobile(raw);
     if (!number) {
       // A permanently unusable answer should not cause a retry of the PCO
       // delivery or turn an explicitly supplied number into a blank answer.

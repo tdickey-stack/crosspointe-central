@@ -239,6 +239,8 @@ export function reconcileStudioProjects({
     }
     if (trustedLocalProject(browserProject, actor)) {
       if (browserProject.cloudBacked === true) {
+        // A revoked share is not a local draft. Preserve only unsent work.
+        if (browserProject.shared && !pendingLocalProject(browserProject, actor)) continue;
         preservedBrowserProjects.push(browserProject);
         attentionProjects.push({
           projectId: browserProject.id,
@@ -553,6 +555,18 @@ export function createStudioSaveCoordinator({
     retry,
     delete: remove,
     dispose,
+    detach(projectId) {
+      // Already-started writes will finish under server rules. Suppress their
+      // callbacks and retries even if a new grant arrives in the meantime.
+      const state = queues.get(projectId);
+      if (!state) return;
+      state.deleted = true;
+      if (state.timer) clearTimer(state.timer);
+      state.timer = null;
+      state.ready = false;
+      settleIdle(state);
+      queues.delete(projectId);
+    },
     reset(projectId) {
       const state = queues.get(projectId);
       if (state?.inFlight || state?.deletePromise) throw new Error("Wait for the current save to finish before loading another version.");

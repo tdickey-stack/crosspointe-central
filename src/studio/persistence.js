@@ -902,7 +902,10 @@ export function createStudioCloud({
     );
   }
 
-  async function loadProjects() {
+  const sharedFolders = () => firestore.collection("centralStudioSharedFolders")
+    .where("memberUids", "array-contains", user.uid);
+
+  async function loadProjects({onFolderIds} = {}) {
     const ownedSnapshot = await firestore
       .collection(PROJECT_COLLECTION)
       .where("ownerUid", "==", user.uid)
@@ -912,23 +915,17 @@ export function createStudioCloud({
       .where("memberUid", "==", user.uid)
       .get(SERVER_READ_OPTIONS);
     const ownedIds = new Set(ownedSnapshot.docs.map((document) => document.id));
-    const sharedSnapshots = await Promise.all(
-      membershipSnapshot.docs
-        .map((document) => document.data().projectId)
-        .filter((projectId) => projectId && !ownedIds.has(projectId))
-        .map((projectId) =>
-          firestore
-            .doc(`${PROJECT_COLLECTION}/${projectId}`)
-            .get(SERVER_READ_OPTIONS),
-        ),
-    );
+    const folders = await sharedFolders().get(SERVER_READ_OPTIONS);
+    const folderIds = new Set(folders.docs.flatMap((doc) => doc.data().projectIds));
+    const sharedIds = new Set([...folderIds, ...membershipSnapshot.docs.map((doc) => doc.data().projectId)]);
+    onFolderIds?.(folderIds);
     const projects = await Promise.all([
       ...ownedSnapshot.docs.map((snapshot) =>
         hydrateConsistentProject(snapshot, false),
       ),
-      ...sharedSnapshots
-        .filter((snapshot) => snapshot.exists)
-        .map((snapshot) => hydrateConsistentProject(snapshot, true)),
+      ...Array.from(sharedIds)
+        .filter((id) => id && !ownedIds.has(id))
+        .map((id) => loadProject(id)),
     ]);
     const loadedProjects = projects.filter(Boolean);
     for (const project of loadedProjects) {
@@ -949,11 +946,19 @@ export function createStudioCloud({
       throw error;
     }
     if (!snapshot.exists) return null;
-    const project = await hydrateConsistentProject(
-      snapshot,
-      snapshot.data().ownerUid !== user.uid,
-    );
-    if (project) knownProjectMetadata.delete(project.id);
+    let project;
+    try {
+      project = await hydrateConsistentProject(snapshot, snapshot.data().ownerUid !== user.uid);
+    } catch (error) {
+      // Access may be withdrawn between the folder query and reading its pages.
+      if (isMissingOrDenied(error) && snapshot.data().ownerUid !== user.uid) return null;
+      throw error;
+    }
+    if (project) {
+      knownProjectMetadata.delete(project.id);
+      // A later folder grant can restore access after leaving a direct share.
+      if (project.shared) deletedProjectIds.delete(project.id);
+    }
     return project;
   }
 
@@ -1091,6 +1096,7 @@ export function createStudioCloud({
         } else {
           writer.set(reference, {
             ...payload,
+            ...(currentData.folderMemberUids && {folderMemberUids: currentData.folderMemberUids}),
             revision: nextRevision,
             createdAt: currentData.createdAt,
             updatedAt: serverTimestamp,
@@ -1212,6 +1218,7 @@ export function createStudioCloud({
         } else {
           writer.set(reference, {
             ...payload,
+            ...(currentData.folderMemberUids && {folderMemberUids: currentData.folderMemberUids}),
             revision: nextRevision,
             createdAt: currentData.createdAt,
             updatedAt: serverTimestamp,
@@ -1627,6 +1634,18 @@ export function createStudioCloud({
   return {
     loadProjects,
     loadProject,
+    async canReadProject(id) {
+      try {
+        return (await firestore.doc(`${PROJECT_COLLECTION}/${id}`).get(SERVER_READ_OPTIONS)).exists;
+      } catch (error) {
+        if (isMissingOrDenied(error)) return false;
+        throw error;
+      }
+    },
+    sharedFolders,
+    changeFolder(body) {
+      return authorizedJson(auth, "/api/studio/folders", {method: "POST", body: JSON.stringify(body)});
+    },
     saveProject,
     uploadBackground,
     uploadHeroLogo,

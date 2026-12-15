@@ -37,6 +37,37 @@ function deferred() {
   return {promise, resolve, reject};
 }
 
+test("a revoked folder drops cached copies and keeps only unsent changes for recovery", () => {
+  const saved = {id: "a", cloudBacked: true, shared: true, ownerUid: "owner", _studioSync: {actorUid: "editor", pending: false}};
+  const draft = markStudioProjectPending({...saved, id: "b"}, "editor");
+  const result = reconcileStudioProjects({browserProjects: [saved, draft], actorUid: "editor"});
+  assert.deepEqual(result.projects, []);
+  assert.deepEqual(result.preservedBrowserProjects, [draft]);
+  assert.deepEqual(result.pendingProjects, []);
+});
+
+test("revocation detaches an in-flight save and a later grant can start a fresh queue", async () => {
+  const pending = deferred();
+  const saved = [];
+  const failed = [];
+  let calls = 0;
+  const coordinator = createStudioSaveCoordinator({
+    actorUid: "editor", saveProject: (item) => ++calls === 1 ? pending.promise : item,
+    deleteProject: () => assert.fail("Revoking access must not delete a project."),
+    onSaveSuccess: (result) => saved.push(result.savedProject.name), onSaveError: (error) => failed.push(error),
+  });
+  coordinator.schedule(markStudioProjectPending({id: "a", name: "old"}, "editor"));
+  const first = coordinator.flush("a");
+  await Promise.resolve();
+  coordinator.detach("a");
+  coordinator.schedule(markStudioProjectPending({id: "a", name: "new"}, "editor"));
+  pending.reject(new Error("revoked"));
+  await Promise.all([first, coordinator.flush("a")]);
+  assert.deepEqual(failed, []);
+  assert.deepEqual(saved, ["new"]);
+  coordinator.dispose();
+});
+
 function fakeTimers() {
   let clock = 0;
   let nextId = 1;

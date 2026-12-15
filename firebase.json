@@ -611,6 +611,14 @@
         }
       },
       {
+        "source": "/api/studio/folders",
+        "function": {
+          "functionId": "studioChangeFolder",
+          "region": "us-central1",
+          "pinTag": false
+        }
+      },
+      {
         "source": "/api/studio/projects/share",
         "function": {
           "functionId": "studioCreateShare",

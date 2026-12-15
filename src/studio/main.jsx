@@ -8,7 +8,8 @@ import {DOCUMENT_FIELD_LIMITS, DOCUMENT_LINE_LIST_LIMITS} from "./document-field
 import {StudioConflictMessage} from "./conflict-message.jsx";
 import {markStudioProjectPending, applyStudioSaveSuccess, applyStudioSaveFailure, reconcileStudioProjects, createStudioSaveCoordinator, studioSaveFeedback} from "./save-coordinator.js";
 import {createStudioBrowserCache} from "./browser-cache.js";
-import {FolderBar, FolderDialog, ProjectActions, useStudioFolders} from "./project-library.jsx";
+import {FolderBar, FolderDialog, ShareFolderDialog, useStudioFolders} from "./project-library.jsx";
+import {ProjectGallery} from "./project-gallery.jsx";
 import {duplicateStudioProject} from "./duplicate-project.js";
 import {loadStudioExports} from "./export-loader.js";
 import {createClient as createApprovalsClient} from "../approvals/client.mjs";
@@ -394,6 +395,7 @@ function browserProjectKey(project) {
 }
 
 function isRecoverableBrowserProject(project, actorUid) {
+  if (project.shared && project.cloudBacked && !project._studioSync?.pending) return false;
   const identity = browserProjectIdentity(project);
   return identity === "unattributed" || identity === actorUid;
 }
@@ -644,7 +646,7 @@ function StudioHeader({authState, view, onHome, saveState}) {
             Projects
           </button>
         ) : (
-          <StatusPill tone="prototype">LOCAL FOUNDATION</StatusPill>
+          <StatusPill tone="prototype">{authState.firestore ? "PROJECT LIBRARY" : "LOCAL PREVIEW"}</StatusPill>
         )}
       </div>
       <div className="studio-header-actions">
@@ -714,62 +716,6 @@ function TemplateArtwork({templateId}) {
   );
 }
 
-function StudioProjectRow({
-  project,
-  canCreate,
-  library,
-  onMove,
-  onDuplicate,
-  onOpen,
-  onDelete,
-  isCollapsedEnd = false,
-}) {
-  const template = getTemplateById(project.templateId);
-  const projectDetail = isDocumentProject(project)
-    ? `${project.pages?.length || 0} page${project.pages?.length === 1 ? "" : "s"}`
-    : isSocialTemplateId(project.templateId) && project.postMode === "carousel"
-      ? `${getSocialProjectSlides(project).length} slides · Carousel maker`
-      : template.name;
-
-  return (
-    <div
-      className={`studio-project-row${isCollapsedEnd ? " is-collapsed-end" : ""}`}
-    >
-      <button
-        className="studio-project-open"
-        onClick={() => onOpen(project.id)}
-      >
-        <span className={`studio-project-icon is-${template.accent}`}>
-          {template.shortName.charAt(0)}
-        </span>
-        <span className="studio-project-copy">
-          <strong>{project.name}</strong>
-          <small>
-            {library.folderFor(project.id) && <span className="studio-filed-in">{library.folderFor(project.id).name} · </span>}
-            {projectDetail} · {project.shared ? "Shared with you · " : ""}
-            Updated {new Date(project.updatedAt).toLocaleDateString()}
-          </small>
-        </span>
-        <StatusPill>{project.status || "draft"}</StatusPill>
-        <span className="studio-project-arrow" aria-hidden="true">
-          →
-        </span>
-      </button>
-      <ProjectActions project={project} library={library} onMove={onMove} onDuplicate={onDuplicate} />
-      {canCreate ? (
-        <button
-          className="studio-project-delete"
-          onClick={() => onDelete(project.id)}
-          aria-label={`${project.shared ? "Leave" : "Delete"} ${project.name}`}
-          title={project.shared ? "Leave shared project" : "Delete project"}
-        >
-          ×
-        </button>
-      ) : null}
-    </div>
-  );
-}
-
 function StudioHome({
   projects,
   library,
@@ -782,9 +728,8 @@ function StudioHome({
   onDelete,
   cloudEnabled,
 }) {
-  const [projectsExpanded, setProjectsExpanded] = useState(false);
   const [folderDialog, setFolderDialog] = useState(null);
-  useEffect(() => setProjectsExpanded(false), [library.selectedId]);
+  const ProjectHeading = projects.length ? "h1" : "h2";
   const rowProps = {
     canCreate, onOpen, onDelete, onDuplicate, library,
     onMove: (project) => setFolderDialog({project}),
@@ -798,8 +743,6 @@ function StudioHome({
     ),
     [projects, library],
   );
-  const recentProjects = sortedProjects.slice(0, 3);
-  const additionalProjects = sortedProjects.slice(3);
   const isCarouselTab = templateFilter === "carousel";
   const visibleTemplates = useMemo(
     () =>
@@ -811,8 +754,8 @@ function StudioHome({
   );
 
   return (
-    <main className="studio-home">
-      <section className="studio-home-hero">
+    <main className={projects.length ? "studio-home has-projects" : "studio-home"}>
+      {!projects.length && <section className="studio-home-hero">
         <div>
           <span className="studio-kicker">CENTRAL STUDIO</span>
           <h1>Make the work clear.<br />Keep the brand strong.</h1>
@@ -827,85 +770,29 @@ function StudioHome({
           <span className="is-three" />
           <i />
         </div>
-      </section>
+      </section>}
 
       <section className="studio-home-section studio-recent-projects-section">
         <div className="studio-section-heading">
           <div>
             <span className="studio-kicker">YOUR WORK</span>
-            <h2>{library.selected?.name || (library.selectedId === "" ? "Unfiled" : "Recent projects")}</h2>
+            <ProjectHeading>{library.selected?.name || (library.selectedId === "" ? "Unfiled" : "Projects")}</ProjectHeading>
           </div>
-          <span className="studio-browser-save-note">
-            {cloudEnabled
-              ? "Saved to each user’s Central Studio account"
-              : "Saved in this browser for local preview"}
-          </span>
+          <a className="studio-button is-secondary" href="#studio-templates">Browse templates ↓</a>
         </div>
 
-        <FolderBar library={library} projects={projects} onDialog={setFolderDialog} />
-        {folderDialog && <FolderDialog library={library} {...folderDialog} onClose={() => setFolderDialog(null)} />}
+        <FolderBar library={library} projects={projects} onDialog={setFolderDialog} canShare={cloudEnabled && canCreate} />
+        {folderDialog?.sharing
+          ? <ShareFolderDialog library={library} projects={projects} {...folderDialog} onClose={() => setFolderDialog(null)} />
+          : folderDialog && <FolderDialog library={library} {...folderDialog} onClose={() => setFolderDialog(null)} />}
         {sortedProjects.length ? (
-          <>
-            <div
-              className={`studio-project-list${projectsExpanded ? " is-expanded" : ""}`}
-            >
-              {recentProjects.map((project, index) => (
-                <StudioProjectRow
-                  key={project.id}
-                  project={project}
-                  {...rowProps}
-                  isCollapsedEnd={
-                    !projectsExpanded &&
-                    additionalProjects.length > 0 &&
-                    index === recentProjects.length - 1
-                  }
-                />
-              ))}
-              {additionalProjects.length ? (
-                <div
-                  id="studio-additional-projects"
-                  className={`studio-project-overflow${
-                    projectsExpanded ? " is-expanded" : ""
-                  }`}
-                  aria-hidden={projectsExpanded ? undefined : "true"}
-                  inert={!projectsExpanded}
-                >
-                  <div className="studio-project-overflow-inner">
-                    {additionalProjects.map((project) => (
-                      <StudioProjectRow
-                        key={project.id}
-                        project={project}
-                        {...rowProps}
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-            {additionalProjects.length ? (
-              <div className="studio-project-more-wrap">
-                <button
-                  type="button"
-                  className="studio-project-more-button"
-                  aria-expanded={projectsExpanded}
-                  aria-controls="studio-additional-projects"
-                  onClick={() => setProjectsExpanded((expanded) => !expanded)}
-                >
-                  <span>{projectsExpanded ? "Show Less" : "See More"}</span>
-                  <small>
-                    {additionalProjects.length} more project
-                    {additionalProjects.length === 1 ? "" : "s"}
-                  </small>
-                  <i aria-hidden="true">⌄</i>
-                </button>
-              </div>
-            ) : null}
-          </>
+          <ProjectGallery projects={sortedProjects} {...rowProps}
+            canDelete={(project) => canCreate && !library.folderFor(project.id)?.incoming} />
         ) : library.selectedId !== null ? (
           <div className="studio-empty-projects">
             <div>
               <h3>{library.selected ? "This folder is empty." : "No unfiled projects."}</h3>
-              <p>Start a project below or move an existing project from All projects.</p>
+              <p>{library.selected?.incoming ? "Projects will appear here when the owner adds them." : "Start a project below or move an existing project from All projects."}</p>
             </div>
           </div>
         ) : (
@@ -922,12 +809,12 @@ function StudioHome({
         )}
       </section>
 
-      <section className="studio-home-section">
+      <section className="studio-home-section" id="studio-templates">
         <div className="studio-section-heading">
           <div>
             <span className="studio-kicker">START SOMETHING</span>
             <h2>Approved starting templates</h2>
-            {library.selected && <p className="studio-folder-destination">New projects will go in <strong>{library.selected.name}</strong>.</p>}
+            {library.selected && <p className="studio-folder-destination">New projects will go in <strong>{library.selected.incoming ? "Unfiled" : library.selected.name}</strong>{library.selected.shareId ? " and be shared with its editors" : ""}.</p>}
           </div>
           {!canCreate ? (
             <StatusPill tone="warning">VIEW ONLY</StatusPill>
@@ -4133,12 +4020,12 @@ function DocumentEditor({
           ) : (
             <StatusPill>SHARED WITH YOU</StatusPill>
           )}
-          <button
+          {!folder?.incoming && <button
             className="studio-button is-danger"
             onClick={() => onDelete(project.id)}
           >
             {project.shared ? "Leave" : "Delete"}
-          </button>
+          </button>}
           <button className="studio-button is-secondary" onClick={onBack}>
             Finish for Now
           </button>
@@ -5381,7 +5268,7 @@ function EventStudioEditor({
                   All projects
                 </button>
                 <div className="studio-event-menu-divider" />
-                <button
+                {!folder?.incoming && <button
                   className="is-danger"
                   type="button"
                   role="menuitem"
@@ -5389,7 +5276,7 @@ function EventStudioEditor({
                 >
                   <span aria-hidden="true">×</span>
                   {project.shared ? "Leave project" : "Delete project"}
-                </button>
+                </button>}
               </div>
             ) : null}
           </div>
@@ -5728,7 +5615,6 @@ function StudioApp() {
 }
 
 function StudioWorkspace({authState}) {
-  const library = useStudioFolders(authState);
   const [projectTask, setProjectTask] = useState("");
   const approvalsAccess = studioApprovalsAccess(authState.userData);
   const approvalClient = useMemo(() => authState.user && authState.storage
@@ -5780,6 +5666,8 @@ function StudioWorkspace({authState}) {
       authState.user,
     ],
   );
+  const library = useStudioFolders(authState, cloud);
+  const loadedFolderIds = useRef(null);
   const unsplash = useMemo(
     () =>
       cloud ||
@@ -5864,7 +5752,9 @@ function StudioWorkspace({authState}) {
     setRecoverableCount(initialRecovery.filter((project) => isRecoverableBrowserProject(project, actorUid)).length);
     try { persistProjects(initialRecovery, STUDIO_RECOVERY_STORAGE_KEY); }
     catch { setCloudMessage("Studio could not update the recovery list. Keep this tab open until your work is saved."); }
-    replaceProjects(currentCache);
+    // Don't show stale shared projects before confirming access with Central.
+    const personalCache = currentCache.filter((project) => !project.shared);
+    replaceProjects(personalCache);
     setSaveStatuses({});
     const coordinator = createStudioSaveCoordinator({
       actorUid,
@@ -5910,9 +5800,17 @@ function StudioWorkspace({authState}) {
           cleanUrl.searchParams.delete("share");
           window.history.replaceState({}, "", cleanUrl);
         }
-        const cloudProjects = await cloud.loadProjects();
+        let loaded;
+        const cloudProjects = await cloud.loadProjects({onFolderIds: (ids) => { loaded = ids; }});
         if (!active) return;
-        try { browserCache.restore(cloudProjects); }
+        loadedFolderIds.current = loaded;
+        try {
+          const accessible = new Set(cloudProjects.map((project) => project.id));
+          for (const item of currentCache) {
+            if (item.shared && !accessible.has(item.id)) browserCache.remove(item.id);
+          }
+          browserCache.restore(cloudProjects);
+        }
         catch { setCloudMessage("Studio loaded, but browser storage is unavailable. Keep this tab open until your work is synced."); }
         const result = reconcileStudioProjects({
           cloudProjects,
@@ -5958,8 +5856,8 @@ function StudioWorkspace({authState}) {
         }
       } catch (error) {
         if (!active) return;
-        replaceProjects(currentCache);
-        currentCache.forEach((project) => {
+        replaceProjects(personalCache);
+        personalCache.forEach((project) => {
           if (project._studioSync?.pending) coordinator.schedule(project);
         });
         setCloudMessage("Studio could not load cloud projects. Your account's browser copies are available; reconnect to sync changes. " + error.message);
@@ -5968,6 +5866,7 @@ function StudioWorkspace({authState}) {
     loadCloudProjects();
     return () => {
       active = false;
+      loadedFolderIds.current = null;
       coordinator.dispose();
       if (coordinatorRef.current === coordinator) coordinatorRef.current = null;
       if (storageKeyRef.current === accountStorageKey) storageKeyRef.current = "";
@@ -5975,6 +5874,64 @@ function StudioWorkspace({authState}) {
       window.removeEventListener("online", retryPending);
     };
   }, [authState.status, cloud]);
+
+  // Folder membership is live. Re-check removed projects on the server because
+  // a separate direct share may still entitle this user to the same project.
+  useEffect(() => {
+    const previous = loadedFolderIds.current;
+    const incoming = library.incomingByProject;
+    if (!cloud || cloudLoading || !previous || !incoming) return;
+    const next = new Set(incoming.keys());
+    const added = [...next].filter((id) => !previous.has(id) && !projectsRef.current.some((project) => project.id === id));
+    const removed = [...previous].filter((id) => !next.has(id));
+    let active = true;
+    async function syncAccess(ids, removing) {
+      if (!ids.length) return;
+      const updates = await Promise.allSettled(ids.map((id) => removing ? cloud.canReadProject(id) : cloud.loadProject(id)));
+      if (!active) return;
+      const available = new Map(projectsRef.current.map((project) => [project.id, project]));
+      let failed = false;
+      for (const [index, result] of updates.entries()) {
+        const id = ids[index];
+        if (result.status === "rejected") failed = true;
+        const current = available.get(id);
+        if (!removing && result.value) {
+          previous.add(id);
+          if (!current) {
+            available.set(id, result.value);
+            try { browserCacheRef.current?.restore([result.value]); }
+            catch { failed = true; }
+          }
+        } else if (removing) {
+          previous.delete(id);
+          if (result.value || !current?.shared) continue;
+          coordinatorRef.current?.detach(id);
+          available.delete(id);
+          setCurrentProjectId((open) => open === id ? "" : open);
+          setSaveStatuses((statuses) => {
+            const nextStatuses = {...statuses};
+            delete nextStatuses[id];
+            return nextStatuses;
+          });
+          if (current._studioSync?.pending) {
+            recoveryProjectsRef.current = dedupeBrowserProjects([...recoveryProjectsRef.current, current]);
+            setRecoverableCount(recoveryProjectsRef.current.filter((item) => isRecoverableBrowserProject(item, authState.user.uid)).length);
+          }
+          // The cache tombstone keeps any pending drafts for recovery.
+          try { browserCacheRef.current?.remove(id); }
+          catch { failed = true; }
+        }
+      }
+      replaceProjects([...available.values()]);
+      if (failed) setCloudMessage("Some shared projects couldn’t refresh. Save your work and reopen Studio to try again.");
+    }
+    for (const id of next) {
+      if (!added.includes(id)) previous.add(id);
+    }
+    void syncAccess(removed, true);
+    void syncAccess(added, false);
+    return () => { active = false; };
+  }, [cloud, cloudLoading, library.incomingByProject]);
 
   const canCreate =
     projectSessionUid === authState.user.uid &&
@@ -6057,8 +6014,15 @@ function StudioWorkspace({authState}) {
 
   const openNewProject = async (project, folder) => {
     saveProjects([project, ...projectsRef.current], project.cloudBacked ? null : project);
-    if (folder) {
+    if (folder?.incoming) library.select("");
+    else if (folder) {
       try {
+        if (folder.shareId) {
+          await coordinatorRef.current?.flush(project.id);
+          if (!projectsRef.current.find((item) => item.id === project.id)?.cloudBacked) {
+            throw new Error("Finish syncing to Central, then move it to the shared folder.");
+          }
+        }
         await library.save("move", project.id, folder.id);
       } catch (error) {
         setCloudMessage(`“${project.name}” was created but couldn’t be filed in “${folder.name}”. ${error.message}`);
@@ -6105,7 +6069,7 @@ function StudioWorkspace({authState}) {
 
   const deleteProject = async (projectId) => {
     const project = visibleProjects.find((item) => item.id === projectId);
-    if (!project) return;
+    if (!project || library.folderFor(projectId)?.incoming) return;
     const confirmed = window.confirm(
       project.shared
         ? `Leave "${project.name}"? It will disappear from your Studio projects, but the owner keeps it.`

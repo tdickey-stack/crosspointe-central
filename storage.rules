@@ -44,16 +44,18 @@ service firebase.storage {
         firestore.get(studioUserPath()).data.pageAccess.studio == "admin";
     }
 
-    function canUseStudioProject(projectId) {
-      return isSignedIn() &&
-        (
-          firestore.get(projectPath(projectId)).data.ownerUid == request.auth.uid ||
-          (
+    function canUseStudioProject(projectId, writing) {
+      // At most two distinct reads: the project and either the account or
+      // the direct membership. Never fall through to a third read.
+      let project = firestore.get(projectPath(projectId)).data;
+      return project.ownerUid == request.auth.uid ||
+          (request.auth.uid in project.get('folderMemberUids', []) ?
+            canUseStudio() && (!writing || studioPermission() != 'view') :
             firestore.exists(membershipPath(projectId)) &&
             firestore.get(membershipPath(projectId)).data.memberUid == request.auth.uid &&
+            firestore.get(membershipPath(projectId)).data.projectId == projectId &&
             firestore.get(membershipPath(projectId)).data.permission == "edit"
-          )
-        );
+          );
     }
 
     // Bulletin images are written only by the permission-checked Admin API.
@@ -95,8 +97,8 @@ service firebase.storage {
     }
 
     match /studio-projects/{projectId}/{assetId} {
-      allow read: if canUseStudioProject(projectId);
-      allow create, update: if canUseStudioProject(projectId) &&
+      allow read: if isSignedIn() && canUseStudioProject(projectId, false);
+      allow create, update: if isSignedIn() && canUseStudioProject(projectId, true) &&
         (
           (
             assetId.matches("^logo-.*$") &&
@@ -108,7 +110,7 @@ service firebase.storage {
           )
         ) &&
         request.resource.contentType.matches("image/(jpeg|png|webp)");
-      allow delete: if canUseStudioProject(projectId);
+      allow delete: if isSignedIn() && canUseStudioProject(projectId, true);
     }
 
     match /studio-library/logos/{logoId}/{fileName} {

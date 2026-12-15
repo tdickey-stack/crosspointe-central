@@ -21,6 +21,7 @@ import {
   unsplashPhotoResult,
 } from "./studio-core.js";
 import {deleteStudioProjectRecords} from "./project-deletion.js";
+import {changeStudioFolder} from "./folder-sharing.js";
 
 if (!getApps().length) initializeApp();
 
@@ -338,6 +339,19 @@ export const studioUnsplashTrackDownload = onRequest(
   },
 );
 
+export const studioChangeFolder = onRequest(
+  {region, timeoutSeconds: 60},
+  async (request, response) => {
+    if (!allowRequest(request, response, ["POST"])) return;
+    try {
+      const user = await requireStudioUser(request, true);
+      sendJson(response, 200, await changeStudioFolder(db, user.uid, request.body));
+    } catch (error) {
+      handleError(response, error, "Studio folder change failed");
+    }
+  },
+);
+
 export const studioCreateShare = onRequest(
   {region, timeoutSeconds: 30},
   async (request, response) => {
@@ -484,6 +498,11 @@ export const studioDeleteProject = onRequest(
         pages,
         slides,
       });
+      // Finish removing the project from the shared view even when the
+      // deleting client closes before it can update its personal folders.
+      if (project.data().folderMemberUids) {
+        await changeStudioFolder(db, user.uid, {action: "move", projectId, folderId: "", expectedShareId: ""});
+      }
       sendJson(response, 200, {projectId});
     } catch (error) {
       handleError(response, error, "Studio project deletion failed");

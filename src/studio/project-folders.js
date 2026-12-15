@@ -41,6 +41,33 @@ function state(data) {
   };
 }
 
+export function folderAudience(folder) {
+  return {
+    expectedShareId: folder?.shareId || "",
+    expectedMemberUids: (folder?.members || []).map((member) => member.uid),
+  };
+}
+
+// A shared organization is server-managed. A stale private transaction cannot
+// overwrite it because the rules also check the stored organization's flag.
+export async function saveStudioFolder({store, cloud, folders, action, args}) {
+  if (!cloud || (action !== "share" && !folders.some((folder) => folder.shareId))) {
+    return store[action](...args);
+  }
+  const [id, value] = args;
+  let body;
+  switch (action) {
+    case "share": body = {id, ...value}; break;
+    case "move": body = {projectId: id, folderId: value, ...folderAudience(folders.find((folder) => folder.id === value))}; break;
+    case "create": body = {...folderFields(id), projectId: value}; break;
+    case "update": body = {id, ...folderFields(value)}; break;
+    case "remove": body = {id}; break;
+    default: throw new Error("Unknown folder action.");
+  }
+  const result = await cloud.changeFolder({...body, action});
+  return {...state(validate(result.data)), createdFolderId: result.createdFolderId};
+}
+
 // Cloud transactions re-read the latest organization on every retry so two tabs
 // cannot overwrite unrelated edits. Preview data is isolated from signed-in data.
 export function createStudioFolderStore({firestore = null, user = null, storage = null} = {}) {

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import assert from "node:assert/strict";
 import {fileURLToPath} from "node:url";
+import {createRequire} from "node:module";
 
 import {
   assertFails,
@@ -14,7 +15,8 @@ import "firebase/compat/storage";
 import test from "node:test";
 
 import {createStudioCloud, projectForCloud} from "../src/studio/persistence.js";
-import {createStudioFolderStore} from "../src/studio/project-folders.js";
+import {createStudioFolderStore, folderAudience, saveStudioFolder} from "../src/studio/project-folders.js";
+import {changeStudioFolder} from "../studio-functions/folder-sharing.js";
 import {duplicateStudioProject} from "../src/studio/duplicate-project.js";
 import {
   createDocumentPage,
@@ -405,6 +407,126 @@ test.beforeEach(async () => {
 
 test.after(async () => {
   await environment.cleanup();
+});
+
+test("folder editors discover existing and future projects, lose inherited access and retain separate shares", async (t) => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Run this test in the Firestore emulator.");
+  const require = createRequire(new URL("../studio-functions/package.json", import.meta.url));
+  const {initializeApp, deleteApp} = require("firebase-admin/app");
+  const {getFirestore} = require("firebase-admin/firestore");
+  const app = initializeApp({projectId}, "folder-tests");
+  t.after(() => deleteApp(app));
+  const server = getFirestore(app);
+  const owner = environment.authenticatedContext("owner");
+  const db = owner.firestore();
+  const member = environment.authenticatedContext("member");
+  const editor = member.firestore();
+  const outsider = environment.authenticatedContext("other").firestore();
+  const project = (db, id) => db.doc(`centralStudioProjects/${id}`);
+  const user = (uid) => server.doc(`centralAdmin/root/users/${uid}`);
+  await user("member").update({email: "editor@example.com"});
+  await user("viewer").update({email: "viewer@example.com"});
+  await createDocumentProject(db, "document");
+  await project(db, "graphic").set(eventProjectPayload());
+  await project(outsider, "foreign").set(eventProjectPayload("other"));
+  await assertFails(project(db, "forged").set({...projectPayload(), folderMemberUids: ["member"]}));
+  const store = createStudioFolderStore({firestore: db, user: {uid: "owner"}});
+  const initial = await store.create({name: "Christmas", slug: "catm"}, "document");
+  const id = initial.createdFolderId;
+  const save = async (action, ...args) => saveStudioFolder({
+    folders: (await store.load()).folders, store, action, args,
+    cloud: {changeFolder: (body) => changeStudioFolder(server, "owner", body)},
+  });
+  const share = async (emails, expectedProjectIds) => {
+    const folder = (await store.load()).folders.find((item) => item.id === id);
+    return save("share", id, {...folderAudience(folder), emails, expectedProjectIds});
+  };
+  const emails = ["EDITOR@example.com"];
+  await assert.rejects(share(["viewer@example.com"], ["document"]), /active Studio editor/);
+  await assert.rejects(share(emails, []), /changed/);
+  await store.move("foreign", id);
+  await assert.rejects(share(emails, ["foreign", "document"]), /own/);
+  await assertFails(project(editor, "document").get());
+  await store.move("stale", id);
+  const cleanup = {emails, expectedShareId: "", expectedMemberUids: [], expectedProjectIds: ["foreign", "document", "stale"]};
+  await assert.rejects(save("share", id, {...cleanup, excludedProjectIds: ["document"]}), /changed/);
+  const shared = await save("share", id, {...cleanup, excludedProjectIds: ["foreign", "stale"]});
+  assert.deepEqual(shared.assignments, {document: id});
+  const shareId = shared.folders[0].shareId;
+  const projection = `centralStudioSharedFolders/${shareId}`;
+  await assertFails(outsider.doc(projection).get());
+  await assertFails(editor.collection("centralStudioSharedFolders").get());
+  await assertFails(editor.doc(projection).update({memberUids: ["member", "other"]}));
+  await assertFails(db.doc(projection).delete());
+  await assertFails(db.doc("centralStudioOrganization/owner").set({schemaVersion: 1, folders: {}, assignments: {},
+    change: {kind: "folder", id}}));
+  await assertFails(project(db, "document").update({folderMemberUids: ["other"], revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp()}));
+  const cloud = createStudioCloud({auth: {}, user: {uid: "member"}, firestore: editor, storage: member.storage()});
+  const readIds = async () => (await cloud.loadProjects()).map((p) => { assert.equal(p.shared, true); return p.id; }).sort();
+  assert.deepEqual(await readIds(), ["document"]);
+  await save("update", id, {name: "Movies", slug: "catm 26"});
+  const info = (await editor.doc(projection).get()).data();
+  assert.equal(info.slug, "CATM-26");
+  assert.equal(info.name, "Movies");
+  assert.equal(JSON.stringify(info).includes("@"), false);
+  const page = editor.doc("centralStudioProjects/document/pages/page-one");
+  const edit = editor.batch();
+  edit.update(project(editor, "document"), {revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
+  edit.update(page, {"content.subtitle": "Edited by folder member", updatedAt: firebase.firestore.FieldValue.serverTimestamp()});
+  await assertSucceeds(edit.commit());
+  await assertFails(project(editor, "document").delete());
+  await assertFails(project(outsider, "document").get());
+  await assert.rejects(save("move", "foreign", id), /own/);
+  await save("move", "graphic", id);
+  assert.deepEqual(await readIds(), ["document", "graphic"]);
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const ownerCloud = createStudioCloud({auth: {}, user: {uid: "owner"}, firestore: db, storage: owner.storage()});
+    const carousel = createStudioProject("social-simple-statement");
+    carousel.postMode = "carousel";
+    carousel.carouselSlides = [createSocialCarouselSlide(carousel.content, "slide-two", carousel.templateId)];
+    await ownerCloud.saveProject(carousel);
+    await save("move", carousel.id, id);
+    const received = await cloud.loadProject(carousel.id);
+    assert.equal(received.shared, true);
+    assert.equal(received.carouselSlides.length, 1);
+    received.carouselSlides[0].content.title = "Changed by a teammate";
+    await cloud.saveProject(received);
+    assert.equal((await ownerCloud.loadProject(carousel.id)).carouselSlides[0].content.title, "Changed by a teammate");
+    await save("move", carousel.id, "");
+    assert.equal(await cloud.loadProject(carousel.id), null);
+    await assertFails(editor.doc(`centralStudioProjects/${carousel.id}/slides/slide-two`).get());
+  } finally {
+    globalThis.window = previousWindow;
+  }
+  const asset = member.storage().ref("studio-projects/graphic/background.png");
+  await assertSucceeds(asset.put(new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"}));
+  await assertSucceeds(asset.getMetadata());
+  await user("member").update({active: false});
+  await assertFails(project(editor, "graphic").get());
+  await assertFails(asset.getMetadata());
+  await user("member").update({active: true});
+  await save("move", "graphic", "");
+  assert.equal(await cloud.canReadProject("graphic"), false);
+  await assertFails(asset.getMetadata());
+  await assertFails(project(editor, "graphic").get());
+  await save("move", "graphic", id);
+  await server.doc("centralStudioMemberships/member_graphic").set({
+    ownerUid: "owner", memberUid: "member", projectId: "graphic", permission: "edit",
+  });
+  assert.deepEqual(await readIds(), ["document", "graphic"]);
+  await share([], ["graphic", "document"]);
+  assert.equal(await cloud.canReadProject("graphic"), true);
+  await assertFails(page.get());
+  await assertFails(editor.doc(projection).get());
+  await assertSucceeds(asset.getMetadata());
+  assert.deepEqual(await readIds(), ["graphic"]);
+  await share(emails, ["graphic", "document"]);
+  await save("remove", id);
+  await assertFails(page.get());
+  assert.deepEqual(await readIds(), ["graphic"]);
+  assert.equal((await store.create({name: "Private"})).folders.length, 1);
 });
 
 test("legacy Settings access can load and save Studio projects and read library logos", async () => {

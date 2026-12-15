@@ -24,9 +24,9 @@ export function workspaceUrl(current, { page, date }, standalone) {
 export function yearsToLoad(page, date, today = date) {
   const year = Number(date.slice(0, 4));
   const years = [String(year)];
-  // January also needs December for the last closed month on Creative.
+  // Both workspaces show rolling guest retention across the year boundary.
   const january = date.slice(5, 7) === '01';
-  if (year > 1000 && (page === 'scoreboard' || january)) {
+  if (year > 1000) {
     years.push(String(year - 1));
   }
   // An early January reporting week can belong to December of last year,

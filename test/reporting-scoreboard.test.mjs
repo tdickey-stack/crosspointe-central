@@ -597,3 +597,82 @@ test('attendance trend uses recent reporting Sundays and connects only recorded 
   assert.match(newYear, /Jan 3, 2027/);
   assert.doesNotMatch(newYear, /Sep 13, 2026/);
 });
+
+test('Students keeps Sunday and Wednesday readings distinct and respects the selected cutoff', () => {
+  const rows = [...attendance, row('students-sunday', sunday, 8), row('students-wednesday', '2026-12-02', 19),
+    row('students-wednesday', sunday, 999), row('students-sunday', '2026-12-02', 123)];
+  const series = buildReportingSeries(BUILTIN_METRICS, rows);
+  assert.equal(currentReading(findMetric('students-wednesday'), series, '2026-12-01'), undefined);
+  assert.equal(currentReading(findMetric('students-wednesday'), series, friday).date, '2026-12-02');
+  assert.equal(currentReading(findMetric('students-sunday'), series, friday).value, 8);
+  const students = render(rows, {}, BUILTIN_METRICS, 'month', 'player', 'students');
+  assert.match(students, /Planning Center Check-Ins/);
+  assert.match(students, /vs. Dec avg./);
+  assert.equal(visibleText(headlineValue(students, 'Sunday Student Check-Ins')), '8');
+  assert.equal(visibleText(headlineValue(students, 'Wednesday Student Check-Ins')), '19');
+  assert.doesNotMatch(students, /999|>123</);
+  const whole = render(rows);
+  assert.equal(visibleText(headlineValue(whole, 'Total Sunday Attendance')), '509');
+  assert.doesNotMatch(whole, /Wednesday Student Check-Ins/);
+});
+
+test('notes and special services respect the reporting cutoff and Stewardship access', () => {
+  const observations = [
+    {...row('first-service', sunday, 0), note: 'Closed <early>', special: true},
+    ...attendance.slice(1),
+    {...row('offering', sunday, 0), note: 'Private offering context'},
+  ];
+  const service = {id: 'a', date: '2026-12-02', name: 'CSM Worship Night', time: '18:30', attendance: 92, note: 'Joint service'};
+  const services = [service, {...service, id: 'b', date: '2026-12-05', name: 'After cutoff'},
+    {...service, id: 'c', date: '2026-11-28', name: 'Last week'}];
+  const board = (finance) => renderToStaticMarkup(React.createElement(Scoreboard, {
+    metrics: BUILTIN_METRICS, observations, services, selectedDate: friday, access: {finance},
+  }));
+  const basic = board(false);
+  assert.match(basic, /Special service</);
+  assert.match(basic, /Closed &lt;early&gt;/);
+  assert.match(basic, /CSM Worship Night/);
+  assert.doesNotMatch(basic, /After cutoff|Last week|Private offering context/);
+  assert.match(board(true), /Private offering context/);
+  assert.equal(visibleText(headlineValue(basic, 'Total Sunday Attendance')), '309');
+});
+
+test('volunteer cards pair only matching child or student check-ins and stay out of Sunday totals', () => {
+  const rows = [...attendance, row('children-check-ins', sunday, 64), row('children-volunteers', sunday, 16),
+    row('students-sunday', sunday, 21), row('students-sunday-volunteers', sunday, 3),
+    row('students-wednesday', '2026-12-02', 30), row('students-wednesday-volunteers', '2026-12-02', 5),
+    row('students-wednesday-volunteers', sunday, 500), row('children-volunteers', '2026-12-02', 999)];
+  const ministry = (id) => render(rows, {}, BUILTIN_METRICS, 'week', 'player', id);
+  const kids = ministry("children's ministry");
+  const students = ministry('students');
+  const childrenCard = articleWith(kids, 'Children’s Volunteer Check-Ins');
+  assert.equal(visibleText(headlineValue(kids, 'Children’s Volunteer Check-Ins')), '16');
+  assert.match(visibleText(childrenCard), /4 child check-ins per volunteer check-in/);
+  assert.match(visibleText(childrenCard), /Volunteer check-in trend/);
+  assert.match(visibleText(articleWith(kids, 'Children’s Ministry Check-Ins')), /14 fewer check-ins/);
+  assert.doesNotMatch(kids, /Wednesday Volunteer Check-Ins/);
+  assert.equal(visibleText(headlineValue(students, 'Sunday Volunteer Check-Ins')), '3');
+  assert.equal(visibleText(headlineValue(students, 'Wednesday Volunteer Check-Ins')), '5');
+  assert.match(visibleText(articleWith(students, 'Sunday Volunteer Check-Ins')), /7 student check-ins per volunteer check-in/);
+  assert.match(visibleText(articleWith(students, 'Wednesday Volunteer Check-Ins')), /6 student check-ins per volunteer check-in/);
+  assert.doesNotMatch(students, /Children’s Volunteer Check-Ins/);
+  assert.equal(visibleText(headlineValue(render(rows), 'Total Sunday Attendance')), '509');
+  assert.doesNotMatch(render(rows), /Volunteer Check-Ins/);
+});
+
+test('volunteer ratios stay blank across dates, absent or hidden measures, and zero volunteers', () => {
+  const volunteers = row('students-wednesday-volunteers', '2026-12-02', 2);
+  const attendees = row('students-wednesday', '2026-12-02', 30);
+  function card(rows, metrics = BUILTIN_METRICS) {
+    return articleWith(render(rows, {}, metrics, 'week', 'player', 'students'), 'Wednesday Volunteer Check-Ins');
+  }
+  assert.doesNotMatch(card([volunteers, {...attendees, date: '2026-11-25'}]), /per volunteer check-in/);
+  const scoped = {...volunteers, attendanceScopeKey: 'event-A'};
+  assert.doesNotMatch(card([scoped, {...attendees, scopeKey: 'event-B'}]), /per volunteer check-in/);
+  assert.match(visibleText(card([scoped, {...attendees, scopeKey: 'event-A'}])), /15 student check-ins per volunteer check-in/);
+  assert.doesNotMatch(card([attendees, {...volunteers, value: 0}]), /per volunteer check-in|Infinity/);
+  assert.doesNotMatch(card([volunteers, attendees], BUILTIN_METRICS.map((metric) =>
+    metric.id === attendees.metricId ? {...metric, featured: false} : metric)), /per volunteer check-in/);
+  assert.match(visibleText(card([attendees])), /Not reported/);
+  assert.match(visibleText(card([volunteers, {...attendees, value: 0}])), /0 student check-ins per volunteer check-in/);
+});

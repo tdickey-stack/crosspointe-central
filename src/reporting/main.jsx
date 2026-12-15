@@ -21,6 +21,7 @@ import {
 import { boardKey, isFinanceMetric, isReportingDate } from '../../functions/reporting/model.js';
 import './workspace.css';
 import './history.css';
+import './engagement.css';
 
 function workspaceToday() {
   return preview ? exampleToday : centralToday();
@@ -139,6 +140,8 @@ function Workspace({ client, auth }) {
         ...result,
         year,
         requestKey,
+        engagement: [result, ...earlierYears].flatMap((report) => report.engagement ?? []),
+        services: [result, ...earlierYears].flatMap((report) => report.services ?? []),
         previous: earlierYears.flatMap((priorYear) => priorYear.observations),
       });
     } catch (e) {
@@ -356,6 +359,8 @@ function Workspace({ client, auth }) {
           <div hidden={!data}>
             <Scoreboard
               metrics={snapshot.metrics}
+              engagement={snapshot.engagement}
+              services={snapshot.services}
               observations={[...snapshot.previous, ...snapshot.observations]}
               selectedDate={date}
               today={today}
@@ -372,6 +377,8 @@ function Workspace({ client, auth }) {
             metrics={snapshot.metrics}
             boardConfigs={snapshot.boardConfigs}
             observations={data?.observations || []}
+            engagement={data?.engagement || []}
+            services={data?.services || []}
             historyObservations={data ? [...data.previous, ...data.observations] : []}
             access={snapshot.access}
             loadError={loadError}

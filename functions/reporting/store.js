@@ -18,8 +18,11 @@ import {
   isReportingDate,
   planningCenterSource,
   reportingMetricAliases,
+  studentDays,
+  volunteerAttendance,
 } from "./model.js";
 
+import {observationDetails, serviceChange} from "./report-details.js";
 import {boardLabel, boardModules, canEditBoard, validBoardItems,
   visibleBoard} from "./board-model.js";
 import {workflowOutcomes, workflowMetricName} from "./workflow-model.js";
@@ -165,6 +168,8 @@ function validateEntries(entries) {
       metricId,
       date: input.date,
       value: input.value,
+      note: input.note,
+      special: input.special,
       source: validateLabel(input.source, "Source", 240),
       expectedRevision: validateRevision(input.expectedRevision),
     };
@@ -189,8 +194,12 @@ function readMetric(id, snapshot) {
 }
 
 function readObservation(snapshot) {
-  const {metricId, date, value, source, revision, scopeKey} = snapshot.data();
+  const data = snapshot.data();
+  const {metricId, date, value, source, revision, scopeKey} = data;
   return {metricId, date, value, source, revision,
+    ...observationDetails(data),
+    ...(data.attendanceScopeKey ?
+      {attendanceScopeKey: data.attendanceScopeKey} : {}),
     ...(scopeKey ? {scopeKey} : {})};
 }
 
@@ -203,7 +212,8 @@ function validateMeasurement(entry, metric, access) {
   }
   if (!isMetricDate(metric, entry.date)) {
     const required = isCreativeMetricId(metric.id) ?
-      "the last day of the reporting month" : "a Sunday";
+      "the last day of the reporting month" :
+        studentDays.get(metric.id) === 3 ? "a Wednesday" : "a Sunday";
     throw invalid(metric.name + " must be entered for " + required + ".");
   }
   if (!isMetricValue(metric, entry.value)) {
@@ -241,6 +251,27 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   const observations = firestore.collection(observationsCollection);
 
   const boards = firestore.collection("centralReportingBoards");
+  const services = firestore.collection("centralReportingServices");
+
+  async function saveService(input, actor, getWriteAccess) {
+    const service = serviceChange(input, invalid);
+    const ref = services.doc(service.id);
+    return firestore.runTransaction(async (transaction) => {
+      await getWriteAccess(transaction);
+      const previous = (await transaction.get(ref)).data();
+      if (previous?.removed ||
+          (previous?.revision ?? 0) !== input.expectedRevision) {
+        throw new ReportingError(409, "reporting-service-conflict",
+            "This service changed. Review the latest report and try again.");
+      }
+      const saved = {...service, updatedByUid: actor.uid,
+        updatedAt: new Date()};
+      transaction.set(ref, saved);
+      transaction.create(ref.collection("history").doc(String(saved.revision)),
+          saved);
+      return service;
+    });
+  }
 
   function metricCatalog(definitions) {
     const catalog = new Map(builtinMetrics);
@@ -315,16 +346,21 @@ export function createReportingStore(firestore, today = currentReportingDate) {
     if (typeof year !== "string" || !/^[1-9]\d{3}$/.test(year)) {
       throw invalid("Choose a four-digit reporting year.");
     }
-    const yearRows = observations.where("date", ">=", year + "-01-01")
+    const forYear = (collection) => collection
+        .where("date", ">=", year + "-01-01")
         .where("date", "<=", year + "-12-31");
-    const [definitions, data, boardDocs] = await firestore.runTransaction(
-        async (transaction) => [
-          await transaction.get(metrics),
-          await transaction.get(yearRows),
-          await transaction.get(boards),
-        ],
-        {readOnly: true},
-    );
+    const engagement = firestore.collection("centralReportingEngagement");
+    const [definitions, data, serviceDocs, boardDocs, engagementDocs] =
+      await firestore.runTransaction(
+          async (transaction) => [
+            await transaction.get(metrics),
+            await transaction.get(forYear(observations)),
+            await transaction.get(forYear(services)),
+            await transaction.get(boards),
+            await transaction.get(forYear(engagement)),
+          ],
+          {readOnly: true},
+      );
     const visible = metricCatalog(definitions).filter((metric) =>
       access.finance || !isFinanceMetric(metric));
     const boardConfigs = boardDocs.docs.map((doc) => doc.data())
@@ -349,7 +385,13 @@ export function createReportingStore(firestore, today = currentReportingDate) {
       metric.unit === "count" && metric.cadence === "weekly" &&
       !isFinanceMetric(metric) ? {...metric, planningCenterPilot: true} :
         metric) : visible;
-    return {metrics: labeled, observations: rows, access, boardConfigs};
+    const reportedServices = serviceDocs.docs.map((doc) => {
+      const {id, revision, name, date, time, attendance, note} = doc.data();
+      return {id, revision, name, date, time, attendance, note};
+    });
+    return {metrics: labeled, observations: rows, access, boardConfigs,
+      services: reportedServices,
+      engagement: engagementDocs.docs.map((doc) => doc.data())};
   }
 
   async function save(entries, actor, getWriteAccess) {
@@ -374,7 +416,10 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         validateMeasurement(entry, definitions.get(entry.metricId), access);
         const previous = snapshots[metricIds.length + index].data();
         const revision = previous ? previous.revision : 0;
-        if (previous && previous.value === entry.value) {
+        const details = observationDetails(entry, previous, invalid);
+        const sameValue = previous?.value === entry.value;
+        if (sameValue && details.note === previous.note &&
+            details.special === previous.special) {
           counts.skipped++;
           return;
         }
@@ -388,7 +433,14 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         writeObservation(transaction, rowRefs[index], entry, revision, {
           updatedAt,
           updatedByUid: actor.uid,
+          ...details,
+          // Annotating a synced figure must leave the collector in charge.
+          ...(sameValue ? {source: previous.source} : {}),
+          ...(sameValue && previous.sourceKey ?
+            {sourceKey: previous.sourceKey} : {}),
           ...(previous?.scopeKey ? {scopeKey: previous.scopeKey} : {}),
+          ...(previous?.attendanceScopeKey ?
+            {attendanceScopeKey: previous.attendanceScopeKey} : {}),
         });
         if (previous) counts.changed++;
         else counts.added++;
@@ -564,14 +616,15 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   }
 
   async function savePlanningCenterCounts({date, scopeKey, values},
-      {source, sourceKey, actorUid, cadence, withdrawable}) {
+      {source, sourceKey, actorUid, cadence, withdrawable,
+        attendanceScopeKey}) {
     if (typeof scopeKey !== "string" || !scopeKeyPattern.test(scopeKey)) {
       throw invalid("A valid Planning Center scope key is required.");
     }
     const entries = Object.entries(values).map(([metricId, value]) =>
       ({metricId, value, date, source}));
     const statuses = await saveSyncedEntries(entries, {sourceKey, actorUid,
-      scopeKey, withdrawable}, (metric) => {
+      scopeKey, withdrawable, attendanceScopeKey}, (metric) => {
       if (!metric || planningCenterSource(metric) !== source ||
           metric.derived || metric.cadence !== cadence ||
           metric.unit !== "count" || isFinanceMetric(metric)) {
@@ -594,6 +647,12 @@ export function createReportingStore(firestore, today = currentReportingDate) {
       withdrawable: ["groups-small-attendees-90d", "groups-small-visits-90d"]});
   }
 
+  function saveGroupJoins(input) {
+    return savePlanningCenterCounts(input, {source: "Planning Center Groups",
+      sourceKey: "pco-groups-joins", actorUid: "system:reporting-pco-groups",
+      cadence: "weekly"});
+  }
+
   function saveGroupsWeek(input) {
     return savePlanningCenterCounts(input, {source: "Planning Center Groups",
       sourceKey: "pco-groups-attendance",
@@ -601,13 +660,37 @@ export function createReportingStore(firestore, today = currentReportingDate) {
       cadence: "weekly", withdrawable: ["group-attendance"]});
   }
 
-  async function saveChildrenCheckIns({date, scopeKey, value}) {
+  async function saveCheckIns(metricId, {date, scopeKey, value,
+    attendanceScopeKey}) {
     const [row] = await savePlanningCenterCounts({date, scopeKey,
-      values: {"children-check-ins": value}}, {
-      source: "Planning Center Check-Ins",
-      sourceKey: "pco-children-check-ins",
+      values: {[metricId]: value}}, {
+      source: "Planning Center Check-Ins", sourceKey: "pco-" + metricId,
+      attendanceScopeKey,
       actorUid: "system:reporting-pco-check-ins", cadence: "weekly"});
     return row.status;
+  }
+
+  function saveChildrenCheckIns(input) {
+    return saveCheckIns("children-check-ins", input);
+  }
+
+  async function saveStudentCheckIns(input) {
+    if (!studentDays.has(input.metricId) ||
+        volunteerAttendance.has(input.metricId)) {
+      throw invalid("Choose a student check-in measure.");
+    }
+    return saveCheckIns(input.metricId, input);
+  }
+
+  async function saveVolunteerCheckIns(input) {
+    if (!volunteerAttendance.has(input.metricId)) {
+      throw invalid("Choose a volunteer check-in measure.");
+    }
+    if (typeof input.attendanceScopeKey !== "string" ||
+        !scopeKeyPattern.test(input.attendanceScopeKey)) {
+      throw invalid("A matching attendance scope key is required.");
+    }
+    return saveCheckIns(input.metricId, input);
   }
 
   async function saveCreativeSnapshot(provider, account, {date, values}) {
@@ -650,7 +733,7 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         "Integration source", 120);
     const actorUid = validateLabel(integration.actorUid,
         "Integration actor", 128);
-    const {scopeKey} = integration;
+    const {scopeKey, attendanceScopeKey} = integration;
     const definitionRefs = changes.map((entry) => metrics.doc(entry.metricId));
     const rowRefs = changes.map((entry) => observations.doc(entry.key));
 
@@ -692,7 +775,9 @@ export function createReportingStore(firestore, today = currentReportingDate) {
         writeObservation(transaction, rowRefs[index], entry,
             previous ? previous.revision : 0, {
               updatedAt, updatedByUid: actorUid, sourceKey,
+              ...observationDetails(entry, previous),
               ...(scopeKey ? {scopeKey} : {}),
+              ...(attendanceScopeKey ? {attendanceScopeKey} : {}),
             });
         if (withdraw) return "withdrawn";
         return previous ? "changed" : "added";
@@ -701,9 +786,11 @@ export function createReportingStore(firestore, today = currentReportingDate) {
   }
 
   return {
-    list, save, writeBoard, createMetric, updatePlacement, requireSyncMetric,
+    list, save, saveService, writeBoard, createMetric, updatePlacement,
+    requireSyncMetric,
     createWorkflowMetric, setWorkflowEnabled, trackedWorkflowMetrics,
-    saveSyncedObservation, saveGroupsSnapshot, saveGroupsWeek,
-    saveChildrenCheckIns, saveCreativeSnapshot,
+    saveSyncedObservation, saveGroupsSnapshot, saveGroupsWeek, saveGroupJoins,
+    saveChildrenCheckIns, saveStudentCheckIns, saveVolunteerCheckIns,
+    saveCreativeSnapshot,
   };
 }

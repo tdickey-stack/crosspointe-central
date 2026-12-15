@@ -127,8 +127,12 @@ import {
 
 import admin from "firebase-admin";
 import {syncReportingWorkflows} from "./reporting/pco.js";
+import {syncEngagement} from "./reporting/engagement-sync.js";
 import {syncGroupsReporting} from "./reporting/groups-sync.js";
-import {syncChildrenCheckIns} from "./reporting/check-ins-sync.js";
+import {
+  syncChildrenCheckIns,
+  syncStudentCheckIns,
+} from "./reporting/check-ins-sync.js";
 import {syncCreativeReporting} from "./reporting/creative-sync.js";
 import {createReportingStore} from "./reporting/store.js";
 import {createReportingHandler} from "./reporting/handler.js";
@@ -2192,7 +2196,7 @@ export const centralReportingGroupsSync = onSchedule({
   secrets: PLANNING_CENTER_SECRETS,
 }, async () => {
   const result = await syncGroupsReporting({
-    firestore,
+    firestore, trackJoins: true,
     fetchPage: (url) => fetchPcoJson_(url, {
       redirect: "error", apiVersion: "2026-11-10",
     }),
@@ -2217,9 +2221,54 @@ export const centralReportingChildrenCheckInsSync = onSchedule({
     }),
     eventId: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID,
     locationIds: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS,
+    volunteerLocationIds:
+      process.env.REPORTING_PCO_CHILDREN_CHECK_INS_VOLUNTEER_LOCATION_IDS,
     lookbackWeeks: process.env.REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS,
   });
   console.info("Central Reporting children’s check-ins sync", result);
+});
+
+export const centralReportingStudentCheckInsSync = onSchedule({
+  schedule: "0 7 * * 1,4", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
+  retryCount: 2, minBackoffSeconds: 300, maxBackoffSeconds: 1800,
+  secrets: PLANNING_CENTER_SECRETS,
+}, async () => {
+  const days = ["sunday", "wednesday"];
+  const results = await Promise.allSettled(days.map(async (day) => {
+    const result = await syncStudentCheckIns({
+      firestore, day,
+      fetchPage: (url) => fetchPcoJson_(url, {
+        redirect: "error", apiVersion: "2025-05-28",
+      }),
+      eventId: day === "sunday" ?
+        process.env.REPORTING_PCO_STUDENTS_SUNDAY_CHECK_INS_EVENT_ID :
+        process.env.REPORTING_PCO_STUDENTS_WEDNESDAY_CHECK_INS_EVENT_ID,
+      lookbackWeeks:
+        process.env.REPORTING_PCO_STUDENTS_CHECK_INS_LOOKBACK_WEEKS,
+    });
+    console.info("Central Reporting student check-ins sync", day, result);
+  }));
+  const failure = results.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+});
+
+export const centralReportingEngagementSync = onSchedule({
+  schedule: "30 7 * * 1,4", timeZone: "America/Chicago",
+  region: "us-central1", timeoutSeconds: 540, maxInstances: 1, concurrency: 1,
+  retryCount: 1, minBackoffSeconds: 300,
+  secrets: PLANNING_CENTER_SECRETS,
+}, async () => {
+  const result = await syncEngagement({
+    firestore,
+    fetchCheckIns: (url) => fetchPcoJson_(url, {
+      redirect: "error", apiVersion: "2025-05-28",
+    }),
+    fetchPeople: (url) => fetchPcoJson_(url, {
+      redirect: "error", apiVersion: "2026-10-05",
+    }),
+  });
+  console.info("Central Reporting engagement sync", result);
 });
 
 export const centralReportingCreativeSync = onSchedule({

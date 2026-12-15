@@ -116,6 +116,11 @@ export function createReportingHandler({firestore, auth, fetchWorkflowPage}) {
         const board = await store.writeBoard(body, actor,
             getTransactionAccess("view"));
         response.status(200).json({board});
+      } else if (body.action === "service") {
+        requireAccess(access, "edit");
+        const service = await store.saveService(body.service, actor,
+            getTransactionAccess("edit"));
+        response.status(200).json({service});
       } else if (body.action === "save") {
         requireAccess(access, "edit");
         const saved = await store.save(body.entries, actor,

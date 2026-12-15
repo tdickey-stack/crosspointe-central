@@ -1,0 +1,67 @@
+.rp-engagement-reports {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.rp-engagement-reports > label { justify-self: start; }
+.rp-engagement { min-width: 0; }
+.rp-engagement header, .rp-return-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rp-engagement h2, .rp-engagement h3 { margin: 0 0 6px; letter-spacing: -.025em; }
+.rp-engagement p, .rp-engagement small {
+  color: var(--rp-muted);
+  font-size: .82rem;
+  line-height: 1.5;
+  margin: 0;
+}
+.rp-engagement label { display: grid; gap: 5px; font-size: .8rem; font-weight: 600; }
+.rp-engagement select {
+  min-height: 40px;
+  padding: 7px 10px;
+  border-radius: 7px;
+  color: var(--rp-ink);
+  background: var(--rp-paper);
+  border: 1px solid var(--rp-control-line);
+}
+.rp-engagement dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(152px, 1fr));
+  gap: 15px;
+  padding: 18px 0;
+  border-block: 1px solid var(--rp-line);
+}
+.rp-engagement dt { font-size: .82rem; font-weight: 600; }
+.rp-engagement dd { font-size: 1.85rem; margin: 4px 0; font-weight: 650; letter-spacing: -.035em; }
+.rp-engagement dl small { display: block; font-size: .765rem; }
+.rp-return-filter p { flex: 1 1 270px; max-width: 66ch; }
+.rp-progression { border-top: 1px solid var(--rp-line); margin-top: 18px; padding-top: 18px; }
+.rp-progression ol { display: grid; gap: 12px; padding: 0; }
+.rp-progression li {
+  display: grid;
+  grid-template-columns: 54px 1fr 44px 45px;
+  gap: 8px;
+  align-items: center;
+  font-size: .85rem;
+  font-variant-numeric: tabular-nums;
+}
+.rp-progression li :is(b, small) { text-align: right; }
+.rp-visit-track, .rp-visit-track span {
+  display: block;
+  height: 11px;
+  border-radius: 6px;
+  background: var(--rp-raised);
+}
+.rp-visit-track span { background: var(--rp-good); }
+.rp-progression table { width: 100%; font-size: .825rem; white-space: nowrap; border-collapse: collapse; }
+.rp-progression :is(td,th) { text-align: left; padding: 10px; border-bottom: 1px solid var(--rp-line); }
+.rp-progression thead { background: var(--rp-raised); }
+@media (max-width: 560px) {
+  .rp-engagement dl { grid-template-columns: 1fr 1fr; }
+  .rp-engagement dd { font-size: 1.55rem; }
+  .rp-engagement dt { font-size: .78rem; }
+}

@@ -167,3 +167,55 @@ test('pausing a Planning Center workflow makes its figures available for normal 
   assert.doesNotMatch(render(true), /<input|Save entries/);
   assert.match(render(false), /<input[^>]*aria-label="First Visit Follow-Up"/);
 });
+
+test('Students uses separate service dates across New Year and hides later readings', () => {
+  const Reporting = loadComponent('Reporting');
+  const metrics = BUILTIN_METRICS.filter(({ ministry }) => ministry === 'Students');
+  const observations = [saved('students-sunday', '2024-12-29', 8, 'Planning Center Check-Ins'),
+    saved('students-wednesday', '2025-01-01', 21, 'Planning Center Check-Ins')];
+  const render = (selectedDate) => renderToStaticMarkup(React.createElement(Reporting, {
+    metrics, observations, selectedDate, loadedYear: selectedDate.slice(0, 4), ready: true,
+    access: { edit: true }, onDateChange() {},
+  }));
+  const before = render('2024-12-31');
+  assert.match(before, /2025-01-01 · Weekly/);
+  assert.match(before, /Awaiting collection/);
+  assert.doesNotMatch(before, /Correct Wednesday|>21</);
+  const after = render('2025-01-02');
+  assert.match(after, /Correct Sunday Student Check-Ins, 2024-12-29/);
+  assert.match(after, /Correct Wednesday Student Check-Ins, 2025-01-01/);
+  assert.doesNotMatch(after, /<input|Save entries/);
+});
+
+test('history includes notes, flags and extra services once through the exact cutoff', () => {
+  const History = loadComponent('WeeklyHistory');
+  const service = { id: 'eve', date: '2026-12-24', name: 'Christmas Eve', time: '18:30', attendance: 0, note: 'Storm' };
+  const render = (selectedGroup) => renderToStaticMarkup(React.createElement(History, {
+    metrics: BUILTIN_METRICS, selectedDate: '2026-12-24', selectedGroup, ready: true, access: {},
+    observations: [{ ...saved('first-service', '2026-12-20', 50), note: 'Christmas program', special: true }],
+    services: [service, { ...service, id: 'next', date: '2026-12-25', name: 'Tomorrow' }],
+  }));
+  const history = render('Sunday attendance');
+  assert.equal(history.match(/Christmas Eve/g).length, 1);
+  assert.match(history, /Special service<\/span><span>Christmas program/);
+  assert.match(history, /Storm/);
+  assert.doesNotMatch(history, /Tomorrow/);
+  assert.doesNotMatch(render('Students'), /Storm|Christmas/);
+});
+
+test('volunteer readings follow the ministry, weekday and cutoff of the corresponding session', () => {
+  const History = loadComponent('WeeklyHistory');
+  const observations = [
+    saved('children-volunteers', '2026-11-29', 14, 'Planning Center Check-Ins'),
+    saved('students-sunday-volunteers', '2026-11-29', 3, 'Planning Center Check-Ins'),
+    saved('students-wednesday-volunteers', '2026-12-02', 0, 'Planning Center Check-Ins'),
+  ];
+  const render = (selectedGroup, selectedDate = '2026-12-03') => renderToStaticMarkup(React.createElement(History, {
+    metrics: BUILTIN_METRICS, observations, selectedDate, selectedGroup, ready: true, access: {edit: true}, onCorrect() {},
+  }));
+  assert.match(render('Sunday attendance'), /Correct Children’s Volunteer Check-Ins dated Nov 29, 2026/);
+  assert.doesNotMatch(render('Sunday attendance'), /Sunday Volunteer Check-Ins|Wednesday Volunteer Check-Ins/);
+  assert.match(render('Students'), /Correct Sunday Volunteer Check-Ins dated Nov 29, 2026/);
+  assert.match(render('Students'), /Wednesday Volunteer Check-Ins<\/span><strong>0<\/strong>/);
+  assert.doesNotMatch(render('Students', '2026-12-01'), /Wednesday Volunteer Check-Ins|Children’s Volunteer Check-Ins/);
+});

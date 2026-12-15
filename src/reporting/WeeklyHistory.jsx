@@ -1,4 +1,5 @@
 import React from 'react';
+import { ReadingNote, ServiceList } from './ReportDetails.jsx';
 import { isMetricDate } from '../../functions/reporting/model.js';
 import {
   canEditReportMetric, canViewReportMetric, childrenAttendanceDifference, formatReportValue, reportingHistoryWeeks,
@@ -28,7 +29,7 @@ function HistoryDate({ rows, date, compareChildren, attendanceMetric, checkInsMe
       <ul role="list" aria-label={`Figures saved for ${title}`}>
         {displayedRows.map(({ metric, row }) => (
           <li key={metric.id}>
-            <span>{metric.name}
+            <span>{metric.name}<ReadingNote row={row} />
               {showComparison && metric.id === 'children' && <small>Includes adults serving</small>}
               {showComparison && metric.id === 'children-check-ins' && <small>Children only</small>}
             </span>
@@ -52,7 +53,7 @@ function HistoryDate({ rows, date, compareChildren, attendanceMetric, checkInsMe
 }
 
 export default function WeeklyHistory({
-  access, metrics, observations, selectedDate, groupPicker, selectedGroup,
+  access, metrics, observations, services = [], selectedDate, groupPicker, selectedGroup,
   ready, loadError, onCorrect, onOpenScoreboard,
 }) {
   const visibleMetrics = metrics.filter((metric) => canViewReportMetric(metric, access));
@@ -67,6 +68,8 @@ export default function WeeklyHistory({
       </div>
       {!ready && !loadError && <p role="status">Loading figures…</p>}
       {weeks.map(({ start, end, cutoff, dates }) => {
+        const extra = selectedGroup === 'Sunday attendance' ?
+          services.filter(({ date }) => date >= start && date <= cutoff) : [];
         const title = dateFormat.formatRange(toDate(start), toDate(end));
         return (
           <section className="rp-history-week" aria-labelledby={`rp-week-${start}`} key={start}>
@@ -86,7 +89,8 @@ export default function WeeklyHistory({
                 </button>
               )}
             </header>
-            {dates.length === 0 && <p className="rp-history-empty">No figures saved for this week.</p>}
+            {extra.length > 0 && <><h4>Special services</h4><ServiceList services={extra} /></>}
+            {dates.length === 0 && !extra.length && <p className="rp-history-empty">No figures saved for this week.</p>}
             {dates.map(({ date, rows }) => (
               <HistoryDate key={date} {...{ rows, date, attendanceMetric, checkInsMetric, access, onCorrect }}
                 compareChildren={date === start && !!attendanceMetric && !!checkInsMetric} />

@@ -11,20 +11,26 @@ import {
   isReportingDate,
   isYearEndSnapshotDate,
   planningCenterSource,
+  studentDays,
 } from '../../functions/reporting/model.js';
+import { canMarkSpecial } from '../../functions/reporting/report-details.js';
+import { shiftReportingDays } from './weeks.mjs';
 import { precedingSunday } from './client.mjs';
 import { lastClosedMonthEnd, monthLabel, reportingPeriodKey } from './comparisons.mjs';
 import { canEditReportMetric, canViewReportMetric, formatReportValue, reportCadenceLabel, reportGroup } from './history.mjs';
 import { choicesFor, FeatureChoices } from './ScoreboardPlacement.jsx';
+import { EntryDetails, SpecialServices } from './ReportDetails.jsx';
+import { EngagementReports } from './Engagement.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
 
-const attendance = new Set(['first-service', 'second-service', 'children', 'children-check-ins']);
+const attendance = new Set(['first-service', 'second-service', 'children', 'children-check-ins', 'children-volunteers']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
 const unique = (values) =>
   [...new Set(values)].sort((a, b) => a.localeCompare(b));
 function metricDate(metric, date, closedMonth) {
   if (isCreativeMetricId(metric.id)) return closedMonth;
+  if (studentDays.has(metric.id)) return shiftReportingDays(precedingSunday(date), studentDays.get(metric.id));
   if (attendance.has(metric.id) || metric.ministry === 'Historical attendance' ||
       (money.has(metric.id) && !isYearEndSnapshotDate(metric, date))) return precedingSunday(date);
   return date;
@@ -108,22 +114,33 @@ function EntryForm({
     (!isCreativeMetricId(metric.id) || date <= closedMonth);
   const canEnter = (metric, date) => canEditDate(metric, date) &&
     (!planningCenterSource(metric) || (!!correction && !!observationFor(metric, date)));
-  const entries = rows
-    .filter((m) => Object.hasOwn(changes, m.id) && changes[m.id].raw !== '' &&
-      canEnter(m, entryDate(m)) && inLoadedYear(entryDate(m)))
-    .map((m) => {
-      const { raw, expectedRevision } = changes[m.id];
-      return {
-        metricId: m.id,
-        date: entryDate(m),
-        value: Number(raw),
-        source: 'manual',
-        expectedRevision,
-      };
-    });
+  function update(metric, row, patch) {
+    setChanges((old) => ({
+      ...old,
+      [metric.id]: {
+        expectedRevision: row?.revision ?? 0,
+        ...old[metric.id],
+        ...patch,
+      },
+    }));
+    setNotice('');
+    setError('');
+  }
+  const entries = rows.flatMap((metric) => {
+    const draft = changes[metric.id];
+    const date = entryDate(metric);
+    if (!draft || !canEnter(metric, date) || !inLoadedYear(date)) return [];
+    const row = observationFor(metric, date);
+    const { raw, ...details } = draft;
+    const changedNote = draft.note !== undefined && draft.note.trim() !== (row?.note ?? '');
+    const changedFlag = draft.special !== undefined && draft.special !== !!row?.special;
+    if (!raw && !changedNote && !changedFlag) return [];
+    return [{ metricId: metric.id, date, value: raw ? Number(raw) : row?.value, source: 'manual', ...details }];
+  });
+  const missingValue = entries.find((entry) => entry.value === undefined);
   async function submit(event) {
     event.preventDefault();
-    if (!ready || busy || !entries.length) return;
+    if (!ready || busy || !entries.length || missingValue) return;
     setError('');
     setNotice('');
     setBusy(true);
@@ -208,7 +225,7 @@ function EntryForm({
           const yearEnd = isYearEndSnapshotDate(m, date);
           const period = yearEnd ? 'Year-end snapshot' :
             m.id === 'baptisms' ? 'Year to date' : reportCadenceLabel(m);
-          const row = observationFor(m, date);
+          const row = studentDays.has(m.id) && date > selectedDate ? undefined : observationFor(m, date);
           const automaticSource = planningCenterSource(m);
           const edit = canEnter(m, date);
           const showInput = edit && inLoadedYear(date);
@@ -264,28 +281,22 @@ function EntryForm({
                   max={m.unit === 'percent' && !isCreativeEngagementMetric(m.id) ? 100 : undefined}
                   value={changes[m.id]?.raw ?? ''}
                   placeholder={row ? 'Correction' : 'Enter value'}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setChanges((old) => ({
-                      ...old,
-                      [m.id]: {
-                        raw,
-                        expectedRevision:
-                          old[m.id]?.expectedRevision ?? row?.revision ?? 0,
-                      },
-                    }));
-                    setNotice('');
-                  }}
+                  onChange={(e) => update(m, row, { raw: e.target.value })}
                 />
               )}
+              <EntryDetails metric={m} row={row} draft={changes[m.id]} busy={!ready || busy}
+                onChange={showInput ? (patch) => update(m, row, patch) : null} />
             </div>
           );
         })}
         {rows.some((m) => canEnter(m, entryDate(m))) && (
           <div className="rp-form-actions">
+            {missingValue && <small role="status">
+              Enter a value for {metrics.find((m) => m.id === missingValue.metricId).name} to save its details.
+            </small>}
             <button
               className="reporting-primary"
-              disabled={!ready || busy || !entries.length}
+              disabled={!ready || busy || !entries.length || !!missingValue}
             >
               {busy ? 'Saving…' : showChannels && entries.length
                 ? `Save ${entries.length} ${entries.length === 1 ? 'entry' : 'entries'}` : 'Save entries'}
@@ -527,9 +538,20 @@ export default function Reporting(props) {
     setTab('Enter figures');
     if (selectedDate !== date) onDateChange(date);
   }
+  const markedSundays = tab === 'Special services' ? historyObservations.flatMap((row) => {
+    if (!row.special || !canMarkSpecial(row.metricId) || row.date > selectedDate ||
+      (row.date < precedingSunday(selectedDate) && !row.date.startsWith(loadedYear + '-'))) return [];
+    const metric = visibleMetrics.find((item) => item.id === row.metricId);
+    if (!metric) return [];
+    return [{ id: row.metricId + row.date, metric, editable: canEditReportMetric(metric, access),
+      name: metric.name, attendance: row.value,
+      date: row.date, time: '', note: row.note }];
+  }) : [];
   const tabs = [
     'Enter figures',
     'Weekly history',
+    'Special services',
+    'Guest retention',
     ...(access.edit ? ['Import Excel'] : []),
     ...(access.manage ? ['Manage measures'] : []),
   ];
@@ -561,10 +583,16 @@ export default function Reporting(props) {
           onCloseEntry={() => setCorrection(null)}
         />
       )}
+      {tab === 'Guest retention' && <EngagementReports reports={props.engagement ?? []} cutoff={selectedDate} />}
+      {tab === 'Special services' && (
+        <SpecialServices key={selectedDate} {...props} markedSundays={markedSundays}
+          onEditSunday={onDateChange && (({ metric, date }) => openEntry(metric, date))} />
+      )}
       {tab === 'Weekly history' && (
         <WeeklyHistory
           {...{ access, selectedDate, selectedGroup, onOpenScoreboard }}
           metrics={visibleMetrics}
+          services={props.services}
           observations={historyObservations.filter((row) => !isCreativeMetricId(row.metricId) || row.date <= closedMonth)}
           groupPicker={<GroupPicker {...groupPicker} />}
           ready={props.ready}

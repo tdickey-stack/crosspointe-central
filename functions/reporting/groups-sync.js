@@ -1,5 +1,6 @@
 /* eslint-disable require-jsdoc */
 
+import {recordGroupJoins} from "./group-joins.js";
 import {createHash} from "node:crypto";
 import {currentReportingDate} from "./calendar.js";
 import {createReportingStore} from "./store.js";
@@ -231,7 +232,7 @@ async function readRoster(fetchPage, groupId, expectedSize) {
     }
     people.add(person.id);
   }
-  if (people.size !== expectedSize) {
+  if (expectedSize !== null && people.size !== expectedSize) {
     throw new Error("Planning Center Groups returned an incomplete roster.");
   }
   return people;
@@ -263,7 +264,7 @@ async function readRosters(fetchPage, {groups, categories}) {
     values["groups-small-members"] = smallGroupPeople.size;
     values["groups-small-memberships"] = smallMemberships;
   }
-  return {members: people.size, memberships,
+  return {people, members: people.size, memberships,
     activeGroups: active.length, values};
 }
 
@@ -366,7 +367,7 @@ async function summarizeMeetings(meetings, attendance) {
 }
 
 export async function syncGroupsReporting({firestore, fetchPage, groupIds,
-  groupTypeIds, now = new Date()} = {}) {
+  groupTypeIds, trackJoins = false, now = new Date()} = {}) {
   const groups = String(groupIds ?? "").trim();
   const types = String(groupTypeIds ?? "").trim();
   const churchwide = !groups && !types;
@@ -380,12 +381,35 @@ export async function syncGroupsReporting({firestore, fetchPage, groupIds,
     })).digest("hex");
   const scope = await readScope(fetchPage, includedGroups, includedTypes,
       churchwide);
-  const snapshot = await readRosters(fetchPage, scope);
+  const {people, ...snapshot} = await readRosters(fetchPage, scope);
   const date = currentReportingDate(now);
   const store = createReportingStore(firestore);
   const snapshotInput = {date, scopeKey, ...snapshot};
   const observations = await store.saveGroupsSnapshot(snapshotInput);
 
+  let joinFailure;
+  if (trackJoins && observations.find((o) =>
+    o.metricId === "group-members")?.status !== "preserved") {
+    try {
+      const added = await recordGroupJoins({firestore, scopeKey, date, people,
+        loadFormer: async () => {
+          const former = [];
+          for (const group of scope.groups.values()) {
+            if (group.archived !== null) {
+              former.push(...await readRoster(fetchPage, group.id, null));
+            }
+          }
+          return former;
+        }});
+      if (added !== null) {
+        observations.push(...await store.saveGroupJoins({date, scopeKey,
+          values: {"group-new-members": added}}));
+      }
+    } catch (error) {
+      // A failed baseline must not prevent the existing attendance collection.
+      joinFailure = error;
+    }
+  }
   const currentWeekEnd = weekEnding(date);
   const weekDates = Array.from({length: lookbackWeeks}, (_, i) =>
     shiftDays(currentWeekEnd, -7 * (i + 1)));
@@ -439,5 +463,6 @@ export async function syncGroupsReporting({firestore, fetchPage, groupIds,
     }
   }
   if (failures.length) throw failures[0];
+  if (joinFailure) throw joinFailure;
   return {status: "synced", date, observations, weeks};
 }

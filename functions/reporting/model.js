@@ -19,6 +19,19 @@ const legacyWeeklyOffering = "Weekly Offering";
 const weeklyGiving = "Weekly Giving";
 const worship = "Worship";
 const children = "Children’s Ministry";
+export const STUDENTS_BOARD = "Students";
+const studentSessions = [
+  {id: "students-sunday", weekday: 0, day: "Sunday",
+    event: "CSM Sunday Morning"},
+  {id: "students-wednesday", weekday: 3, day: "Wednesday",
+    event: "CSM Wednesday Night"},
+];
+export const studentDays = new Map(studentSessions.flatMap(({id, weekday}) =>
+  [[id, weekday], [id + "-volunteers", weekday]]));
+export const volunteerAttendance = new Map([
+  ["children-volunteers", "children-check-ins"],
+  ...studentSessions.map(({id}) => [id + "-volunteers", id]),
+]);
 const baptisms = "Baptisms";
 
 // Roster figures are dated snapshots. Meeting attendance counts recorded visits
@@ -33,6 +46,11 @@ const groupMetrics = [
       "People on the active reporting groups’ rosters, including leaders. " +
       "Each person counts once across those groups.",
       {featured: true, boards: [WHOLE_CHURCH_BOARD, GROUPS_BOARD]}),
+  groupMetric("group-new-members", "New Group Members",
+      "First observed on a reporting roster since the previous snapshot. " +
+      "The baseline includes available archived rosters. Previously seen " +
+      "people, transfers and additional memberships are excluded.",
+      {featured: true, cadence: "weekly"}),
   groupMetric("group-attendance", "Group Meeting Attendance",
       "Recorded visits at group meetings during the displayed week. " +
       "Attending two meetings counts as two visits.",
@@ -100,6 +118,23 @@ export const BUILTIN_METRICS = [
       "across Sunday services. Volunteer check-ins are excluded.",
     ministry: children, cadence: "weekly", unit: "count", featured: true,
     boards: [children]},
+  {id: "children-volunteers", name: "Children’s Volunteer Check-Ins",
+    description: "Includes Kingdom Kids leaders, assistants and anyone " +
+      "checked in as a volunteer. Each service counts separately.",
+    ministry: children, cadence: "weekly", unit: "count", featured: true,
+    boards: [children]},
+  ...studentSessions.flatMap(({id, day, event}) => {
+    const measure = {ministry: STUDENTS_BOARD, cadence: "weekly",
+      unit: "count", featured: true, boards: [STUDENTS_BOARD]};
+    return [
+      {...measure, id, name: day + " Student Check-Ins",
+        description: "Regular and guest check-ins at " + event +
+          ". Volunteer check-ins are excluded."},
+      {...measure, id: id + "-volunteers", name: day + " Volunteer Check-Ins",
+        description: "Volunteer check-ins at " + event +
+          ". Each session counts separately."},
+    ];
+  }),
   {id: "combined-worship", name: "Combined Worship Attendance",
     ministry: worship, cadence: "weekly", unit: "count", featured: true,
     boards: [WHOLE_CHURCH_BOARD, worship], derived: true},
@@ -117,6 +152,13 @@ export const BUILTIN_METRICS = [
   {id: "offering", name: weeklyGiving, ministry: STEWARDSHIP_BOARD,
     cadence: "weekly", unit: "currency", featured: true,
     boards: [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]},
+  {id: "active-donors", name: "Active Giving Units",
+    ministry: STEWARDSHIP_BOARD,
+    description: "Distinct giving units with a completed, positive gift in " +
+      "the 90 days ending on this date. Exclude anonymous and fully " +
+      "refunded gifts. Count joint donors once.",
+    cadence: "monthly", unit: "count", featured: true,
+    boards: [STEWARDSHIP_BOARD]},
   {id: "offering-ytd", name: "Offering YTD", ministry: STEWARDSHIP_BOARD,
     cadence: "weekly", unit: "currency", featured: true,
     boards: [WHOLE_CHURCH_BOARD, STEWARDSHIP_BOARD]},
@@ -134,7 +176,10 @@ const automaticGroupMetrics = new Set(groupMetrics
     .map((metric) => metric.id));
 
 export function planningCenterSource(metric) {
-  if (metric.id === "children-check-ins") return "Planning Center Check-Ins";
+  if (metric.id === "children-check-ins" || studentDays.has(metric.id) ||
+      volunteerAttendance.has(metric.id)) {
+    return "Planning Center Check-Ins";
+  }
   if (automaticGroupMetrics.has(metric.id)) return "Planning Center Groups";
   if ((metric.workflowTracking?.enabled || metric.planningCenterPilot) &&
       !isFinanceMetric(metric)) {
@@ -220,6 +265,10 @@ export function isYearEndSnapshotDate(metric, date) {
 export function isMetricDate(metric, date) {
   if (isCreativeMetricId(metric.id)) return isReportingMonthEnd(date);
   if (!isReportingDate(date)) return false;
+  if (studentDays.has(metric.id)) {
+    return new Date(date + "T00:00:00Z").getUTCDay() ===
+      studentDays.get(metric.id);
+  }
   if (!sundayMetricIds.has(metric.id) || isReportingSunday(date)) return true;
   return isYearEndSnapshotDate(metric, date);
 }

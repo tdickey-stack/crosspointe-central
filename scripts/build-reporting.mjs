@@ -9,11 +9,13 @@ import {
 } from '../functions/reporting/model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const fontPath = 'fonts/reporting/montserrat-v31-latin.woff2';
 await build({
   absWorkingDir: root,
   entryPoints: ['src/reporting/main.jsx'],
   outfile: 'public/reporting.js',
   bundle: true,
+  external: ['/' + fontPath],
   format: 'iife',
   jsx: 'automatic',
   minify: true,
@@ -30,6 +32,9 @@ if (output) {
       read,
     ),
   );
+  const font = await readFile(path.join(root, 'public', fontPath));
+  const fontLicense = await read('fonts/reporting/OFL-Montserrat.txt');
+  const offlineCss = css.replace('/' + fontPath, 'data:font/woff2;base64,' + font.toString('base64'));
   const archivePath = process.argv[3];
   let history = '';
   if (archivePath) {
@@ -101,7 +106,7 @@ if (output) {
     )
     .replace(
       '<link rel="stylesheet" href="/reporting.css">',
-      () => '<style>' + css + '</style>',
+      () => '<style>/*\n' + fontLicense + '*/\n' + offlineCss + '</style>',
     )
     .replace('<script defer src="/reporting.js"></script>', '')
     .replace(

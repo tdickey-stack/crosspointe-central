@@ -2,10 +2,21 @@ import {isIPv4} from 'node:net';
 
 const macPattern = /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i;
 const idPattern = /^[a-z0-9-]{1,80}$/i;
-const guestPath = '/guest/s/default/';
+export const guestPath = '/guest/s/default/';
 
-function canonicalMac(value) {
+export function canonicalMac(value) {
   return typeof value === 'string' && macPattern.test(value) ? value.toLowerCase() : null;
+}
+
+// This only validates the shape and source context of a redirect. The live
+// adapter must still match its enrolled phone and verify the connected guest.
+export function redirectDevice(url, apMac, ssid) {
+  if (!(url instanceof URL) || url.pathname !== guestPath ||
+      !['http:', 'https:'].includes(url.protocol)) return null;
+  const query = url.searchParams;
+  if (query.size !== new Set(query.keys()).size || !apMac ||
+      canonicalMac(query.get('ap')) !== apMac || query.get('ssid') !== ssid) return null;
+  return canonicalMac(query.get('id'));
 }
 
 export function createGuestAdapter({settings, ssid, ap, request} = {}) {
@@ -86,13 +97,8 @@ export function createGuestAdapter({settings, ssid, ap, request} = {}) {
 
   function admit({url, remoteAddress} = {}) {
     return inOrder(async () => {
-      if ((remoteAddress !== phone && remoteAddress !== `::ffff:${phone}`) || !(url instanceof URL) ||
-          url.pathname !== guestPath || (url.protocol !== 'http:' && url.protocol !== 'https:')) {
-        throw Error('Guest portal request did not match');
-      }
-      const query = url.searchParams;
-      if (query.size !== new Set(query.keys()).size || canonicalMac(query.get('id')) !== phoneMac ||
-          canonicalMac(query.get('ap')) !== apMac || query.get('ssid') !== ssid) {
+      if ((remoteAddress !== phone && remoteAddress !== `::ffff:${phone}`) ||
+          redirectDevice(url, apMac, ssid) !== phoneMac) {
         throw Error('Guest portal request did not match');
       }
       const guest = await connectedGuest();

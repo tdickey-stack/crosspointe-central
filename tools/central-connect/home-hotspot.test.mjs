@@ -166,3 +166,17 @@ test('operator distinguishes no redirect from a rejected one without logging add
   await send('/');
   assert.equal((await read()).lastCheck,'page-opened');
 });
+
+test('the grant listener still rejects an automatic entry without the expected AP and SSID', async () => {
+  const {send, read, grants} = fixture();
+  const params = new URLSearchParams({id:settings.mac, ap:'02:00:00:00:00:99'});
+  for (const path of ['/?', '/guest/s/default/?']) {
+    const rejected = await send(path + params);
+    assert.equal(rejected.status, 400);
+    assert.equal(rejected.headers['Set-Cookie'], undefined);
+    assert.equal((await send('/')).status, 403);
+    assert.equal((await send('/connect', valid)).status, 403);
+  }
+  assert.equal((await read()).linked, false);
+  assert.equal(grants(), 0);
+});

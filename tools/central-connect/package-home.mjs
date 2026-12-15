@@ -8,7 +8,7 @@ import {bundle} from './build-preview.mjs';
 if (!process.argv[2]) throw Error('Choose a new output folder for the home test.');
 const folder = resolve(process.argv[2]);
 await mkdir(folder);
-for (const file of ['Home-Hotspot.command', 'Preview-Hotspot.command', 'sample-page.css', 'HOTSPOT.md',
+for (const file of ['Check-Hotspot.command', 'Home-Hotspot.command', 'Preview-Hotspot.command', 'sample-page.css', 'HOTSPOT.md',
   'Start-Mac.command', 'Start-Windows.cmd', 'README.md',
   'Match-My-Profile.command', 'Match-My-Profile.cmd',
   'Guest-Portal.command', 'Preview.command', 'Guest-Portal.cmd', 'portal.css', 'PORTAL.md',

@@ -20,9 +20,10 @@ export async function chooseSession(ask, self = false) {
   });
 }
 
-export async function withTerminal(operation) {
+export async function withTerminal(operation, {displayOnly = false} = {}) {
   if (!process.stdin.isTTY || !process.stdout.isTTY) throw Error('Use an interactive terminal.');
-  console.log('Central Connect · One-hour home test\nKeep this computer on your trusted LAN and connect only your own phone to guest Wi-Fi.');
+  console.log(displayOnly ? 'Central Connect · 10-minute display check on your trusted home LAN' :
+    'Central Connect · One-hour home test\nKeep this computer on your trusted LAN and connect only your own phone to guest Wi-Fi.');
   let muted = false;
   const output = new Writable({
     write(chunk, encoding, done) {

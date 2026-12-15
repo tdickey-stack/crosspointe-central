@@ -24,7 +24,7 @@ export function sampleContact(input) {
   return profiles.get(input.get('sample'));
 }
 
-export function samplePage({step, csrf, choices, message, linked, simulated, createdSample}) {
+export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample}) {
   const connected = step === 'connected';
   const token = `<input type="hidden" name="csrf" value="${csrf}">`;
   const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
@@ -40,13 +40,14 @@ export function samplePage({step, csrf, choices, message, linked, simulated, cre
     <header><div class="brand"><img alt="CrossPointe Church with a Heart" src="data:image/png;base64,${logo}"></div>
     <div class="wifi"><svg aria-hidden="true" viewBox="0 0 24 20" width="21" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2 6Q12 -2 22 6M5.5 10Q12 4.5 18.5 10M9 14Q12 11.5 15 14"/><circle cx="12" cy="18" r=".65"/></svg>Guest Wi-Fi</div></header>
     <section>
-    <div class="tag">${simulated?'Mac preview · Simulated Wi-Fi':'Home test · One phone'}</div>
+    <div class="tag">${displayOnly?'Display only · Hogwarts':simulated?'Mac preview · Simulated Wi-Fi':'Home test · One phone'}</div>
     <h1>${connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
     ${message?'<p role="alert">'+message+'</p>':''}
     ${connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
        ${linked?`<form method="post" action="/unlink">${token}<button class="secondary">Remove test link</button></form>`:''}
        ${simulated?`<form method="post" action="/again">${token}<button>Try another guest</button></form>`:''}`:`
-    <form method="post" action="/connect" autocomplete="off">${token}
+    ${displayOnly?'<p>This check shows how the branded page opens on guest Wi-Fi.</p>':''}
+    ${displayOnly?'<fieldset disabled>':`<form method="post" action="/connect" autocomplete="off">${token}`}
     <fieldset><legend>Choose a fictional guest</legend>
     ${profilesMarkup}</fieldset>
     ${check('adult','I’m 18 or older and using my own device.',true)}
@@ -55,9 +56,9 @@ export function samplePage({step, csrf, choices, message, linked, simulated, cre
     ${check('sms','Text me occasional church updates.')}
     </fieldset>
     <div id="terms"><strong>Attendance reporting</strong>
-      <p>By connecting, you agree to link ${simulated?'a simulated phone':'this phone'} to the sample profile and count Wi-Fi visits locally during this one-hour test.</p></div>
-    <button name="attendance" value="agree-v2" aria-describedby="terms">${simulated?'Agree and test connection':'Agree and connect'}</button>
-    </form>`}
+      <p>${displayOnly?'Device linking and visit counting are disabled for this display check.':`By connecting, you agree to link ${simulated?'a simulated phone':'this phone'} to the sample profile and count Wi-Fi visits locally during this one-hour test.`}</p></div>
+    <button name="attendance" value="agree-v2" aria-describedby="terms"${displayOnly?' disabled':''}>${displayOnly?'Connect disabled':simulated?'Agree and test connection':'Agree and connect'}</button>
+    ${displayOnly?'</fieldset>':'</form>'}`}
     <footer>Sample profiles only. No messages or Planning Center changes.</footer>
     </section></main></body></html>`;
 }

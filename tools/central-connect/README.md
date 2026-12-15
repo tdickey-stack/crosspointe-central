@@ -1,6 +1,6 @@
 # Central Connect · Home test for Mac and Windows
 
-For the **custom captive portal**, start with the [Mac preview and supervised Hogwarts test](HOTSPOT.md). The desktop reader instructions below are separate.
+For the **custom captive portal**, start with the [Mac preview and supervised Hogwarts test](HOTSPOT.md). Use **Check-Hotspot.command** to check automatic display without credentials or a Wi-Fi grant. **Home-Hotspot.command** is the separate one-phone authorization test. The desktop reader instructions below are separate.
 
 For the read-only personal profile test, open **Match-My-Profile.command** and follow [the setup guide](PORTAL.md).
 

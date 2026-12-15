@@ -37,7 +37,7 @@
   padding: 8px 12px;
   background: var(--rp-raised);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .rp-history-date h4 span {
   color: var(--rp-muted);
@@ -73,7 +73,7 @@
   background: transparent;
   padding: 7px 6px;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
 }

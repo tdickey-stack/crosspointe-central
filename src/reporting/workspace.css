@@ -1,3 +1,11 @@
+@font-face {
+  font-family: 'Central Reporting Montserrat';
+  src: url('/fonts/reporting/montserrat-v31-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light;
   --rp-brand-red: #ef3b2d;
@@ -16,7 +24,7 @@
   --rp-warning-soft: #faf0e2;
   --rp-error: #b42318;
   --rp-error-soft: #fcf1ee;
-  font-family: Montserrat, 'Avenir Next', Avenir, Inter, system-ui, sans-serif;
+  font-family: 'Central Reporting Montserrat', system-ui, sans-serif;
   color: var(--rp-ink);
   background: var(--rp-raised);
   font-synthesis: none;
@@ -73,10 +81,10 @@ a:focus-visible {
   gap: 11px;
   font-size: 16px;
   font-weight: 550;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.02em;
 }
 .rp-brand strong {
-  font-weight: 750;
+  font-weight: 650;
 }
 .rp-brand-symbol {
   display: block;
@@ -122,7 +130,7 @@ a:focus-visible {
   background: transparent;
   color: var(--rp-muted);
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 19px 0 16px;
   position: relative;
 }
@@ -142,6 +150,7 @@ a:focus-visible {
 }
 .rp-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   margin: 32px 0 24px;
@@ -150,10 +159,10 @@ a:focus-visible {
 .rp-title h1,
 .rp-auth h1 {
   font-size: clamp(29px, 4vw, 42px);
-  letter-spacing: -0.055em;
-  line-height: 1.08;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
   margin: 0;
-  font-weight: 730;
+  font-weight: 650;
 }
 .rp-title p {
   margin: 9px 0 0;
@@ -163,7 +172,7 @@ a:focus-visible {
 .rp-title > label {
   white-space: nowrap;
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -185,7 +194,7 @@ a:focus-visible {
   display: grid;
   gap: 6px;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 .rp-modes {
   display: flex;
@@ -202,7 +211,7 @@ a:focus-visible {
   border-radius: 7px;
   background: var(--rp-paper);
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 9px 14px;
 }
 .rp-modes button[aria-pressed='true'],
@@ -220,7 +229,8 @@ a:focus-visible {
 }
 .rp-panel h2 {
   font-size: 21px;
-  letter-spacing: -0.035em;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   margin: 0 0 16px;
 }
 .rp-panel-head {
@@ -274,7 +284,7 @@ a:focus-visible {
   font-size: 15px;
 }
 .rp-entry-name {
-  font-weight: 650;
+  font-weight: 600;
 }
 .rp-entry small {
   display: block;
@@ -297,7 +307,7 @@ a:focus-visible {
   color: var(--rp-paper);
   padding: 10px 16px;
   border-radius: 7px;
-  font-weight: 650;
+  font-weight: 600;
   font-size: 14px;
 }
 .rp-shell .reporting-primary:hover:not(:disabled),
@@ -386,7 +396,6 @@ a:focus-visible {
   }
   .rp-title {
     margin: 25px 0 18px;
-    flex-wrap: wrap;
     align-items: start;
   }
   .rp-title > label {
@@ -422,7 +431,7 @@ a:focus-visible {
   font-size: 13px;
   line-height: 1.6;
 }
-.rp-history-sources summary { cursor: pointer; width: fit-content; font-weight: 650; }
+.rp-history-sources summary { cursor: pointer; width: fit-content; font-weight: 600; }
 .rp-history-sources p { max-width: 78ch; }
 .rp-history-sources select { font: inherit; margin-left: 8px; padding: 3px 7px; }
 .rp-history-links { padding-left: 20px; }
@@ -507,7 +516,7 @@ a:focus-visible {
   line-height: 1.55;
   margin: 0;
 }
-.rp-special-services p[role] { margin: 12px 0; font-weight: 650; }
+.rp-special-services p[role] { margin: 12px 0; font-weight: 600; }
 .rp-special-services p.rp-success { color: var(--rp-good); }
 .rp-special-services p.rp-error { color: var(--rp-error); }
 .rp-special-services h3 { margin: 24px 0 8px; font-size: 16px; }
@@ -528,7 +537,7 @@ a:focus-visible {
 .rp-services li > div:first-child { flex: 1; min-width: 0; }
 .rp-services strong { display: block; font-size: 16px; margin-top: 3px; }
 .rp-service-count { text-align: right; font-variant-numeric: tabular-nums; }
-.rp-service-count strong { font-size: 22px; letter-spacing: -0.04em; }
+.rp-service-count strong { font-size: 22px; letter-spacing: -0.02em; }
 .rp-service-editor { background: var(--rp-raised); border-radius: 10px; padding: 18px; margin-top: 16px; }
 .rp-service-editor fieldset { max-width: none; min-width: 0; }
 .rp-service-editor legend { font-weight: 700; margin-bottom: 14px; }

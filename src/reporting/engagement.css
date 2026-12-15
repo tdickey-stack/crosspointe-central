@@ -12,7 +12,7 @@
   gap: 12px;
   flex-wrap: wrap;
 }
-.rp-engagement h2, .rp-engagement h3 { margin: 0 0 6px; letter-spacing: -.025em; }
+.rp-engagement h2, .rp-engagement h3 { margin: 0 0 6px; letter-spacing: -.015em; }
 .rp-engagement p, .rp-engagement small {
   color: var(--rp-muted);
   font-size: .82rem;
@@ -36,7 +36,7 @@
   border-block: 1px solid var(--rp-line);
 }
 .rp-engagement dt { font-size: .82rem; font-weight: 600; }
-.rp-engagement dd { font-size: 1.85rem; margin: 4px 0; font-weight: 650; letter-spacing: -.035em; }
+.rp-engagement dd { font-size: 1.85rem; margin: 4px 0; font-weight: 650; letter-spacing: -.02em; }
 .rp-engagement dl small { display: block; font-size: .765rem; }
 .rp-return-filter p { flex: 1 1 270px; max-width: 66ch; }
 .rp-progression { border-top: 1px solid var(--rp-line); margin-top: 18px; padding-top: 18px; }

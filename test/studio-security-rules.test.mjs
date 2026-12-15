@@ -14,6 +14,8 @@ import "firebase/compat/storage";
 import test from "node:test";
 
 import {createStudioCloud, projectForCloud} from "../src/studio/persistence.js";
+import {createStudioFolderStore} from "../src/studio/project-folders.js";
+import {duplicateStudioProject} from "../src/studio/duplicate-project.js";
 import {
   createDocumentPage,
   createSocialCarouselSlide,
@@ -2149,4 +2151,92 @@ test("Logo Library Storage is readable by Studio users and immutable after metad
     }),
   );
   await assertSucceeds(orphanReference.delete());
+});
+
+test("duplicated uploads survive removing the original image and reopening the copy", async () => {
+  const context = environment.authenticatedContext("owner");
+  const user = {uid: "owner"};
+  const storage = context.storage();
+  const cloud = createStudioCloud({auth: {}, user, firestore: context.firestore(), storage});
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    for (const template of ["social-simple-statement", "document-directory"]) {
+      const source = await cloud.saveProject(createStudioProject(template));
+      const image = storage.ref(`studio-projects/${source.id}/original.png`);
+      const bytes = new Uint8Array([137, 80, 78, 71]);
+      await image.put(bytes, {contentType: "image/png"});
+      const url = await image.getDownloadURL();
+      if (source.pages) {
+        Object.assign(source.pages[0].content.cards[0], {imageStoragePath: image.fullPath, imageUrl: url});
+      } else {
+        Object.assign(source.content, {backgroundImageStoragePath: image.fullPath, backgroundImageSource: "upload", backgroundImage: url});
+      }
+      const original = await cloud.saveProject(source);
+      const copy = await duplicateStudioProject(original, {user, cloud, storage});
+      assert.notEqual(copy.id, original.id);
+      await image.delete();
+      const reopened = await cloud.loadProject(copy.id);
+      const card = reopened.pages?.[0].content.cards[0];
+      const imagePath = card ? card.imageStoragePath : reopened.content.backgroundImageStoragePath;
+      assert.ok(imagePath.startsWith(`studio-projects/${copy.id}/`));
+      const response = await fetch(card ? card.imageUrl : reopened.content.backgroundImage);
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()), bytes);
+      await assertFails(environment.authenticatedContext("other").storage().ref(imagePath).getDownloadURL());
+    }
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test("private folders persist transactionally without changing projects or sharing", async () => {
+  const db = environment.authenticatedContext("owner").firestore();
+  const store = createStudioFolderStore({firestore: db, user: {uid: "owner"}});
+  await db.doc("centralStudioProjects/project-a").set(projectPayload());
+  const before = (await db.doc("centralStudioProjects/project-a").get()).data();
+  const created = await store.create({name: "Christmas", slug: "catm"}, "project-a");
+  const id = created.createdFolderId;
+  assert.equal(created.assignments["project-a"], id);
+  await Promise.all([store.create({name: "One"}), store.create({name: "Two"})]);
+  assert.equal((await store.load()).folders.length, 3);
+  await Promise.all([store.move("project-b", id), store.move("project-c", id)]);
+  assert.equal(Object.keys((await store.load()).assignments).length, 3);
+  await store.update(id, {name: "Christmas at the Movies", slug: "CATM"});
+  await store.remove(id);
+  assert.deepEqual((await store.load()).assignments, {});
+  assert.deepEqual((await db.doc("centralStudioProjects/project-a").get()).data(), before);
+  for (const uid of ["other", "studio-admin", "member"]) {
+    const outsider = environment.authenticatedContext(uid).firestore();
+    await assertFails(outsider.doc("centralStudioOrganization/owner").get());
+    await assertFails(outsider.doc("centralStudioOrganization/owner").set({}));
+  }
+  await assertFails(environment.unauthenticatedContext().firestore().doc("centralStudioOrganization/owner").get());
+  await assertFails(db.collection("centralStudioOrganization").get());
+  const viewer = createStudioFolderStore({firestore: environment.authenticatedContext("viewer").firestore(), user: {uid: "viewer"}});
+  assert.equal((await viewer.create({name: "Personal"})).folders.length, 1);
+});
+
+test("private folder rules enforce schema, bounds and valid destinations", async () => {
+  const db = environment.authenticatedContext("owner").firestore();
+  const ref = db.doc("centralStudioOrganization/owner");
+  const good = {schemaVersion: 1, folders: {catm: {name: "Christmas", slug: "CATM"}}, assignments: {}, change: {kind: "folder", id: "catm"}};
+  for (const folder of [{name: "", slug: "CATM"}, {name: "x".repeat(81), slug: ""}, {name: "X", slug: "x"}, {name: "X", slug: "X".repeat(49)}, {name: "X", slug: "", public: true}]) {
+    await assertFails(ref.set({...good, folders: {catm: folder}}));
+  }
+  await assertFails(ref.set({...good, ownerUid: "owner"}));
+  await assertFails(ref.set({...good, folders: {...good.folders, hidden: {name: "Extra", slug: ""}}}));
+  await assertSucceeds(ref.set(good));
+  await assertFails(ref.set({...good, assignments: {p: "missing"}, change: {kind: "assignment", id: "p"}}));
+  await assertFails(ref.set({...good, assignments: {p: "catm", q: "catm"}, change: {kind: "assignment", id: "p"}}));
+  await assertSucceeds(ref.set({...good, assignments: {p: "catm"}, change: {kind: "assignment", id: "p"}}));
+  await assertFails(ref.set({...good, folders: {}, assignments: {p: "catm"}}));
+  await assertSucceeds(ref.set({...good, folders: {}, assignments: {}}));
+  await assertFails(ref.delete());
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const folders = Object.fromEntries(Array.from({length: 100}, (_, i) => [`f${i}`, {name: `Folder ${i}`, slug: ""}]));
+    await context.firestore().doc("centralStudioOrganization/owner").set({...good, folders});
+  });
+  const snapshot = (await ref.get()).data();
+  await assertFails(ref.set({...snapshot, folders: {...snapshot.folders, extra: {name: "Extra", slug: ""}}, change: {kind: "folder", id: "extra"}}));
 });

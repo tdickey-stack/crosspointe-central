@@ -8,6 +8,8 @@ import {DOCUMENT_FIELD_LIMITS, DOCUMENT_LINE_LIST_LIMITS} from "./document-field
 import {StudioConflictMessage} from "./conflict-message.jsx";
 import {markStudioProjectPending, applyStudioSaveSuccess, applyStudioSaveFailure, reconcileStudioProjects, createStudioSaveCoordinator, studioSaveFeedback} from "./save-coordinator.js";
 import {createStudioBrowserCache} from "./browser-cache.js";
+import {FolderBar, FolderDialog, ProjectActions, useStudioFolders} from "./project-library.jsx";
+import {duplicateStudioProject} from "./duplicate-project.js";
 import {loadStudioExports} from "./export-loader.js";
 import {createClient as createApprovalsClient} from "../approvals/client.mjs";
 import {studioApprovalsAccess} from "./approvals.js";
@@ -715,6 +717,9 @@ function TemplateArtwork({templateId}) {
 function StudioProjectRow({
   project,
   canCreate,
+  library,
+  onMove,
+  onDuplicate,
   onOpen,
   onDelete,
   isCollapsedEnd = false,
@@ -740,6 +745,7 @@ function StudioProjectRow({
         <span className="studio-project-copy">
           <strong>{project.name}</strong>
           <small>
+            {library.folderFor(project.id) && <span className="studio-filed-in">{library.folderFor(project.id).name} · </span>}
             {projectDetail} · {project.shared ? "Shared with you · " : ""}
             Updated {new Date(project.updatedAt).toLocaleDateString()}
           </small>
@@ -749,6 +755,7 @@ function StudioProjectRow({
           →
         </span>
       </button>
+      <ProjectActions project={project} library={library} onMove={onMove} onDuplicate={onDuplicate} />
       {canCreate ? (
         <button
           className="studio-project-delete"
@@ -765,6 +772,8 @@ function StudioProjectRow({
 
 function StudioHome({
   projects,
+  library,
+  onDuplicate,
   templateFilter,
   setTemplateFilter,
   canCreate,
@@ -774,14 +783,20 @@ function StudioHome({
   cloudEnabled,
 }) {
   const [projectsExpanded, setProjectsExpanded] = useState(false);
+  const [folderDialog, setFolderDialog] = useState(null);
+  useEffect(() => setProjectsExpanded(false), [library.selectedId]);
+  const rowProps = {
+    canCreate, onOpen, onDelete, onDuplicate, library,
+    onMove: (project) => setFolderDialog({project}),
+  };
   const sortedProjects = useMemo(
     () =>
-      [...projects].sort(
+      projects.filter(library.includes).sort(
         (a, b) =>
           new Date(b.updatedAt || 0).getTime() -
           new Date(a.updatedAt || 0).getTime(),
     ),
-    [projects],
+    [projects, library],
   );
   const recentProjects = sortedProjects.slice(0, 3);
   const additionalProjects = sortedProjects.slice(3);
@@ -818,7 +833,7 @@ function StudioHome({
         <div className="studio-section-heading">
           <div>
             <span className="studio-kicker">YOUR WORK</span>
-            <h2>Recent projects</h2>
+            <h2>{library.selected?.name || (library.selectedId === "" ? "Unfiled" : "Recent projects")}</h2>
           </div>
           <span className="studio-browser-save-note">
             {cloudEnabled
@@ -827,6 +842,8 @@ function StudioHome({
           </span>
         </div>
 
+        <FolderBar library={library} projects={projects} onDialog={setFolderDialog} />
+        {folderDialog && <FolderDialog library={library} {...folderDialog} onClose={() => setFolderDialog(null)} />}
         {sortedProjects.length ? (
           <>
             <div
@@ -836,9 +853,7 @@ function StudioHome({
                 <StudioProjectRow
                   key={project.id}
                   project={project}
-                  canCreate={canCreate}
-                  onOpen={onOpen}
-                  onDelete={onDelete}
+                  {...rowProps}
                   isCollapsedEnd={
                     !projectsExpanded &&
                     additionalProjects.length > 0 &&
@@ -860,9 +875,7 @@ function StudioHome({
                       <StudioProjectRow
                         key={project.id}
                         project={project}
-                        canCreate={canCreate}
-                        onOpen={onOpen}
-                        onDelete={onDelete}
+                        {...rowProps}
                       />
                     ))}
                   </div>
@@ -888,6 +901,13 @@ function StudioHome({
               </div>
             ) : null}
           </>
+        ) : library.selectedId !== null ? (
+          <div className="studio-empty-projects">
+            <div>
+              <h3>{library.selected ? "This folder is empty." : "No unfiled projects."}</h3>
+              <p>Start a project below or move an existing project from All projects.</p>
+            </div>
+          </div>
         ) : (
           <div className="studio-empty-projects">
             <span>01</span>
@@ -907,6 +927,7 @@ function StudioHome({
           <div>
             <span className="studio-kicker">START SOMETHING</span>
             <h2>Approved starting templates</h2>
+            {library.selected && <p className="studio-folder-destination">New projects will go in <strong>{library.selected.name}</strong>.</p>}
           </div>
           {!canCreate ? (
             <StatusPill tone="warning">VIEW ONLY</StatusPill>
@@ -3735,6 +3756,7 @@ function CreativeFilenameToggle({checked, onChange, compact = false}) {
 
 function CreativeFilenameDialog({
   project,
+  folder,
   extension,
   onClose,
   onConfirm,
@@ -3745,7 +3767,8 @@ function CreativeFilenameDialog({
       ? getSocialProjectSlides(project).length
       : 0;
   const carouselRatio = project.content?.format === "portrait" ? "4x5" : "1x1";
-  const [contentId, setContentId] = useState("");
+  const [customContentId, setContentId] = useState(null);
+  const contentId = customContentId ?? folder?.slug ?? "";
   const [workType, setWorkType] = useState(defaults.workType);
   const [description, setDescription] = useState(defaults.description);
   const [version, setVersion] = useState(1);
@@ -3833,6 +3856,7 @@ function CreativeFilenameDialog({
               placeholder="2417"
               onChange={(event) => setContentId(event.target.value)}
             />
+            {folder?.slug && <small>From {folder.name}. Edit for this export only.</small>}
           </label>
           <label className="studio-field">
             <span>Work Type</span>
@@ -3895,6 +3919,8 @@ function CreativeFilenameDialog({
 
 function DocumentEditor({
   project,
+  folder,
+  onDuplicate,
   onChange,
   onBack,
   onDelete,
@@ -4093,6 +4119,9 @@ function DocumentEditor({
           >
             {exportState.status === "working" ? "Preparing PDF…" : "Export PDF"}
           </button>
+          {onDuplicate && <button className="studio-button is-secondary" onClick={() => onDuplicate(project.id)}>
+            Duplicate
+          </button>}
           {!project.shared ? (
             <button
               className="studio-button is-secondary"
@@ -4327,6 +4356,7 @@ function DocumentEditor({
       {showFilenameDialog ? (
         <CreativeFilenameDialog
           project={project}
+          folder={folder}
           extension="pdf"
           onClose={() => setShowFilenameDialog(false)}
           onConfirm={exportPdf}
@@ -4934,6 +4964,8 @@ function SocialCarouselRail({
 
 function EventStudioEditor({
   project,
+  folder,
+  onDuplicate,
   onChange,
   onBack,
   onDelete,
@@ -5315,6 +5347,13 @@ function EventStudioEditor({
                   Review checks
                   {warnings.length ? <i>{warnings.length}</i> : null}
                 </button>
+                {onDuplicate && <button type="button" role="menuitem" onClick={() => {
+                  setMenuOpen(false);
+                  onDuplicate(project.id);
+                }}>
+                  <span aria-hidden="true">⧉</span>
+                  Duplicate project
+                </button>}
                 <button
                   type="button"
                   role="menuitem"
@@ -5658,6 +5697,7 @@ function EventStudioEditor({
       {showFilenameDialog ? (
         <CreativeFilenameDialog
           project={project}
+          folder={folder}
           extension="png"
           onClose={() => setShowFilenameDialog(false)}
           onConfirm={runExport}
@@ -5683,6 +5723,13 @@ function StudioEditor(props) {
 
 function StudioApp() {
   const authState = useStudioAuth();
+  if (authState.status !== "ready") return <AccessScreen authState={authState} />;
+  return <StudioWorkspace key={authState.user.uid} authState={authState} />;
+}
+
+function StudioWorkspace({authState}) {
+  const library = useStudioFolders(authState);
+  const [projectTask, setProjectTask] = useState("");
   const approvalsAccess = studioApprovalsAccess(authState.userData);
   const approvalClient = useMemo(() => authState.user && authState.storage
     ? createApprovalsClient({user: authState.user, storage: authState.storage, firestore: authState.firestore}) : null,
@@ -5929,10 +5976,6 @@ function StudioApp() {
     };
   }, [authState.status, cloud]);
 
-  if (authState.status !== "ready") {
-    return <AccessScreen authState={authState} />;
-  }
-
   const canCreate =
     projectSessionUid === authState.user.uid &&
     EDIT_PERMISSIONS.has(authState.permission);
@@ -5948,7 +5991,7 @@ function StudioApp() {
       coordinatorRef.current?.schedule(marked);
       if (!browserStored) void coordinatorRef.current?.flush(marked.id);
     }
-    else setSaveState("Saved in this browser");
+    else setSaveState(cloud ? "Saved to Central" : "Saved in this browser");
   };
   const recoverLegacyProjects = () => {
     if (!cloud || !canCreate) return;
@@ -6012,15 +6055,45 @@ function StudioApp() {
     ? label || saveState || "Saved to Central"
     : saveState;
 
-  const createProject = (templateId, carousel = false) => {
+  const openNewProject = async (project, folder) => {
+    saveProjects([project, ...projectsRef.current], project.cloudBacked ? null : project);
+    if (folder) {
+      try {
+        await library.save("move", project.id, folder.id);
+      } catch (error) {
+        setCloudMessage(`“${project.name}” was created but couldn’t be filed in “${folder.name}”. ${error.message}`);
+      }
+    }
+    if (projectsRef.current.some((item) => item.id === project.id)) setCurrentProjectId(project.id);
+  };
+
+  const createProject = async (templateId, carousel = false) => {
     if (!canCreate) return;
     const project = createStudioProject(templateId);
     if (carousel && isSocialTemplateId(templateId)) {
       project.postMode = "carousel";
       project.name = "Untitled carousel";
     }
-    saveProjects([project, ...projectsRef.current], project);
-    setCurrentProjectId(project.id);
+    setProjectTask("Creating project…");
+    try { await openNewProject(project, library.selected); }
+    finally { setProjectTask(""); }
+  };
+
+  const duplicateProject = async (id) => {
+    const source = projectsRef.current.find((item) => item.id === id);
+    if (!source || !canCreate || projectTask) return;
+    const cache = browserCacheRef.current;
+    setProjectTask("Duplicating project…");
+    try {
+      const copy = await duplicateStudioProject(source, {
+        cloud, user: authState.user, storage: authState.storage,
+      });
+      if (cache === browserCacheRef.current) await openNewProject(copy, library.folderFor(id));
+    } catch (error) {
+      if (cache === browserCacheRef.current) setCloudMessage(`Couldn’t duplicate “${source.name}”. ${error.message}`);
+    } finally {
+      setProjectTask("");
+    }
   };
 
   const updateProject = (nextProject) => {
@@ -6047,6 +6120,10 @@ function StudioApp() {
       catch { cacheRemoved = false; }
       const nextProjects = projectsRef.current.filter((item) => item.id !== projectId);
       replaceProjects(nextProjects);
+      if (library.folderFor(projectId)) {
+        try { await library.save("move", projectId, ""); }
+        catch { setCloudMessage("Project removed. Its folder assignment couldn’t be cleared."); }
+      }
       setSaveState(cloud ? "Saved to Central" : "Saved in this browser");
       if (currentProjectId === projectId) {
         setCurrentProjectId("");
@@ -6132,7 +6209,7 @@ function StudioApp() {
 
   return (
     <>
-    <div className="studio-app" inert={exportBusy || deleteBusy || cloudLoading || resolvingConflict ? true : undefined}>
+    <div className="studio-app" inert={exportBusy || deleteBusy || cloudLoading || resolvingConflict || projectTask ? true : undefined}>
       {!currentProject || isDocumentProject(currentProject) ? (
         <StudioHeader
           authState={authState}
@@ -6177,6 +6254,8 @@ function StudioApp() {
       {currentProject ? (
         <StudioEditor
           key={currentProject.id}
+          folder={library.folderFor(currentProject.id)}
+          onDuplicate={canCreate ? duplicateProject : null}
           onBusyChange={setExportBusy}
           project={currentProject}
           onChange={updateProject}
@@ -6197,6 +6276,8 @@ function StudioApp() {
         />
       ) : (
         <StudioHome
+          library={library}
+          onDuplicate={canCreate ? duplicateProject : null}
           projects={visibleProjects}
           templateFilter={templateFilter}
           setTemplateFilter={setTemplateFilter}
@@ -6208,7 +6289,7 @@ function StudioApp() {
         />
       )}
     </div>
-    {exportBusy || deleteBusy || cloudLoading || resolvingConflict ? <div className="studio-busy-overlay" role="status">{exportBusy ? "Preparing your export…" : deleteBusy ? "Deleting your project…" : resolvingConflict ? "Preserving your work…" : "Loading your projects…"}</div> : null}
+    {exportBusy || deleteBusy || cloudLoading || resolvingConflict || projectTask ? <div className="studio-busy-overlay" role="status">{projectTask || (exportBusy ? "Preparing your export…" : deleteBusy ? "Deleting your project…" : resolvingConflict ? "Preserving your work…" : "Loading your projects…")}</div> : null}
     </>
   );
 }

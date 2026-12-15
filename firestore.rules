@@ -1843,6 +1843,46 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Personal organization never grants or changes access to a project.
+    function validStudioOrganization(data, before) {
+      let id = data.change.id;
+      let folderDiff = data.folders.diff(before.folders);
+      let assignmentDiff = data.assignments.diff(before.assignments);
+      let projectId = data.change.get('projectId', '');
+      return data.keys().hasOnly(['schemaVersion', 'folders', 'assignments', 'change']) &&
+        data.schemaVersion == 1 && data.folders is map && data.assignments is map &&
+        data.folders.size() <= 100 && data.assignments.size() <= 2000 &&
+        data.change is map && data.change.keys().hasOnly(['kind', 'id', 'projectId']) &&
+        validStudioString(projectId, 128) &&
+        validStudioProjectId(id) && !(id in ['__proto__', 'constructor', 'prototype', '__create__']) && (
+          (data.change.kind == 'folder' && folderDiff.affectedKeys().hasOnly([id]) &&
+            (id in data.folders ?
+              (assignmentDiff.affectedKeys().size() == 0 ||
+                (!(id in before.folders) && validStudioProjectId(projectId) &&
+                  !(projectId in ['__proto__', 'constructor', 'prototype', '__create__']) &&
+                  assignmentDiff.affectedKeys().hasOnly([projectId]) && data.assignments[projectId] == id)) &&
+              data.folders[id] is map && data.folders[id].keys().hasOnly(['name', 'slug']) &&
+              validStudioString(data.folders[id].name, 80) && data.folders[id].name.matches('.*[^ ].*') &&
+              validStudioString(data.folders[id].slug, 48) &&
+              (data.folders[id].slug == '' || data.folders[id].slug.matches('^[A-Z0-9]+(-[A-Z0-9]+)*$')) :
+              assignmentDiff.addedKeys().size() == 0 && assignmentDiff.changedKeys().size() == 0 &&
+              !data.assignments.values().hasAny([id]))) ||
+          (data.change.kind == 'assignment' && folderDiff.affectedKeys().size() == 0 &&
+            assignmentDiff.affectedKeys().hasOnly([id]) &&
+            (!(id in data.assignments) ||
+              (data.assignments[id] is string && data.assignments[id] in data.folders)))
+        );
+    }
+
+    match /centralStudioOrganization/{uid} {
+      allow get: if canUseStudio() && request.auth.uid == uid;
+      allow list, delete: if false;
+      allow create: if canUseStudio() && request.auth.uid == uid &&
+        validStudioOrganization(request.resource.data, {'folders': {}, 'assignments': {}});
+      allow update: if canUseStudio() && request.auth.uid == uid &&
+        validStudioOrganization(request.resource.data, resource.data);
+    }
+
     match /centralStudioProjects/{projectId} {
       function hasFirstSocialSlide(data) {
         return data.schemaVersion != 3 || existsAfter(

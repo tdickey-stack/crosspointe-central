@@ -941,6 +941,152 @@ a {
   line-height: 1;
 }
 
+.studio-folder-bar,
+.studio-folder-buttons,
+.studio-folder-list,
+.studio-folder-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.studio-folder-bar {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.studio-folder-buttons {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.studio-folder-buttons .studio-button {
+  gap: 6px;
+}
+
+.studio-folder-buttons .studio-button > span {
+  font-size: 1rem;
+}
+
+.studio-folder-list {
+  flex: 1 1 360px;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-height: 148px;
+  overflow-y: auto;
+}
+
+.studio-folder-list button {
+  min-height: 40px;
+  max-width: 100%;
+  padding: 8px 13px;
+  border: 1px solid var(--studio-line);
+  border-radius: 12px;
+  background: white;
+  font-size: 0.72rem;
+  font-weight: 750;
+  cursor: pointer;
+}
+
+.studio-folder-list button:hover,
+.studio-folder-list button[aria-pressed="true"] {
+  background: #fff1ef;
+  border-color: #f5b6ae;
+  color: var(--studio-red-deep);
+}
+
+.studio-folder-list button:focus-visible {
+  outline-offset: -3px;
+}
+
+.studio-folder-list span,
+.studio-folder-list b {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 19em;
+}
+
+.studio-folder-list small {
+  font-size: 0.63rem;
+  opacity: 0.78;
+}
+
+.studio-folder-list b {
+  max-width: 10em;
+  padding: 3px 5px;
+  border-radius: 5px;
+  background: rgba(39, 39, 42, 0.06);
+  font-size: 0.6rem;
+  letter-spacing: 0.03em;
+}
+
+.studio-filed-in { font-weight: 750; }
+.studio-folder-destination,
+.studio-folder-notice {
+  margin: 12px 0;
+  color: var(--studio-muted);
+  font-size: 0.8rem;
+}
+
+.studio-folder-notice button {
+  margin-left: 10px;
+  border: none;
+  background: transparent;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.studio-recent-projects-section h2,
+.studio-folder-destination,
+.studio-project-copy small,
+.studio-folder-dialog,
+.studio-creative-filename-form small {
+  overflow-wrap: anywhere;
+}
+
+.studio-folder-dialog {
+  width: min(450px, calc(100vw - 28px));
+  max-height: 90dvh;
+  padding: clamp(20px, 4vw, 32px);
+  border: 0;
+  border-radius: 22px;
+  color: var(--studio-ink);
+  box-shadow: var(--studio-shadow);
+}
+
+.studio-folder-dialog::backdrop { background: rgba(24, 24, 27, 0.55); }
+.studio-folder-dialog form { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }
+.studio-folder-dialog h2 { margin: 8px 0; letter-spacing: -0.04em; }
+.studio-folder-dialog p,
+.studio-folder-dialog small {
+  margin: 0;
+  color: #52525b;
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+.studio-folder-dialog code { padding: 12px; border-radius: 10px; background: var(--studio-soft); font-size: 0.72rem; }
+.studio-folder-dialog [role="alert"] { color: var(--studio-red-deep); }
+.studio-folder-dialog .studio-folder-buttons { justify-content: flex-end; }
+.studio-folder-dialog .studio-folder-buttons .is-danger:first-child { margin-right: auto; }
+
+.studio-project-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #52525b;
+  cursor: pointer;
+}
+.studio-project-action:hover { background: var(--studio-soft); color: var(--studio-ink); }
+.studio-project-action:last-child { margin-right: 15px; }
+
 .studio-project-list {
   overflow: hidden;
   border: 1px solid rgba(39, 39, 42, 0.09);
@@ -1211,6 +1357,7 @@ a {
 
 .studio-editor-title-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -8946,7 +9093,21 @@ a {
 
   .studio-project-open {
     grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 16px 4px 16px 12px;
+    gap: 10px;
   }
+
+  .studio-project-open .studio-project-arrow { display: none; }
+  .studio-project-icon { width: 34px; height: 34px; }
+  .studio-project-delete { margin-right: 5px; }
+  .studio-project-action { width: 36px; }
+  .studio-folder-dialog .studio-field { min-width: 0; }
+  .studio-folder-dialog .studio-field select { min-width: 0; }
+  .studio-folder-dialog .studio-folder-buttons .is-danger:first-child {
+    order: 1;
+    width: 100%;
+  }
+  .studio-folder-dialog .studio-folder-buttons .studio-button { flex-grow: 1; }
 
   .studio-project-open .studio-status-pill {
     display: none;

@@ -111,7 +111,7 @@ function legacyFocalPoint(content) {
   return positions[content.imagePosition] || positions.center;
 }
 
-function isScopedProjectAssetPath(path, projectId) {
+export function isScopedProjectAssetPath(path, projectId) {
   const cleanPath = stringValue(path);
   const prefix = `studio-projects/${stringValue(projectId)}/`;
   if (!cleanPath.startsWith(prefix)) return false;
@@ -265,7 +265,7 @@ function directoryCardForCloud(card) {
     name: stringValue(card?.name).slice(0, 80),
     subtitle: stringValue(card?.subtitle).slice(0, 100),
     details: stringValue(card?.details).slice(0, 360),
-    imageUrl: imageUrl.startsWith("data:") ? "" : imageUrl.slice(0, 1000),
+    imageUrl: imageUrl.startsWith("https://") ? imageUrl.slice(0, 1000) : "",
     imageStoragePath: stringValue(card?.imageStoragePath).slice(0, 500),
     sourceType:
       card?.sourceType === "planning-center" ? "planning-center" : "manual",
@@ -564,7 +564,7 @@ async function hydrateGraphicContent(content, storage) {
   };
 }
 
-async function hydrateDocumentPage(snapshot) {
+async function hydrateDocumentPage(snapshot, storage, projectId) {
   const data = snapshot.data();
   const cloudContent = data.content || {};
   let content = cloudContent;
@@ -592,12 +592,19 @@ async function hydrateDocumentPage(snapshot) {
     const cardSnapshot = await snapshot.ref
       .collection("cards")
       .get(SERVER_READ_OPTIONS);
-    const cardsById = new Map(
-      cardSnapshot.docs.map((cardDocument) => [
-        cardDocument.id,
-        directoryCardForCloud(cardDocument.data()),
-      ]),
-    );
+    const cardsById = new Map(await Promise.all(
+      cardSnapshot.docs.map(async (cardDocument) => {
+        const card = directoryCardForCloud(cardDocument.data());
+        if (!card.imageUrl && isScopedProjectAssetPath(card.imageStoragePath, projectId)) {
+          try {
+            card.imageUrl = await storage.ref(card.imageStoragePath).getDownloadURL();
+          } catch {
+            card.imageUrl = "";
+          }
+        }
+        return [cardDocument.id, card];
+      }),
+    ));
     content = {
       ...cloudContent,
       cards: (Array.isArray(cloudContent.cardOrder)
@@ -628,7 +635,7 @@ async function hydrateProject(snapshot, storage, shared = false) {
       .collection("pages")
       .get(SERVER_READ_OPTIONS);
     const hydratedPages = await Promise.all(
-      pageSnapshot.docs.map((page) => hydrateDocumentPage(page)),
+      pageSnapshot.docs.map((page) => hydrateDocumentPage(page, storage, snapshot.id)),
     );
     const pagesById = new Map(
       hydratedPages.map((page) => [page.id, page]),

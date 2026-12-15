@@ -1,7 +1,9 @@
+import { studentDays } from '../../functions/reporting/model.js';
+
 const DAY = 24 * 60 * 60 * 1000;
 export const WEEK = 7 * DAY;
 const snapshots = new Set(['offering-ytd', 'budget-ytd', 'baptisms']);
-const rosterMetrics = new Set(['group-members', 'group-memberships', 'groups-active', 'groups-worship-ratio']);
+const rosterMetrics = new Set(['group-new-members', 'group-members', 'group-memberships', 'groups-active', 'groups-worship-ratio']);
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 const currencyFormat = new Intl.NumberFormat('en-US', {
@@ -183,7 +185,7 @@ function periodReading(points, cadence, range) {
   };
 }
 
-function groupVisitReading(points, range, weekday) {
+function weekdayReading(points, range, weekday) {
   const first = firstWeekday(range.start, weekday);
   const expected = range.noReportingWeeks ? 0 : Math.max(0, 1 + Math.floor((timestamp(range.end) - timestamp(first)) / WEEK));
   const visits = expected ? points.filter(({ date }) => date >= first && date <= range.end
@@ -198,8 +200,8 @@ function groupVisitReading(points, range, weekday) {
   };
 }
 
-export function groupAttendanceAverage(points, date, period, weekday) {
-  return groupVisitReading(points, rangeFor(date, period, false), weekday);
+export function weekdayAverage(points, date, period, weekday) {
+  return weekdayReading(points, rangeFor(date, period, false), weekday);
 }
 
 export function groupAttendanceCoverage(series, date) {
@@ -292,13 +294,15 @@ export function supportsComparison(metric, period) {
 
 export function comparePeriods(metric, points, cutoff, period, full = false) {
   const current = rangeFor(cutoff, period, full);
-  if (metric.id === 'group-attendance' && period !== 'week') {
-    const closingDay = 6;
+  // Closed Group weeks belong to Saturday. Student sessions belong to
+  // their actual calendar day, including Wednesdays before the first Sunday.
+  const closingDay = metric.id === 'group-attendance' ? 6 : studentDays.get(metric.id);
+  if (closingDay !== undefined && period !== 'week') {
     const priorYear = lastYearRange(current, period, true, (date) => firstWeekday(date, closingDay));
     return {
       kind: 'average',
-      current: groupVisitReading(points, current, closingDay),
-      priorYear: groupVisitReading(points, priorYear, closingDay),
+      current: weekdayReading(points, current, closingDay),
+      priorYear: weekdayReading(points, priorYear, closingDay),
       priorWeek: null,
     };
   }

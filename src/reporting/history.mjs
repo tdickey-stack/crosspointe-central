@@ -3,7 +3,7 @@ import { reportingSunday } from './comparisons.mjs';
 import { LAST_REPORTING_DATE, shiftReportingDays } from './weeks.mjs';
 
 const sundayAttendance = new Set([
-  'first-service', 'second-service', 'children', 'children-check-ins', 'combined-worship', 'total-sunday',
+  'first-service', 'second-service', 'children', 'children-check-ins', 'children-volunteers', 'combined-worship', 'total-sunday',
 ]);
 
 const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });

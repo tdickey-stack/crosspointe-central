@@ -44,11 +44,11 @@ test('Reporting loads the years needed for four weeks and Scoreboard also gets c
   assert.deepEqual(yearsToLoad('reporting', '2026-01-01'), ['2026', '2025']);
   assert.deepEqual(yearsToLoad('reporting', '2026-01-24'), ['2026', '2025']);
   assert.deepEqual(yearsToLoad('reporting', '2026-01-25'), ['2026', '2025']);
-  assert.deepEqual(yearsToLoad('reporting', '2024-02-29'), ['2024']);
+  assert.deepEqual(yearsToLoad('reporting', '2024-02-29'), ['2024', '2023']);
   assert.deepEqual(yearsToLoad('scoreboard', '2026-01-01'), ['2026', '2025', '2024']);
   assert.deepEqual(yearsToLoad('scoreboard', '2026-12-04'), ['2026', '2025']);
   assert.deepEqual(yearsToLoad('scoreboard', '1000-01-01'), ['1000']);
   assert.deepEqual(yearsToLoad('reporting', '1000-01-01'), ['1000']);
-  assert.deepEqual(yearsToLoad('reporting', '2030-03-02', '2026-01-12'), ['2030', '2025']);
+  assert.deepEqual(yearsToLoad('reporting', '2030-03-02', '2026-01-12'), ['2030', '2029', '2025']);
   assert.deepEqual(yearsToLoad('scoreboard', '2030-03-02', '2026-12-04'), ['2030', '2029', '2026', '2025']);
 });

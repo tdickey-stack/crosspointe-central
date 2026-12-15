@@ -427,3 +427,127 @@ a:focus-visible {
 .rp-history-sources select { font: inherit; margin-left: 8px; padding: 3px 7px; }
 .rp-history-links { padding-left: 20px; }
 .rp-history-links a { color: var(--rp-focus, #b63325); }
+
+/* Dated context on entry forms, history and scoreboards. */
+.rp-report textarea {
+  width: 100%;
+  min-width: 0;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  border: 1px solid var(--rp-control-line);
+  border-radius: 7px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  padding: 9px 12px;
+  resize: vertical;
+}
+.rp-report textarea:focus-visible {
+  outline: 3px solid var(--rp-accent);
+  outline-offset: 3px;
+}
+.rp-entry-details, .rp-entry > .rp-reading-note {
+  grid-column: 1 / -1;
+  min-width: 0;
+  margin-top: -10px;
+}
+.rp-detail-actions, .rp-form-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px 16px;
+  flex-wrap: wrap;
+}
+.rp-entry-details .rp-history-action {
+  margin-left: -6px;
+}
+.rp-entry-details .rp-check {
+  margin: 0;
+  min-height: 30px;
+  font-size: 12px;
+  color: var(--rp-muted);
+  cursor: pointer;
+}
+.rp-check input { margin: 0; }
+.rp-entry-details .rp-check:has(:checked) { color: var(--rp-accent); }
+.rp-entry-details .rp-note-field {
+  margin: 8px 0 2px;
+  max-width: 680px;
+  font-size: 13px;
+}
+.rp-note-field small { font-weight: 450; }
+.rp-reading-note {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  font-weight: 450;
+  font-size: 13px;
+  letter-spacing: normal;
+  line-height: 1.5;
+  color: var(--rp-ink);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 6px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--rp-accent-line);
+}
+.rp-special-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--rp-accent);
+  background: var(--rp-accent-soft);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+.rp-prior-session { display: block; margin-top: 4px; }
+.rp-special-services { min-width: 0; }
+.rp-special-services p, .rp-services time, .rp-service-count > span {
+  color: var(--rp-muted);
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 0;
+}
+.rp-special-services p[role] { margin: 12px 0; font-weight: 650; }
+.rp-special-services p.rp-success { color: var(--rp-good); }
+.rp-special-services p.rp-error { color: var(--rp-error); }
+.rp-special-services h3 { margin: 24px 0 8px; font-size: 16px; }
+.rp-services {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.rp-services li {
+  display: flex;
+  align-items: center;
+  gap: 12px 24px;
+  border-top: 1px solid var(--rp-line);
+  padding: 14px 0;
+  overflow-wrap: anywhere;
+}
+.rp-services li:last-child { padding-bottom: 0; }
+.rp-services li > div:first-child { flex: 1; min-width: 0; }
+.rp-services strong { display: block; font-size: 16px; margin-top: 3px; }
+.rp-service-count { text-align: right; font-variant-numeric: tabular-nums; }
+.rp-service-count strong { font-size: 22px; letter-spacing: -0.04em; }
+.rp-service-editor { background: var(--rp-raised); border-radius: 10px; padding: 18px; margin-top: 16px; }
+.rp-service-editor fieldset { max-width: none; min-width: 0; }
+.rp-service-editor legend { font-weight: 700; margin-bottom: 14px; }
+.rp-service-fields {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) repeat(3, minmax(150px, 1fr));
+  gap: 12px;
+}
+.rp-service-fields label, .rp-service-fields input { min-width: 0; width: 100%; }
+.rp-service-editor .rp-detail-actions { justify-content: end; margin-top: 14px; font-size: 13px; }
+@media (max-width: 900px) {
+  .rp-service-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .rp-entry-details, .rp-entry > .rp-reading-note { margin-top: 0; }
+  .rp-service-fields { grid-template-columns: minmax(0, 1fr); }
+  .rp-services li { align-items: start; gap: 8px; flex-wrap: wrap; }
+  .rp-services li > button { flex-basis: 100%; text-align: start; }
+  .rp-service-editor { padding: 12px; }
+  .rp-service-editor .rp-detail-actions { gap: 8px; }
+  .rp-service-editor .rp-detail-actions button:first-child:nth-last-child(3) { margin-right: auto; }
+}

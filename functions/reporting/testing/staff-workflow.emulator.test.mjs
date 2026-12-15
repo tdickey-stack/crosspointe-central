@@ -3,6 +3,8 @@ import {randomUUID} from 'node:crypto';
 import test from 'node:test';
 import admin from 'firebase-admin';
 import {createReportingHandler} from '../handler.js';
+import {syncEngagement} from '../engagement-sync.js';
+import {createReportingStore} from '../store.js';
 import {featuredOnBoard} from '../model.js';
 
 test('a staff report and both placement choices survive independent signed-in reads', async (t) => {
@@ -58,10 +60,50 @@ test('a staff report and both placement choices survive independent signed-in re
   const ministryOnly = await latest();
   assert.equal(featuredOnBoard(ministryOnly, 'Groups'), true);
   assert.equal(featuredOnBoard(ministryOnly, 'Whole Church'), false);
-  const entry = {metricId: 'first-service', date: '2026-11-29', value: 207, source: 'manual', expectedRevision: 0};
+  const entry = {metricId: 'first-service', date: '2026-11-29', value: 0, source: 'manual', expectedRevision: 0,
+    note: 'Canceled due to ice', special: true};
+  const service = {id: randomUUID(), expectedRevision: 0, name: 'Night of Worship',
+    date: '2026-12-02', time: '18:30', attendance: 90, note: 'Joint gathering'};
+  await write({action: 'service', service});
   await write({action: 'save', entries: [entry]});
+  const store = createReportingStore(db);
+  const volunteerRows = [
+    {metricId: 'children-volunteers', date: entry.date, value: 14},
+    {metricId: 'students-sunday-volunteers', date: entry.date, value: 3},
+    {metricId: 'students-wednesday-volunteers', date: service.date, value: 0},
+  ];
+  for (const row of volunteerRows) {
+    assert.equal(await store.saveVolunteerCheckIns({
+      ...row, scopeKey: 'a'.repeat(64), attendanceScopeKey: 'b'.repeat(64),
+    }), 'added');
+  }
+  await syncEngagement({
+    firestore: db, now: new Date('2026-12-03T16:00:00Z'),
+    readVisits: async () => ({visits: [
+      {personId: 'private-person', date: entry.date, session: 'sunday'},
+      {personId: 'private-person', date: service.date, session: 'wednesday'},
+    ]}),
+    readPlans: async () => [{date: entry.date, planned: 1}],
+  });
   const report = await request(tokenAfterReload);
-  assert.ok(report.data.observations.some(row => row.metricId === entry.metricId && row.value === entry.value));
+  assert.ok(report.data.engagement.some(doc => doc.crossover?.[0].both === 1));
+  assert.ok(report.data.engagement.some(doc => doc.plans?.[0].planned === 1));
+  assert.doesNotMatch(JSON.stringify(report.data), /private-person/);
+  for (const volunteer of volunteerRows) {
+    const saved = report.data.observations.find(row => row.metricId === volunteer.metricId);
+    assert.equal(saved.date, volunteer.date);
+    assert.equal(saved.value, volunteer.value);
+    assert.equal(saved.source, 'Planning Center Check-Ins');
+    assert.equal(saved.attendanceScopeKey, 'b'.repeat(64));
+    assert.ok(report.data.metrics.find(metric => metric.id === volunteer.metricId)?.featured);
+  }
+  assert.ok(report.data.observations.some(row => row.metricId === entry.metricId && row.value === entry.value &&
+    row.note === entry.note && row.special === true));
+  assert.equal(report.data.services.find(row => row.id === service.id).note, service.note);
+  const serviceRef = db.doc('centralReportingServices/' + service.id);
+  assert.equal((await serviceRef.collection('history').doc('1').get()).get('updatedByUid'), uid);
+  await write({action: 'service', service: {id: service.id, expectedRevision: 1, removed: true}});
+  assert.equal((await request(tokenAfterReload)).data.services.some(row => row.id === service.id), false);
   const audit = await db.doc('centralReportingObservations/' + entry.metricId + '_' + entry.date + '/history/1').get();
   assert.equal(audit.get('updatedByUid'), uid);
   await db.doc('centralAdmin/root/users/' + uid).update({'pageAccess.scoreboard': 'view'});

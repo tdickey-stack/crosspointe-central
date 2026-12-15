@@ -38,6 +38,17 @@ Reporting accepts Cathy’s weekly attendance layout, Don’s annual budget and 
 
 Review the preview and select specific corrections before confirming. Identical values are skipped. Each confirmation accepts up to 200 observations atomically. Larger imports remain open for the next batch. The selected year limits the import preview. A conflict requires reviewing the current saved value. Manage Measures controls the ministry, frequency and unit at creation and allows subsequent changes to board placement.
 
+## Notes and special services
+
+Under **Reporting → Enter figures**, choose **Add note** beside an attendance, giving or other figure. Enter the figure and select **Save entries**. For a weather cancellation, enter 0 for each canceled service and explain the closure. A blank figure is still missing. A saved zero still contributes to averages. To change a note, choose **Edit note**, edit or clear the text and save. You can leave the number unchanged. For an automatic reading, choose **Correct** to add a note.
+
+Notes follow the figure in Weekly history and on its Scoreboard card and Coach Mode history. Only staff with Stewardship access see giving notes. A note can contain up to 1,000 characters. Excel updates and automated refreshes keep notes and special-service flags. Changing a note alone leaves the original data source in place.
+
+- **During a normal Sunday time** — Check **Special service** under First or Second Service Attendance, add a note such as “Baptism Sunday” and save. The service stays in the Sunday totals and comparisons.
+- **Outside the normal schedule** — Use **Reporting → Special services → Add service** for a Night of Worship, Christmas Eve or an extra service on a Sunday. Enter the name, date, optional local time, attendance and optional notes. Save a separate entry for each gathering, even if they share a date. All Reporting and Scoreboard viewers can read these notes. Keep financial details in Stewardship.
+
+The Special services tab lists extra gatherings and Sundays marked special. Use **Edit** to correct an entry or remove an additional service. The Sunday attendance group in Weekly history and the Whole Church and Worship scoreboards show extra gatherings through the selected cutoff. Their counts stay separate from regular Sunday attendance and its averages.
+
 ## Creative
 
 Choose **Creative** on Scoreboard to see the last completed calendar month through the selected date. Player features website active users, newsletter open rate, YouTube engagement and net subscriber growth. Coach Mode includes all 34 monthly measures, the source of each report and links to the tracker’s annual audience totals, ranked content and SMS keywords when configured. Month-over-month and same-month-last-year changes use the exact comparison month. Monthly active users can include the same person in different months. Use the tracker’s period report for annual unique audiences.
@@ -72,11 +83,16 @@ From a workstation with Node 22+ and an authenticated Google Cloud CLI, run the 
 
 Provider references are available in the [Google Sheets API](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get), [GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport), [YouTube channel reports](https://developers.google.com/youtube/analytics/channel_reports), [Facebook Page Insights](https://developers.facebook.com/docs/graph-api/reference/insights/), [Instagram account insights](https://developers.facebook.com/documentation/instagram-platform/api-reference/instagram-user/insights) and [Clearstream API](https://api-docs.clearstream.io/).
 
+## Active giving units
+
+In **Reporting → Enter figures → Stewardship**, enter the distinct number of giving units with at least one completed positive gift in the 90 days ending on the selected date. Count a joint unit once. Exclude anonymous and fully refunded gifts. Save a dated count when a reliable report is available. Leave missing dates blank. The Stewardship card uses the latest entry in the selected month, and Coach Mode shows the dated series. Central does not collect donor names.
+
 ## Groups
 
 **Groups** sits between Worship and Children’s Ministry. Player Mode shows unique members, recorded meeting visits and active groups. Whole Church also features unique group members. Coach Mode includes membership records, active groups by Planning Center type, meeting coverage, Small Groups participation and the adult 90-day measure.
 
 - **Unique Group Members** counts each rostered person once across the in-scope active groups, including leaders. **Group Memberships** counts a person once per group. Report the roster on the date it was observed.
+- **New Group Members** counts people observed for the first time since the preceding roster snapshot, including leaders. The first run seeds current and available archived rosters without publishing a count. A private set of keyed identifiers per reporting scope prevents subsequent transfers, second memberships and known rejoiners from counting. A scope change starts a fresh baseline. PCO may lack removed members, and someone who joins and leaves between snapshots may be missed. Treat this as first observed since tracking began.
 - **Group Meeting Attendance** counts recorded visits within a Sunday–Saturday week, including visitor headcounts. A person attending two meetings contributes two visits. Record the cumulative week-to-date total through the selected date, together with meetings having attendance records and eligible non-canceled meetings through that date. Enter zero only when a report establishes zero visits. Missing meetings leave attendance incomplete. Partial-week changes compare reports from the same weekday. Visit changes receive color only when both sides have complete meeting coverage. Monthly and yearly attendance averages use weeks closed on a Saturday in the selected period.
 - **Group Roster vs. Average Worship** divides the unique group roster by the average reported Combined Worship Attendance on Sundays in the same calendar year through the roster date. It compares the size of two populations and can exceed 100%.
 - **Small Groups** is a Planning Center category alongside Campus Studies, Community Groups, Support Groups and Unique Groups. Its 90-day attendee measure deduplicates named people marked present. Its visits also include anonymous visitor counts.
@@ -88,13 +104,41 @@ Every Monday at 6:30 a.m. Chicago time, Central reads Planning Center Groups. It
 
 Groups defaults to the churchwide scope visible to the connected Planning Center account. Set `REPORTING_PCO_GROUP_TYPE_IDS` or `REPORTING_PCO_GROUP_IDS` to limit the scope to the union of the listed categories and groups. The account needs access to every group in scope, its roster, meetings and attendance. Central stores aggregate figures and preserves staff corrections. A week with no recorded attendance shows its meeting coverage and leaves visits blank. **Active Adults in Pointe Groups** still requires the ministry’s adult eligibility review.
 
+## First visits and retention
+
+Open **Reporting → Guest retention** or select **Children’s Ministry** or **Students** in Scoreboard. Player Mode shows weekly and year-to-date first visits plus 30-day returns. Coach Mode adds the first-visit month selector, 60- and 90-day returns and the progression from visits one through five. The default period covers 365 days of first visits. For each window, only people with a complete follow-up period by the selected date enter the denominator. Progression uses the people with 90 complete days. Each step shows the percentage of the preceding step who reached it. The largest drop counts people who did not advance within 90 days. Continued engagement means four or more visits, including one on days 61–90.
+
+The first recorded attendee check-in across available history in the configured rooms and events establishes the first visit. A first visit to a ministry may be from an existing church family. Exclude volunteers, volunteer rooms, label-only guests without profiles and deleted links. Count one person per Chicago date. Students combines Sunday and Wednesday by default. The day filters recalculate first visits within the chosen event. The combined report also shows how many new students have previous Children’s visits and how many students attended both days in the selected week.
+
+**Scoreboard → Guest Engagement** summarizes Plan A Visit submissions over 24 prior weeks and the elapsed portion of the current week. A submission opens a household window through 30 days after the planned date, falling back to the submission date. Additional plans in that window count once. The match uses current PCO household links, with individual matching for absent or ambiguous households. Unmatched plans stay in the denominator. A Children’s or Students attendee check-in from the submission date through the window end is household evidence. It does not confirm the submitting adult attended. Only closed windows contribute to conversion. I’m New and Next Steps show separate, potentially overlapping subsequent online actions. Missing evidence leaves attendance unknown.
+
+The scheduled `centralReportingEngagementSync` runs Mondays and Thursdays at 7:30 a.m. Chicago time using completed local days. It reads the three Check-Ins events and People forms 335256 (Plan A Visit, date field 2428662), 340881 (I’m New) and 324465 (Next Steps). It requires read access to those forms and the relevant household memberships. It processes identities in memory and stores aggregate visit cohorts for the current and two previous years and a dated Plan A Visit summary. New reports require a successful sync. An incomplete read leaves the previous results available with their original date. Check-Ins refreshes independently of People errors. Staff edits to attendance totals cannot alter individual return histories.
+
 ### Children’s Ministry Check-Ins
 
 Open **Scoreboard → Children’s Ministry** to compare Sunday attendance with check-ins for the same Sunday. Report attendance as usual, including adults serving. Central collects **Children’s Ministry Check-Ins** on Mondays at 6:45 a.m. Chicago time from **Kingdom Kids Sunday Morning**. It adds regular and guest check-ins across the child rooms and services. A child checked in to both services contributes twice. Volunteer check-ins and the two volunteer rooms are excluded. Total Sunday continues to use the reported Children’s Ministry Attendance.
 
+**Children’s Volunteer Check-Ins** counts everyone checked in with PCO’s Volunteer category, plus regular and guest check-ins in **Kids Church Assistants (7th grade and up)** and **Children’s Ministry Leader**. Counting only the Volunteer category would miss leaders and assistants recorded as regular attendees in those rooms. Each service counts separately. The volunteer figure is independent of both the child count and the reported attendance total.
+
 Each run revisits the last three completed Sundays. A missing Sunday stays blank. A confirmed zero displays as zero. **Reporting → Weekly history → Sunday attendance** shows the figures together. Use **Correct** on a saved figure when needed. A staff correction takes priority over later automated updates.
 
-The deployed defaults use event `505265` and its twelve child rooms. When rooms change, update `REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS` with the comma-separated IDs of all child classrooms. To change events, set that list together with `REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID`. Set `REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS` to refresh one to eight completed Sundays. The Planning Center account needs read access to the event and its Check-Ins reports.
+The defaults use event `505265`, its twelve child rooms, and volunteer rooms `1046133` and `1046136`. To update volunteer rooms, set `REPORTING_PCO_CHILDREN_CHECK_INS_VOLUNTEER_LOCATION_IDS` to a comma-separated list of room IDs that do not overlap the child classrooms. For a different event, only PCO’s Volunteer category counts unless you supply the volunteer rooms. When rooms change, update `REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS` with the comma-separated IDs of all child classrooms. To change events, set that list together with `REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID`. Set `REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS` to refresh one to eight completed Sundays. The Planning Center account needs read access to the event and its Check-Ins reports.
+
+### Students Check-Ins
+
+**Scoreboard → Students** and the **Students** report group show **Sunday Student Check-Ins** and **Wednesday Student Check-Ins** separately. Central counts regular and guest check-ins across the event’s session times, excluding volunteer check-ins. A student who attends two sessions contributes two visits. These figures do not change Total Sunday. Weekly history uses the actual date in Chicago, including Wednesday evenings that fall on Thursday in UTC. Monthly and annual averages also use the session date.
+
+**Sunday Volunteer Check-Ins** and **Wednesday Volunteer Check-Ins** count the Volunteer category in the corresponding CSM event. Each appears alongside the student figure for its day.
+
+The scheduled `centralReportingStudentCheckInsSync` runs Mondays and Thursdays at 7 a.m. Chicago time. Each run refreshes the latest three completed Sundays and Wednesdays. The defaults are CSM Sunday Morning (`896600`) and CSM Wednesday Night (`675962`). Both use event-wide session totals. Central saves aggregate counts only. A missing session leaves the reading alone, while an explicit zero is a report. **Correct** lets an editor change a collected value. Staff corrections take priority over later refreshes.
+
+To change events, set `REPORTING_PCO_STUDENTS_SUNDAY_CHECK_INS_EVENT_ID` or `REPORTING_PCO_STUDENTS_WEDNESDAY_CHECK_INS_EVENT_ID`. Set `REPORTING_PCO_STUDENTS_CHECK_INS_LOOKBACK_WEEKS` to refresh one to eight completed dates per day. The Planning Center account needs read access to both events and their Check-Ins reports.
+
+### Tracking volunteer participation
+
+The Children’s Ministry and Students tabs show weekly volunteer counts, trends and monthly and yearly averages. In Coach Mode select a volunteer measure to see its dated history. One person serving at two sessions contributes two check-ins, so these counts measure how often people served. Neither ministry’s volunteer check-ins are added to Total Sunday.
+
+When both measures are visible, the volunteer card divides that day’s child or student check-ins by volunteer check-ins. For example, 30 student check-ins and five volunteer check-ins give six student check-ins per volunteer check-in. This reflects the whole day and can vary by room and service. The ratio stays blank when either count is missing, the volunteer count is zero or the two counts come from different attendance configurations. A missing volunteer count from PCO leaves the existing volunteer report untouched.
 
 ## Planning Center People workflow counts
 

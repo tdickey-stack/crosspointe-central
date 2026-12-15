@@ -2,14 +2,15 @@ import React, { useId, useMemo, useState } from 'react';
 import { CREATIVE_BOARD, isCreativeMetricId } from '../../functions/reporting/creative-model.js';
 import {
   boardKey, canFeatureMetric, featuredOnBoard, deriveReportingObservations, isFinanceMetric, isMetricDate, isMetricValue, isReportingDate,
-  planningCenterSource, WHOLE_CHURCH_BOARD,
+  planningCenterSource, studentDays, volunteerAttendance, WHOLE_CHURCH_BOARD,
 } from '../../functions/reporting/model.js';
 import {
-  comparableRosterPoints, comparePeriods, fourSundayComparison, formatValue, groupAttendanceAverage, groupAttendanceCoverage,
+  comparableRosterPoints, comparePeriods, fourSundayComparison, formatValue, weekdayAverage, groupAttendanceCoverage,
   hasCompleteGroupCoverage, isSnapshotMetric as isYtd, lastClosedMonthEnd, monthLabel, previousMonthEnd,
   reportingPeriodKey as periodKey, reportingSunday, timestamp,
   WEEK, weeklyAverage,
 } from './comparisons.mjs';
+import { ReadingNote, ServiceList } from './ReportDetails.jsx';
 import BoardCreator from './BoardCreator.jsx';
 import WorkflowTracking from './WorkflowTracking.jsx';
 import ScoreboardPlacement from './ScoreboardPlacement.jsx';
@@ -20,12 +21,14 @@ import PeriodDetails, { ReadingDelta } from './PeriodComparisons.jsx';
 import { budgetDescriptions, budgetStatus, changeStatus } from './ScoreStatus.jsx';
 import { shiftReportingDays } from './weeks.mjs';
 import './scoreboard.css';
+import { MinistryEngagement, PlanEngagement } from './Engagement.jsx';
 
 const WHOLE_CHURCH_ID = WHOLE_CHURCH_BOARD.toLowerCase();
 const CHILDREN_BOARD_ID = boardKey('Children’s Ministry');
-const BOARD_ORDER = new Map([WHOLE_CHURCH_ID, 'worship', 'groups', "children's ministry"].map((id, order) => [id, order]));
+const GUEST_BOARD = 'guest engagement';
+const BOARD_ORDER = new Map([WHOLE_CHURCH_ID, 'worship', 'groups', "children's ministry", 'students', GUEST_BOARD].map((id, order) => [id, order]));
 const ATTENDANCE = ['total-sunday', 'combined-worship', 'children', 'first-service', 'second-service'];
-const SUNDAY_METRICS = new Set([...ATTENDANCE, 'children-check-ins', 'offering']);
+const SUNDAY_METRICS = new Set([...ATTENDANCE, 'children-check-ins', 'children-volunteers', 'offering']);
 const GIVING = ['offering', 'offering-ytd', 'budget-ytd'];
 const DATE_OPTIONS = { month: 'short', day: 'numeric', timeZone: 'UTC' };
 const shortDate = new Intl.DateTimeFormat('en-US', DATE_OPTIONS);
@@ -55,6 +58,9 @@ function groupScoreboards(metrics, configs) {
       boards.get(id).metrics.push(metric);
       added.add(id);
     }
+  }
+  if (metrics.some(({ id }) => id === 'children-check-ins') && !boards.has(GUEST_BOARD)) {
+    boards.set(GUEST_BOARD, { id: GUEST_BOARD, label: 'Guest Engagement', metrics: [], explicit: true });
   }
   return boards;
 }
@@ -289,8 +295,8 @@ function readingComparisons(point, metric, series, cutoff, today, weeklyBaseline
   }
   if (period === 'week') {
     if (!rolling && baseline !== 'week' && point.date <= today) {
-      const average = groupAttendance
-        ? groupAttendanceAverage(comparablePoints, comparisonDate, baseline, weekday(point.date))
+      const average = groupAttendance || studentDays.has(metric.id)
+        ? weekdayAverage(comparablePoints, comparisonDate, baseline, weekday(point.date))
         : weeklyAverage(comparablePoints, comparisonDate, baseline, today);
       if (average.value != null && (!groupAttendance || average.reported > 1)) {
         const year = average.start.slice(0, 4);
@@ -399,6 +405,7 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline, size 
               <div key={id}>
                 <dt>{metric.name}</dt>
                 <ReportedValue definition colorTrend={!total} {...{ point, metric, series, cutoff, today, weeklyBaseline }} />
+                {(point?.note || point?.special) && <dd className="rp-detail-note"><ReadingNote row={point} /></dd>}
               </div>
             );
           })}
@@ -409,31 +416,56 @@ function AttendancePanel({ metrics, series, cutoff, today, weeklyBaseline, size 
   );
 }
 
-function MetricCard({ metric, series, cutoff, today, weeklyBaseline, size, compareChildren }) {
+function VolunteerRatio({ point, attendeePoints }) {
+  if (!point?.value || !attendeePoints) return null;
+  const attendees = attendeePoints.find(({ date }) => date === point.date);
+  // A configuration change can preserve an earlier event’s reading on the same date.
+  if (!attendees || attendees.scopeKey !== point.attendanceScopeKey) return null;
+  const label = attendees.metricId === 'children-check-ins' ? 'child' : 'student';
+  const ratio = formatValue(attendees.value / point.value, 'count');
+  return (
+    <span className="scoreboard-volunteer-ratio">
+      <b>{ratio}</b>{' '}{label} {ratio === '1' ? 'check-in' : 'check-ins'} per volunteer check-in
+    </span>
+  );
+}
+
+function MetricCard({ metric, series, cutoff, today, weeklyBaseline, size, compareChildren, attendeePoints }) {
   const reading = currentReading(metric, series, cutoff, today);
   const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
   const weeklyGiving = metric.id === 'offering';
   const childrenCheckIns = metric.id === 'children-check-ins';
+  const volunteer = volunteerAttendance.has(metric.id);
+  const student = studentDays.has(metric.id);
+  const session = student && shiftReportingDays(reportingSunday(cutoff), studentDays.get(metric.id));
+  const previousSession = student && !reading && session >= cutoff
+    ? series.get(metric.id)?.find(({ date }) => date === shiftReportingDays(session, -7)) : null;
   const sunday = childrenCheckIns ? reportingSunday(cutoff) : '';
   const groupAttendance = metric.id === 'group-attendance';
   const priorGroupWeek = groupAttendance && !reading ? previousCompletedGroupWeek(series, cutoff, today) : undefined;
   const point = reading ?? priorGroupWeek;
   const compact = size === 'compact';
   const trendTitle = closedMonth ? 'Monthly trend' : weeklyGiving ? 'Giving trend'
-    : groupAttendance ? 'Group attendance trend' : size === 'expanded' && 'Reported trend';
+    : volunteer ? 'Volunteer check-in trend' : student ? 'Check-in trend' : groupAttendance ? 'Group attendance trend' : size === 'expanded' && 'Reported trend';
   const trend = closedMonth ? creativeHistory(series, metric.id, closedMonth)
     : ATTENDANCE.includes(metric.id) ? recentSundayAttendance(series, metric.id, cutoff)
     : trendTitle && historyFor(series, metric.id, cutoff).slice(size === 'expanded' ? -24 : -12);
   return (
     <article className={'scoreboard-card scoreboard-metric' + (closedMonth ? ' scoreboard-creative-metric' : '')}>
-      {!closedMonth && <div className="scoreboard-metric-caption">{childrenCheckIns ? planningCenterSource(metric)
+      {!closedMonth && <div className="scoreboard-metric-caption">{childrenCheckIns || student || volunteer ? planningCenterSource(metric)
         : priorGroupWeek ? 'Latest completed week' : weeklyGiving ? 'Sunday report' : cadenceLabel(metric)}</div>}
       <h3>{metric.name}</h3>
       {compact ? <strong><Value point={point} unit={metric.unit} /></strong>
         : <ReportedValue {...{ point, metric, series, today, weeklyBaseline }} cutoff={priorGroupWeek?.date ?? cutoff} />}
       {closedMonth ? <small><time dateTime={closedMonth}>{monthLabel(closedMonth)}</time>{!point && ' · Not reported'}</small>
         : childrenCheckIns ? <small><time dateTime={sunday}>Sunday · {dateLabel(sunday)}</time>{point ? ' · Children only' : ' · Not reported'}</small>
+        : student && !point ? <small><time dateTime={session}>{dateLabel(session)}</time>
+          {session > cutoff ? ' · Upcoming' : ' · Not reported'}
+          {previousSession && <span className="rp-prior-session">Last week · {formatValue(previousSession.value, 'count')} on {dateLabel(previousSession.date)}</span>}
+        </small>
         : groupAttendance ? <GroupAttendanceReport point={point} series={series} /> : <small><ReadingDate point={point} /></small>}
+      <ReadingNote row={point} />
+      {!compact && volunteer && <VolunteerRatio point={point} attendeePoints={attendeePoints} />}
       {compareChildren && <ChildrenAttendanceComparison series={series} sunday={sunday} />}
       {!compact && metric.description && <p className="scoreboard-metric-description">{metric.description}</p>}
       {!compact && trendTitle && (!closedMonth || trend.length > 1) && (
@@ -492,6 +524,8 @@ function GivingCard({ actual, budget, actualMetric, budgetMetric, series, cutoff
       )}
       </>}
       <small><ReadingDate point={actual} /></small>
+      {actual.note && <ReadingNote row={{ note: 'Offering · ' + actual.note }} />}
+      {budget.note && <ReadingNote row={{ note: 'Budget · ' + budget.note }} />}
       {size === 'expanded' && <div className="scoreboard-metric-trend">
         <h4>Giving this year</h4>
         <Trend points={historyFor(series, actualMetric.id, cutoff).filter(({ date }) => date.startsWith(cutoff.slice(0, 4)))} metric={actualMetric} />
@@ -519,12 +553,14 @@ function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline, bo
   });
   for (const metric of [...givingCards, ...cards]) {
     const paired = comparison && metric === actualMetric;
+    const attendeeId = volunteerAttendance.get(metric.id);
+    const attendeePoints = attendeeId && featured.some(({ id }) => id === attendeeId) ? series.get(attendeeId) : null;
     modules.push({
       id: 'metric:' + metric.id, label: paired ? 'Giving vs. budget' : metric.name,
-      w: GIVING.includes(metric.id) ? 3 : 2, h: 2,
+      w: GIVING.includes(metric.id) || studentDays.has(metric.id) ? 3 : 2, h: 2,
       render: (size) => paired
         ? <GivingCard {...{ actualMetric, budgetMetric, series, cutoff, today, size }} {...comparison} />
-        : <MetricCard {...{ metric, series, cutoff, today, weeklyBaseline, size }}
+        : <MetricCard {...{ metric, series, cutoff, today, weeklyBaseline, size, attendeePoints }}
           compareChildren={compareChildren && metric.id === 'children-check-ins'} />,
     });
   }
@@ -533,7 +569,7 @@ function PlayerBoard({ metrics, series, cutoff, today, board, weeklyBaseline, bo
   return <GridDashboard modules={modules} label={board} boardConfig={boardConfig} onSave={canArrange ? onWrite : null} />;
 }
 
-function MetricHistory({ metric, series, cutoff, today, compareChildren }) {
+function MetricHistory({ metric, series, cutoff, today, compareChildren, attendeePoints }) {
   const closedMonth = isCreativeMetricId(metric.id) && lastClosedMonthEnd(cutoff, today);
   const points = closedMonth ? creativeHistory(series, metric.id, closedMonth)
     : historyFor(series, metric.id, cutoff).filter(({ date }) => date.startsWith(cutoff.slice(0, 4)));
@@ -558,8 +594,10 @@ function MetricHistory({ metric, series, cutoff, today, compareChildren }) {
                 {[...points].reverse().map((point) => (
                   <tr key={point.date}>
                     <th scope="row"><time dateTime={point.date}>{dateLabel(point.date)}</time></th>
-                    <td><Value point={point} unit={metric.unit} /></td>
-                    <td>{point.source || '—'}</td>
+                    <td><Value point={point} unit={metric.unit} />
+                      {attendeePoints && <VolunteerRatio point={point} attendeePoints={attendeePoints} />}
+                    </td>
+                    <td>{point.source || '—'}<ReadingNote row={point} /></td>
                   </tr>
                 ))}
               </tbody>
@@ -575,6 +613,8 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
   const [selected, setSelected] = useState('');
   const current = metrics.find(({ id }) => id === selected) ?? metrics.find(({ id }) => id === 'total-sunday') ?? metrics[0];
   if (!current) return <p className="scoreboard-card scoreboard-empty">No metrics are configured for this scoreboard.</p>;
+  const attendeeId = volunteerAttendance.get(current.id);
+  const attendeePoints = attendeeId && metrics.some(({ id }) => id === attendeeId) ? series.get(attendeeId) : null;
   const compareChildren = boardId === CHILDREN_BOARD_ID && ['children', 'children-check-ins'].includes(current.id) &&
     ['children', 'children-check-ins'].every((id) => metrics.some((metric) => metric.id === id));
   return (
@@ -603,7 +643,7 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
         {onWrite && canFeatureMetric(access, current) && (
           <ScoreboardPlacement key={`placement-${current.id}`} metric={current} onWrite={onWrite} onViewPlayer={onViewPlayer} />
         )}
-        <MetricHistory key={`history-${current.id}`} {...{ metric: current, series, cutoff, today, compareChildren }} />
+        <MetricHistory key={`history-${current.id}`} {...{ metric: current, series, cutoff, today, compareChildren, attendeePoints }} />
         {creativeSources.length > 0 && (
           <nav className="scoreboard-source-reports" aria-label="Creative tracker reports">
             <h3>Creative tracker</h3>
@@ -617,7 +657,7 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [] }) {
+export default function Scoreboard({ metrics = [], observations = [], services = [], engagement = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [] }) {
   const [selectedBoard, setSelectedBoard] = useState('');
   const [view, setView] = useState('player');
   const [weeklyBaseline, setWeeklyBaseline] = useState('four-week');
@@ -631,6 +671,9 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
   if (!board || !isReportingDate(selectedDate)) return <p className="scoreboard-card scoreboard-empty">No scoreboard data is available.</p>;
   const visibleBoards = boards.filter((item) => view === 'coach' || item.explicit || item.id === WHOLE_CHURCH_ID ||
     item.id === board.id || item.metrics.some((metric) => featuredOnBoard(metric, item.label)));
+  const start = reportingSunday(selectedDate);
+  const extra = [WHOLE_CHURCH_ID, 'worship'].includes(board.id) ?
+    services.filter(({ date }) => date >= start && date <= selectedDate) : [];
   const hasSundayMetrics = board.metrics.some((metric) => featuredOnBoard(metric, board.label) && SUNDAY_METRICS.has(metric.id));
   const creativeMonth = board.id === CREATIVE_BOARD.toLowerCase() && board.metrics.some(({ id }) => isCreativeMetricId(id))
     && lastClosedMonthEnd(selectedDate, today);
@@ -665,14 +708,24 @@ export default function Scoreboard({ metrics = [], observations = [], selectedDa
           </select>
         </label>
       )}
-      {view === 'coach' && access?.manage && onWrite && <details className="scoreboard-workflow-setup" key={'workflow-' + board.id}>
+      {extra.length > 0 && (
+        <section className="rp-panel rp-special-services">
+          <h2>Special services</h2>
+          <p>Attendance is separate from Sunday totals and averages.</p>
+          <ServiceList services={extra} />
+        </section>
+      )}
+      {board.id === GUEST_BOARD && <PlanEngagement reports={engagement} cutoff={selectedDate} detail={view === 'coach'} />}
+      {[CHILDREN_BOARD_ID, 'students'].includes(board.id) &&
+        <MinistryEngagement key={'visits-' + board.id} reports={engagement} cutoff={selectedDate} students={board.id === 'students'} detail={view === 'coach'} />}
+      {view === 'coach' && board.metrics.length > 0 && access?.manage && onWrite && <details className="scoreboard-workflow-setup" key={'workflow-' + board.id}>
         <summary>Planning Center workflows</summary>
         <WorkflowTracking metrics={visibleMetrics} access={access} onWrite={onWrite} ministry={board.label} />
       </details>}
-      {view === 'coach' && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} today={today}
+      {view === 'coach' && board.metrics.length > 0 && <CoachBoard key={board.id} metrics={board.metrics} series={series} cutoff={selectedDate} today={today}
         access={access} onWrite={onWrite} boardId={board.id} creativeSources={creativeMonth ? creativeSources : []}
         onViewPlayer={(label) => { setSelectedBoard(boardKey(label)); setView('player'); }} />}
-      {view === 'player' && <PlayerBoard key={board.id} boardConfig={boardConfigs.find((item) => boardKey(item.label) === board.id)}
+      {view === 'player' && board.metrics.length > 0 && <PlayerBoard key={board.id} boardConfig={boardConfigs.find((item) => boardKey(item.label) === board.id)}
         access={access} onWrite={onWrite} metrics={board.metrics} series={series} cutoff={selectedDate} today={today} board={board.label} weeklyBaseline={weeklyBaseline} />}
     </section>
   );

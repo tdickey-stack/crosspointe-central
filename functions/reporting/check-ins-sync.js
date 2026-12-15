@@ -5,10 +5,17 @@ import {currentReportingDate} from "./calendar.js";
 import {createReportingStore} from "./store.js";
 
 // Kingdom Kids Sunday Morning, with Nursery, Preschool, and grades 1–6.
-// The two volunteer rooms and the children's classroom folders are excluded.
+// Child attendance uses classroom leaves. These ministry rooms also register
+// volunteers using regular and guest check-ins.
 const defaultEventId = "505265";
 const defaultLocationIds = "1046102,1046111,1046115,1046116,1046117,1046118," +
   "1046125,1046128,1046129,1046130,1046131,1046132";
+const defaultVolunteerLocationIds = "1046133,1046136";
+// CSM Sunday Morning and CSM Wednesday Night use event-wide check-ins.
+const studentEvents = new Map([
+  ["sunday", {defaultId: "896600", weekday: 0}],
+  ["wednesday", {defaultId: "675962", weekday: 3}],
+]);
 const apiOrigin = "https://api.planningcenteronline.com";
 const numericId = /^[1-9]\d*$/;
 const timestamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)$/;
@@ -16,36 +23,55 @@ const pageSize = 100;
 const maxPages = 100;
 const incomplete = "Planning Center Check-Ins returned incomplete data.";
 
-function scope(eventId, locationIds, lookbackWeeks) {
-  const event = String(eventId ?? "").trim() || defaultEventId;
+function configuredEventId(eventId, defaultId, name) {
+  const event = String(eventId ?? "").trim() || defaultId;
   if (!numericId.test(event)) {
-    throw new Error("REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID must be a " +
-      "positive numeric ID.");
+    throw new Error(`${name} must be a positive numeric ID.`);
   }
+  return event;
+}
+
+function configuredWeeks(lookbackWeeks, name) {
+  const weeks = String(lookbackWeeks ?? "").trim() || "3";
+  if (!/^[1-8]$/.test(weeks)) throw new Error(`${name} must be 1 to 8.`);
+  return Number(weeks);
+}
+
+function childrenScope(eventId, locationIds, volunteerLocationIds,
+    lookbackWeeks) {
+  const event = configuredEventId(eventId, defaultEventId,
+      "REPORTING_PCO_CHILDREN_CHECK_INS_EVENT_ID");
   const locations = String(locationIds ?? "").trim() ||
     (event === defaultEventId ? defaultLocationIds : "");
-  const ids = locations.split(",").map((id) => id.trim());
-  if (ids.some((id) => !numericId.test(id))) {
+  const childRooms = new Set(locations.split(",").map((id) => id.trim()));
+  if ([...childRooms].some((id) => !numericId.test(id))) {
     throw new Error("REPORTING_PCO_CHILDREN_CHECK_INS_LOCATION_IDS needs " +
       "comma-separated positive numeric IDs for the event's child rooms.");
   }
-  const weeks = String(lookbackWeeks ?? "").trim() || "3";
-  if (!/^[1-8]$/.test(weeks)) {
-    throw new Error("REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS " +
-      "must be 1 to 8.");
+  const volunteers = String(volunteerLocationIds ?? "").trim() ||
+    (event === defaultEventId ? defaultVolunteerLocationIds : "");
+  const volunteerRooms = new Set(volunteers ?
+    volunteers.split(",").map((id) => id.trim()) : []);
+  if ([...volunteerRooms].some((id) => !numericId.test(id) ||
+      childRooms.has(id))) {
+    throw new Error("REPORTING_PCO_CHILDREN_CHECK_INS_VOLUNTEER_LOCATION_IDS " +
+      "needs comma-separated positive numeric IDs outside the child rooms.");
   }
-  return {event, locations: new Set(ids), weeks: Number(weeks)};
+  const weeks = configuredWeeks(lookbackWeeks,
+      "REPORTING_PCO_CHILDREN_CHECK_INS_LOOKBACK_WEEKS");
+  return {event, childRooms, volunteerRooms, weeks};
 }
 
-function completeSundays(now, weeks) {
+function completedDates(now, weekday, weeks) {
   const date = new Date(currentReportingDate(now) + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() - (date.getUTCDay() || 7));
-  const sundays = [];
+  const daysBack = (date.getUTCDay() + 7 - weekday) % 7 || 7;
+  date.setUTCDate(date.getUTCDate() - daysBack);
+  const dates = [];
   for (let week = 0; week < weeks; week++) {
-    sundays.push(date.toISOString().slice(0, 10));
+    dates.push(date.toISOString().slice(0, 10));
     date.setUTCDate(date.getUTCDate() - 7);
   }
-  return sundays;
+  return dates;
 }
 
 function endpoint(path, query = {}) {
@@ -90,11 +116,11 @@ function assertNextPage(next, url, offset) {
   }
 }
 
-async function* pages(fetchPage, url, type) {
+async function* pages(fetchPage, url, type, pageLimit = maxPages) {
   url.searchParams.set("per_page", String(pageSize));
   const seen = new Set();
   let total;
-  for (let index = 0; index < maxPages; index++) {
+  for (let index = 0; index < pageLimit; index++) {
     const page = await request(fetchPage, url);
     const expected = page?.meta?.total_count;
     if (!Array.isArray(page?.data) || page.data.length > pageSize ||
@@ -137,23 +163,30 @@ function locationKinds(records) {
   return kinds;
 }
 
-async function confirmScope(fetchPage, event, locations) {
-  const path = "events/" + event;
-  const response = await request(fetchPage, endpoint(path, {
+async function confirmEvent(fetchPage, event) {
+  const response = await request(fetchPage, endpoint(`events/${event}`, {
     "fields[Event]": "archived_at",
   }));
   if (!isResource(response?.data, "Event") || response.data.id !== event ||
       response.data.attributes?.archived_at !== null) {
     throw new Error("Planning Center did not confirm the Check-Ins event.");
   }
+}
+
+async function confirmRooms(fetchPage, event, childRooms, volunteerRooms) {
   const rooms = new Map();
-  const url = endpoint(path + "/locations", {"fields[Location]": "kind"});
+  const url = endpoint(`events/${event}/locations`, {
+    "fields[Location]": "kind",
+  });
   for await (const {data} of pages(fetchPage, url, "Location")) {
     for (const [id, kind] of locationKinds(data)) rooms.set(id, kind);
   }
-  for (const id of locations) {
-    if (rooms.get(id) !== "Location") {
-      throw new Error("Planning Center did not confirm the child rooms.");
+  for (const [label, ids] of [["child", childRooms],
+    ["volunteer", volunteerRooms]]) {
+    for (const id of ids) {
+      if (rooms.get(id) !== "Location") {
+        throw new Error(`Planning Center did not confirm the ${label} rooms.`);
+      }
     }
   }
   return rooms;
@@ -164,6 +197,13 @@ function readCounts(record) {
   if (![regular, guest].every((count) =>
     Number.isSafeInteger(count) && count >= 0)) throw new Error(incomplete);
   return {regular, guest};
+}
+
+function readVolunteerCount(time) {
+  const count = time.attributes?.volunteer_count;
+  if (count === undefined) return null;
+  if (!Number.isSafeInteger(count) || count < 0) throw new Error(incomplete);
+  return count;
 }
 
 function addCounts(total, counts) {
@@ -224,7 +264,7 @@ function includedSessions(page, event, dates) {
     seen.add(time.id);
     parent.times.push({time, date: sessionDate(time)});
   }
-  const sundayTimes = [];
+  const matchingTimes = [];
   for (const {period, links, times} of periods.values()) {
     if (links && links.length !== times.length) throw new Error(incomplete);
     const relevant = times.filter(({date}) => dates.has(date));
@@ -239,12 +279,13 @@ function includedSessions(page, event, dates) {
         throw new Error("Planning Center Check-Ins counts did not reconcile.");
       }
     }
-    sundayTimes.push(...relevant);
+    matchingTimes.push(...relevant);
   }
-  return sundayTimes;
+  return matchingTimes;
 }
 
-async function childSessionCount(fetchPage, time, selectedRooms, liveRooms) {
+async function childSessionCounts(fetchPage, time, childRooms, volunteerRooms,
+    liveRooms) {
   const url = endpoint(`event_times/${time.id}/location_event_times`, {
     "include": "location",
     "fields[Location]": "kind",
@@ -252,7 +293,8 @@ async function childSessionCount(fetchPage, time, selectedRooms, liveRooms) {
   });
   const roomIds = new Set();
   const total = {regular: 0, guest: 0};
-  const children = {regular: 0, guest: 0};
+  let attendance = 0;
+  let roomVolunteers = 0;
   for await (const page of pages(fetchPage, url, "LocationEventTime")) {
     const kinds = locationKinds(page.included ?? []);
     for (const record of page.data) {
@@ -260,7 +302,8 @@ async function childSessionCount(fetchPage, time, selectedRooms, liveRooms) {
       const kind = kinds.get(location?.id) ?? liveRooms.get(location?.id);
       if (!isResource(location, "Location") || !kind ||
           roomIds.has(location.id) ||
-          (selectedRooms.has(location.id) && kind !== "Location")) {
+          ((childRooms.has(location.id) || volunteerRooms.has(location.id)) &&
+            kind !== "Location")) {
         throw new Error(incomplete);
       }
       roomIds.add(location.id);
@@ -268,55 +311,132 @@ async function childSessionCount(fetchPage, time, selectedRooms, liveRooms) {
       if (kind === "Folder") continue;
       const counts = readCounts(record);
       addCounts(total, counts);
-      if (selectedRooms.has(location.id)) addCounts(children, counts);
+      if (childRooms.has(location.id)) {
+        attendance += counts.regular + counts.guest;
+      }
+      if (volunteerRooms.has(location.id)) {
+        roomVolunteers += counts.regular + counts.guest;
+      }
     }
   }
   // A closed or unused room may have no row. Account for every attendee
   // against the session total before treating any absent room as empty.
   confirmCounts(total, readCounts(time));
-  return children.regular + children.guest;
+  return {attendance, roomVolunteers};
 }
 
-export async function syncChildrenCheckIns({firestore, fetchPage, eventId,
-  locationIds, lookbackWeeks, now = new Date()} = {}) {
-  const {event, locations, weeks} = scope(eventId, locationIds, lookbackWeeks);
-  const sundays = completeSundays(now, weeks);
-  const scopeKey = createHash("sha256").update(JSON.stringify({
-    event, locations: [...locations].sort(),
-  })).digest("hex");
-  const liveRooms = await confirmScope(fetchPage, event, locations);
-  const oldestUtcDate = sundays.at(-1) + "T00:00:00Z";
+async function collectCounts(fetchPage, event, reportDates, now, countSession) {
+  const oldestUtcDate = reportDates.at(-1) + "T00:00:00Z";
   const url = endpoint(`events/${event}/event_periods`, {
     "include": "event_times",
-    // Include periods that started earlier but have a Sunday session.
+    // A period may start before its session on a reporting date.
     "where[ends_at][gte]": oldestUtcDate,
     "where[starts_at][lt]": new Date(now).toISOString(),
     "fields[EventPeriod]":
       "starts_at,regular_count,guest_count,event,event_times",
     "fields[EventTime]":
-      "starts_at,regular_count,guest_count,event,event_period",
+      "starts_at,regular_count,guest_count,volunteer_count,event,event_period",
   });
   const values = new Map();
-  const dates = new Set(sundays);
+  const dates = new Set(reportDates);
   const seenTimes = new Set();
   for await (const page of pages(fetchPage, url, "EventPeriod")) {
     for (const {time, date} of includedSessions(page, event, dates)) {
       if (seenTimes.has(time.id)) throw new Error(incomplete);
       seenTimes.add(time.id);
-      const value = (values.get(date) ?? 0) +
-        await childSessionCount(fetchPage, time, locations, liveRooms);
-      if (!Number.isSafeInteger(value)) throw new Error(incomplete);
-      values.set(date, value);
+      const previous = values.get(date) ?? {attendance: 0, volunteers: 0};
+      const sessionVolunteers = readVolunteerCount(time);
+      const session = await countSession(time);
+      const attendance = previous.attendance + session.attendance;
+      const volunteers = previous.volunteers === null ||
+        sessionVolunteers === null ? null :
+        previous.volunteers + sessionVolunteers + (session.roomVolunteers ?? 0);
+      if (!Number.isSafeInteger(attendance) ||
+          (volunteers !== null && !Number.isSafeInteger(volunteers))) {
+        throw new Error(incomplete);
+      }
+      values.set(date, {attendance, volunteers});
     }
   }
+  return values;
+}
+
+async function saveWeeks(dates, values, saveAttendance, saveVolunteers) {
+  const weeks = [];
+  for (const date of dates) {
+    const counts = values.get(date);
+    const status = counts ? await saveAttendance(date, counts.attendance) :
+      "missing";
+    const volunteerStatus = counts?.volunteers != null ?
+      await saveVolunteers(date, counts.volunteers) : "missing";
+    weeks.push({date, status, volunteerStatus});
+  }
+  return {status: "synced", weeks};
+}
+
+export async function syncChildrenCheckIns({firestore, fetchPage, eventId,
+  locationIds, volunteerLocationIds, lookbackWeeks, now = new Date()} = {}) {
+  const {event, childRooms, volunteerRooms, weeks} = childrenScope(eventId,
+      locationIds, volunteerLocationIds, lookbackWeeks);
+  const sundays = completedDates(now, 0, weeks);
+  const volunteerMetricId = "children-volunteers";
+  const scopeKey = createHash("sha256").update(JSON.stringify({
+    event, locations: [...childRooms].sort(),
+  })).digest("hex");
+  const volunteerScopeKey = createHash("sha256").update(JSON.stringify({
+    metricId: volunteerMetricId, event, locations: [...volunteerRooms].sort(),
+  })).digest("hex");
+  await confirmEvent(fetchPage, event);
+  const liveRooms = await confirmRooms(fetchPage, event, childRooms,
+      volunteerRooms);
+  const values = await collectCounts(fetchPage, event, sundays, now,
+      (time) => childSessionCounts(fetchPage, time, childRooms, volunteerRooms,
+          liveRooms));
 
   const store = createReportingStore(firestore);
-  const saved = [];
-  for (const date of sundays) {
-    const status = values.has(date) ? await store.saveChildrenCheckIns({
-      date, value: values.get(date), scopeKey,
-    }) : "missing";
-    saved.push({date, status});
-  }
-  return {status: "synced", weeks: saved};
+  return saveWeeks(sundays, values,
+      (date, value) => store.saveChildrenCheckIns({date, value, scopeKey}),
+      (date, value) => store.saveVolunteerCheckIns({
+        metricId: volunteerMetricId, date, value, scopeKey: volunteerScopeKey,
+        attendanceScopeKey: scopeKey,
+      }));
 }
+
+export async function syncStudentCheckIns({firestore, fetchPage, day, eventId,
+  lookbackWeeks, now = new Date()} = {}) {
+  const settings = studentEvents.get(day);
+  if (!settings) {
+    throw new Error("Choose Sunday or Wednesday student check-ins.");
+  }
+  const event = configuredEventId(eventId, settings.defaultId,
+      `REPORTING_PCO_STUDENTS_${day.toUpperCase()}_CHECK_INS_EVENT_ID`);
+  const weeks = configuredWeeks(lookbackWeeks,
+      "REPORTING_PCO_STUDENTS_CHECK_INS_LOOKBACK_WEEKS");
+  const dates = completedDates(now, settings.weekday, weeks);
+  const metricId = `students-${day}`;
+  const volunteerMetricId = `${metricId}-volunteers`;
+  const scopeKey = createHash("sha256").update(JSON.stringify({
+    event, day,
+  })).digest("hex");
+  const volunteerScopeKey = createHash("sha256").update(JSON.stringify({
+    metricId: volunteerMetricId, event, day,
+  })).digest("hex");
+  await confirmEvent(fetchPage, event);
+  const values = await collectCounts(fetchPage, event, dates, now, (time) => {
+    const {regular, guest} = readCounts(time);
+    return {attendance: regular + guest};
+  });
+
+  const store = createReportingStore(firestore);
+  return saveWeeks(dates, values,
+      (date, value) => store.saveStudentCheckIns({
+        metricId, date, value, scopeKey,
+      }),
+      (date, value) => store.saveVolunteerCheckIns({
+        metricId: volunteerMetricId, date, value, scopeKey: volunteerScopeKey,
+        attendanceScopeKey: scopeKey,
+      }));
+}
+
+export {childrenScope, confirmEvent, confirmRooms, configuredEventId, endpoint,
+  isResource, pages, sessionDate, studentEvents};

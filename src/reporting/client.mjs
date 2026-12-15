@@ -1,3 +1,4 @@
+import { observationDetails, serviceChange } from '../../functions/reporting/report-details.js';
 import { exampleWorkflows, previewWorkflowTracking } from './workflow-preview.mjs';
 import { boardLabel, boardModules, validBoardItems } from '../../functions/reporting/board-model.js';
 import { isCreativeMetricId } from '../../functions/reporting/creative-model.js';
@@ -12,6 +13,7 @@ import {
   isMetricValue,
   MAX_SAVE_ENTRIES,
   reportingMetricAliases,
+  volunteerAttendance,
 } from '../../functions/reporting/model.js';
 
 const localHosts = ['localhost', '127.0.0.1', '[::1]'];
@@ -72,8 +74,17 @@ function exampleData() {
       revision: 1,
     })),
   );
-  for (const [date, value] of [['2026-11-15', 62], ['2026-11-22', 60], ['2026-11-29', 63]]) {
-    observations.push({ metricId: 'children-check-ins', date, value, source: 'Illustrative Check-Ins data', revision: 1 });
+  for (const [date, metricId, attendees, volunteers] of [
+    ['2026-11-08', 'children-check-ins', 61, 14], ['2026-11-15', 'children-check-ins', 62, 16],
+    ['2026-11-22', 'children-check-ins', 60, 13], ['2026-11-29', 'children-check-ins', 63, 15],
+    ['2026-11-08', 'students-sunday', 16, 3], ['2026-11-11', 'students-wednesday', 27, 5],
+    ['2026-11-15', 'students-sunday', 17, 4], ['2026-11-18', 'students-wednesday', 32, 6],
+    ['2026-11-22', 'students-sunday', 18, 3], ['2026-11-25', 'students-wednesday', 29, 4],
+    ['2026-11-29', 'students-sunday', 21, 4], ['2026-12-02', 'students-wednesday', 34, 5],
+  ]) {
+    const fields = { date, source: 'Illustrative Check-Ins data', revision: 1 };
+    observations.push({ ...fields, metricId, value: attendees },
+      { ...fields, metricId: metricId === 'children-check-ins' ? 'children-volunteers' : metricId + '-volunteers', value: volunteers });
   }
   observations.push({
     metricId: 'baptisms',
@@ -82,6 +93,7 @@ function exampleData() {
     source: 'Preview',
     revision: 1,
   });
+  observations.push({ metricId: 'active-donors', date: '2026-12-01', value: 186, source: 'Example giving data', revision: 1 });
   for (const [metricId, value] of [
     ['offering-ytd', 950000],
     ['budget-ytd', 1000000],
@@ -96,7 +108,7 @@ function exampleData() {
   }
   for (const [date, values] of [
     ['2026-11-02', { 'group-members': 215, 'groups-active': 17, 'group-memberships': 260 }],
-    ['2026-12-01', { 'group-members': 231, 'groups-active': 18, 'group-memberships': 283,
+    ['2026-12-01', { 'group-members': 231, 'group-new-members': 6, 'groups-active': 18, 'group-memberships': 283,
       'groups-type-small': 7, 'groups-type-campus': 5, 'groups-type-community': 3,
       'groups-type-support': 2, 'groups-type-unique': 1, 'groups-small-members': 72,
       'groups-small-memberships': 81 }],
@@ -132,6 +144,10 @@ function readSavedExample(saved) {
   for (const metric of BUILTIN_METRICS) {
     if (!existing.has(metric.id)) data.metrics.push({ ...metric, revision: 0 });
   }
+  if (!privateHistory && [...volunteerAttendance.keys()].some((id) => !existing.has(id))) {
+    data.observations.push(...exampleData().observations.filter(({ metricId }) =>
+      volunteerAttendance.has(metricId) && !existing.has(metricId)));
+  }
   return data;
 }
 function readExample() {
@@ -165,16 +181,38 @@ const demoAccess = {
   financeEdit: true,
 };
 
+function sampleEngagement(year) {
+  if (privateHistory || year !== '2026') return [];
+  const cohorts = ['children', 'students', 'sunday', 'wednesday'].flatMap((scope, index) =>
+    ['2026-07-05', '2026-08-09', '2026-09-06', '2026-10-11', '2026-11-29'].map((date, i) => {
+      const first = [9, 7, 4, 3][index] + (index === 3 ? 0 : i);
+      const count = (rate) => Math.floor(first * rate);
+      const day = new Date(date);
+      if (scope === 'wednesday') day.setUTCDate(day.getUTCDate() + 3);
+      return { scope, date: day.toISOString().slice(0, 10), first, d30: count(.45), d60: count(.6),
+        d90: count(.72), third: count(.52), fourth: count(.34), fifth: count(.25),
+        engaged: count(.27), returns: count(2.4), fromChildren: scope === 'students' ? 1 : 0 };
+    }));
+  return [{ through: '2026-12-03', cohorts, crossover: [{ date: '2026-11-29', sunday: 8, wednesday: 21, both: 13 }] },
+    { date: '2026-12-03', plans: [
+      { date: '2026-10-04', planned: 7, matched: 7, checkIns: 3, imNew: 2, nextSteps: 1, eligible: 7, converted: 3 },
+      { date: '2026-10-11', planned: 5, matched: 4, checkIns: 3, imNew: 3, nextSteps: 1, eligible: 5, converted: 3 },
+      { date: '2026-11-29', planned: 6, matched: 6, checkIns: 2, imNew: 1, nextSteps: 0, eligible: 0, converted: 0 },
+    ] }];
+}
+
 export function exampleClient() {
   return {
     async load(year) {
-      const { metrics, observations, boardConfigs = [] } = readExample();
+      const { metrics, observations, services = [], boardConfigs = [] } = readExample();
       const rows = observations.filter((row) =>
         row.date.startsWith(year + '-'),
       );
       return {
         metrics,
         observations: [...rows, ...deriveReportingObservations(rows)],
+        services: services.filter((service) => service.date?.startsWith(year + '-')),
+        engagement: sampleEngagement(year),
         access: demoAccess,
         boardConfigs,
         creativeSources: creativeTrackerSources(privateHistory?.creativeTrackerId),
@@ -205,6 +243,15 @@ export function exampleClient() {
         if (current) Object.assign(current, board);
         else configs.push(board);
         result = { board };
+      } else if (request.action === 'service') {
+        const service = serviceChange(request.service);
+        const services = data.services ||= [];
+        const previous = services.find(({ id }) => id === service.id);
+        if (previous?.removed || (previous?.revision ?? 0) !== request.service.expectedRevision) {
+          throw Object.assign(Error('This service changed. Review the latest report and try again.'), { status: 409 });
+        }
+        data.services = [...services.filter((row) => row !== previous), service];
+        result = { service };
       } else if (request.action === 'save') {
         if (
           !request.entries.length ||
@@ -231,7 +278,9 @@ export function exampleClient() {
           const current = data.observations.find(
             (row) => row.metricId === metricId && row.date === date,
           );
-          if (current?.value === value) {
+          const details = observationDetails(entry, current);
+          const sameValue = current?.value === value;
+          if (sameValue && current.note === details.note && current.special === details.special) {
             result.skipped++;
             continue;
           }
@@ -244,11 +293,12 @@ export function exampleClient() {
             metricId,
             date,
             value,
-            source,
+            source: sameValue ? current.source : source,
+            ...details,
             revision: expectedRevision + 1,
           };
           if (current) {
-            Object.assign(current, next);
+            data.observations[data.observations.indexOf(current)] = next;
             result.changed++;
           } else {
             data.observations.push(next);
@@ -349,6 +399,9 @@ export function staffClient(user) {
       const board = data?.board;
       confirmed = typeof board?.label === 'string' && boardKey(board.label) === boardKey(body.label)
         && Number.isInteger(board.revision) && Array.isArray(board.items);
+    } else if (body.action === 'service') {
+      confirmed = data?.service?.id === body.service.id && data?.service?.revision === body.service.expectedRevision + 1 &&
+        !!data.service.removed === !!body.service.removed;
     } else if (body.action === 'save') {
       confirmed = ['added', 'changed', 'skipped'].every((key) => Number.isInteger(data?.[key]));
     } else {

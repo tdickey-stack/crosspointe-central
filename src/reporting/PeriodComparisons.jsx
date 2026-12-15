@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import {
-  comparePeriods, formatValue, groupAttendanceAverage, hasCompleteGroupCoverage, isSnapshotMetric, periodEnd,
+  comparePeriods, formatValue, weekdayAverage, hasCompleteGroupCoverage, isSnapshotMetric, periodEnd,
   previousMonthEnd, reportingSunday, supportsComparison, timestamp,
 } from './comparisons.mjs';
+import { studentDays } from '../../functions/reporting/model.js';
 import { budgetDescriptions, budgetStatus, changeDescriptions, changeStatus, DeltaNumber } from './ScoreStatus.jsx';
 import './comparisons.css';
 
@@ -21,8 +22,8 @@ function Scope({ start, end }) {
 }
 
 function Coverage({ data, kind, cadence, completedWeeks }) {
-  if (!data) return 'No matching Sunday';
-  if (!data.expected) return completedWeeks ? 'No completed reporting weeks in this period' : 'No reporting Sundays in this period';
+  if (!data) return 'No matching report date';
+  if (!data.expected) return completedWeeks ? 'No completed reporting weeks in this period' : 'No reporting dates in this period';
   if (kind === 'snapshot') {
     return data.date ? <>Reported <ReadDate date={data.date} /></> : 'No snapshot reported';
   }
@@ -108,8 +109,11 @@ export default function PeriodDetails({ metrics, series, cutoff, today }) {
   const period = hasMonth ? selectedPeriod : 'year';
   const monthView = period === 'month';
   const beforeFirstSunday = reportingSunday(cutoff).slice(0, 7) !== cutoff.slice(0, 7);
-  const beforeFirstReport = metrics.some((metric) => metric.cadence === 'weekly' &&
-    (metric.id === 'group-attendance' ? !groupAttendanceAverage([], cutoff, 'month', 6).expected : beforeFirstSunday));
+  const beforeFirstReport = metrics.some((metric) => {
+    if (metric.cadence !== 'weekly') return false;
+    const day = metric.id === 'group-attendance' ? 6 : studentDays.get(metric.id);
+    return day === undefined ? beforeFirstSunday : !weekdayAverage([], cutoff, 'month', day).expected;
+  });
   const usePreviousMonth = previousMonth ?? beforeFirstReport;
   const date = monthView && usePreviousMonth ? previousMonthEnd(cutoff) : cutoff;
   const completeDate = periodEnd(date, period);

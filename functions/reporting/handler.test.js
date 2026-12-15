@@ -399,3 +399,123 @@ test("only reporting admins can list workflows and configure a verified source f
   assert.equal((await post("admin", paused)).body.metric.workflowTracking.enabled, false);
   assert.equal((await request("admin")).body.metrics.find((m) => m.id === metric.id).workflowTracking.enabled, false);
 });
+
+test("observation notes and special markers survive imports and use revision checks", async () => {
+  const {save, request} = fixture();
+  assert.equal((await save("editor", row("first-service", 0, {
+    source: "Imported", note: "  First line\nSecond line  ", special: true,
+  }), row("second-service", 12), row("children", 3))).status, 200);
+  const observations = (await request("viewer")).body.observations;
+  let first = observations.find((item) => item.metricId === "first-service");
+  assert.equal(first.value, 0);
+  assert.equal(first.note, "First line\nSecond line");
+  assert.equal(first.special, true);
+  assert.equal(observations.find((item) => item.metricId === "total-sunday").value, 15);
+  assert.equal((await save("editor", row("first-service", 0, {source: "Another import"}))).status, 200);
+  assert.equal((await save("editor", row("first-service", 0, {
+    expectedRevision: 1, source: "Manual", note: "Updated", special: false,
+  }))).status, 200);
+  first = (await request("viewer")).body.observations.find((item) => item.metricId === "first-service");
+  assert.equal(first.revision, 2);
+  assert.equal(first.source, "Imported");
+  assert.equal(first.note, "Updated");
+  assert.equal("special" in first, false);
+  assert.equal((await save("editor", row("first-service", 0, {
+    expectedRevision: 1, note: "Stale",
+  }))).status, 409);
+  assert.equal((await save("editor", row("first-service", 1, {
+    expectedRevision: 2, source: "Correction",
+  }))).status, 200);
+  first = (await request("viewer")).body.observations.find((item) => item.metricId === "first-service");
+  assert.equal(first.note, "Updated");
+  assert.equal((await save("editor", row("first-service", 1, {
+    expectedRevision: 3, note: "",
+  }))).status, 200);
+  first = (await request("viewer")).body.observations.find((item) => item.metricId === "first-service");
+  assert.equal("note" in first, false);
+  assert.equal("special" in first, false);
+});
+
+test("validates observation metadata and retains finance write restrictions", async () => {
+  const {save, request} = fixture();
+  for (const entry of [
+    row("first-service", 1, {note: 3}),
+    row("first-service", 1, {note: "x".repeat(1001)}),
+    row("first-service", 1, {special: "true"}),
+    row("children", 1, {special: true}),
+    row("children", 1, {special: false}),
+  ]) {
+    assert.equal((await save("editor", entry)).status, 400);
+  }
+  assert.equal((await save("viewer", row("first-service", 1, {note: "note"}))).status, 403);
+  assert.equal((await save("editor", row("offering", 1, {note: "note"}))).status, 403);
+  assert.equal((await save("admin", row("offering", 1, {note: "restricted context"}))).status, 200);
+  assert.doesNotMatch(JSON.stringify((await request("viewer")).body), /restricted context/);
+  assert.equal((await request("editor")).body.observations[0].note, "restricted context");
+});
+
+test("special services support independent creation, editing, filtering and removal", async () => {
+  const {post, request, save} = fixture();
+  const id = "e9f2577f-091c-4b6a-9a01-3de451d3f901";
+  const otherId = "e9f2577f-091c-4b6a-9a01-3de451d3f902";
+  const priorId = "e9f2577f-091c-4b6a-9a01-3de451d3f903";
+  const service = {id, expectedRevision: 0, date: sunday, name: "  Christmas Eve  ",
+    time: "18:30", attendance: 0, note: "  Welcome\nEveryone  "};
+  const write = (token, value) => post(token, {action: "service", service: value});
+  assert.equal((await write("viewer", service)).status, 403);
+  const created = await write("editor", service);
+  assert.equal(created.status, 200);
+  assert.equal(created.body.service.id, id);
+  assert.equal(created.body.service.revision, 1);
+  assert.equal(created.body.service.name, "Christmas Eve");
+  assert.equal(created.body.service.attendance, 0);
+  assert.equal((await write("editor", {...service, id: otherId, name: "Evening", time: ""})).status, 200);
+  assert.equal((await write("editor", {...service, id: priorId, date: "2025-12-24"})).status, 200);
+  assert.equal((await save("editor", row("first-service", 5), row("second-service", 6), row("children", 7))).status, 200);
+  let report = (await request("viewer")).body;
+  assert.equal(report.services.length, 2);
+  assert.equal(report.observations.find((item) => item.metricId === "total-sunday").value, 18);
+  const publicService = report.services.find((item) => item.id === id);
+  assert.equal(publicService.note, "Welcome\nEveryone");
+  assert.equal("updatedByUid" in publicService, false);
+  assert.equal("createdByUid" in publicService, false);
+  assert.equal((await request("viewer", {year: "2025"})).body.services.length, 1);
+  const edited = await write("editor", {...service, expectedRevision: 1, attendance: 42});
+  assert.equal(edited.status, 200);
+  assert.equal(edited.body.service.revision, 2);
+  assert.equal((await write("editor", {...service, expectedRevision: 1, attendance: 43})).status, 409);
+  assert.equal((await write("editor", {id, expectedRevision: 2, removed: true})).status, 200);
+  report = (await request("viewer")).body;
+  assert.equal(report.services.some((item) => item.id === id), false);
+  assert.equal(report.services.some((item) => item.id === otherId), true);
+});
+
+test("special service writes validate inputs and authorization", async () => {
+  const {post} = fixture();
+  const valid = {id: "e9f2577f-091c-4b6a-9a01-3de451d3f904", expectedRevision: 0,
+    date: "2026-12-24", name: "Christmas", time: "", attendance: 100};
+  const write = (service, token = "editor") => post(token, {action: "service", service});
+  for (const changes of [
+    {id: "bad"}, {expectedRevision: 1}, {date: "2026-02-30"}, {name: " "},
+    {name: "x".repeat(81)}, {time: "24:00"}, {time: "6:30"},
+    {attendance: -1}, {attendance: 1.5}, {attendance: "5"},
+    {note: 1}, {note: "x".repeat(1001)},
+  ]) {
+    const response = await write({...valid, ...changes});
+    assert.ok([400, 409].includes(response.status), JSON.stringify(changes));
+  }
+  assert.equal((await write(valid, "viewer")).status, 403);
+  assert.equal((await write(valid)).status, 200);
+});
+
+test("active giving units use Stewardship permissions and allow dated zero snapshots", async () => {
+  const {save, request} = fixture();
+  const id = "active-donors";
+  const reading = row(id, 0, {date: "2026-11-30"});
+  assert.equal((await save("editor", reading)).status, 403);
+  assert.equal((await save("admin", reading)).status, 200);
+  assert.equal((await request("editor")).body.observations[0].value, 0);
+  const publicView = (await request("viewer")).body;
+  assert.ok(!publicView.metrics.some((metric) => metric.id === id));
+  assert.deepEqual(publicView.observations, []);
+});

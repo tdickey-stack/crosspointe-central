@@ -263,7 +263,9 @@ jobs:
           }
           result=0
           refresh check-ins-sync.js centralReportingChildrenCheckInsSync || result=1
+          refresh check-ins-sync.js centralReportingStudentCheckInsSync || result=1
           refresh groups-sync.js centralReportingGroupsSync || result=1
+          refresh engagement-sync.js centralReportingEngagementSync || result=1
           exit "$result"
 
   deploy-preview:

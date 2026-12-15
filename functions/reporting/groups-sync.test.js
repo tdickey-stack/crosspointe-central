@@ -557,3 +557,30 @@ test("placement overrides preserve the built-in metric description",
       assert.equal(metric.featured, false);
       assert.deepEqual(metric.boards, ["Pointe Groups"]);
     });
+
+test("weekly first-observed joins survive transfers, absences and retries",
+    async () => {
+      const firestore = new MemoryReportingFirestore();
+      const run = async (day, first, second) => {
+        const groups = [group("1", first.length), group("2", second.length),
+          group("3", 1, null, "2026-01-01T00:00:00Z")];
+        const date = "2026-06-" + String(day).padStart(2, "0");
+        const responses = {"groups": page(groups), "group_types": page([])};
+        for (const [index, roster] of [first, second, ["99991"]].entries()) {
+          const id = String(index + 1);
+          responses["groups/" + id + "/memberships"] = page(roster.map(
+              (person) => membership(id + person, id, person)));
+        }
+        await syncGroupsReporting({firestore, fetchPage: fetchFrom(responses),
+          now: new Date(date + "T14:00:00Z"), trackJoins: true});
+        return firestore.records.get(rowPath("group-new-members", date));
+      };
+      assert.equal(await run(1, ["12345"], []), undefined);
+      const added = await run(8, ["67890"], ["12345", "67890", "99991"]);
+      assert.equal(added.value, 1);
+      assert.deepEqual(await run(8, ["67890"], ["12345"]), added);
+      assert.equal((await run(15, [], [])).value, 0);
+      assert.equal((await run(22, ["67890", "12345"], ["67890"])).value, 0);
+      assert.doesNotMatch(JSON.stringify([...firestore.records.values()]),
+          /"12345"|"67890"|"99991"/);
+    });

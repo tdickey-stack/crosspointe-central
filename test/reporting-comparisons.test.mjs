@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BUILTIN_METRICS } from '../functions/reporting/model.js';
-import { comparePeriods, groupAttendanceAverage, periodEnd, previousMonthEnd, supportsComparison, weeklyAverage } from '../src/reporting/comparisons.mjs';
+import { comparePeriods, weekdayAverage, periodEnd, previousMonthEnd, supportsComparison, weeklyAverage } from '../src/reporting/comparisons.mjs';
 
 const metric = (id) => BUILTIN_METRICS.find((item) => item.id === id);
 const points = (...pairs) => pairs.map(([date, value]) => ({ date, value }));
@@ -142,7 +142,7 @@ test('completed visit reports belong to their Saturday year across New Year’s 
   assert.equal(through.current.expected, 1);
   assert.equal(through.priorYear.end, '2026-01-03');
   assert.equal(through.priorYear.value, 80);
-  const average = groupAttendanceAverage(data, '2027-01-02', 'year', 6);
+  const average = weekdayAverage(data, '2027-01-02', 'year', 6);
   assert.deepEqual(average.reportDates, ['2027-01-02']);
 });
 
@@ -306,4 +306,23 @@ test('four-Sunday windows require four exact matches in each year, including zer
     current: {reported: 4, value: 3}, prior: {reported: 4, value: 11},
   });
   assert.deepEqual(fourSundayComparison(rows.slice(0, 7), '2026-01-14').prior, {reported: 3, value: null});
+});
+
+test('Wednesday check-ins use actual session dates across month and year boundaries', () => {
+  const wednesday = metric('students-wednesday');
+  const data = points(['2025-12-03', 18], ['2025-12-10', 22], ['2026-11-25', 8],
+    ['2026-12-02', 30], ['2026-12-09', 40], ['2026-12-16', 0]);
+  const first = comparePeriods(wednesday, data, '2026-12-04', 'month');
+  assert.equal(first.current.value, 30);
+  assert.equal(first.current.expected, 1);
+  assert.equal(first.priorYear.value, 18);
+  const second = comparePeriods(wednesday, data, '2026-12-09', 'month');
+  assert.equal(second.current.value, 35);
+  assert.equal(second.priorYear.value, 20);
+  assert.equal(weekdayAverage(data, '2026-12-09', 'month', 3).value, 35);
+  assert.equal(comparePeriods(wednesday, data, '2026-12-16', 'month').current.reported, 3);
+  const newYear = comparePeriods(wednesday, points(['2025-01-01', 27]), '2025-01-02', 'year');
+  assert.equal(newYear.current.value, 27);
+  assert.equal(newYear.current.expected, 1);
+  assert.equal(comparePeriods(wednesday, data, '2026-12-04', 'week').priorWeek.value, 8);
 });

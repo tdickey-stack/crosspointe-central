@@ -1131,11 +1131,7 @@ test("the Studio client assigns revision one while migrating a legacy Social Pos
   }
 });
 
-test("mixed portrait carousel saves multiline titles and subtitles without permission errors", async () => {
-  const context = environment.authenticatedContext("owner");
-  const cloud = createStudioCloud({
-    auth: {}, firestore: context.firestore(), storage: context.storage(), user: {uid: "owner"},
-  });
+function mixedPortraitCarousel() {
   const project = createStudioProject("social-cloud-statement");
   project.postMode = "carousel";
   const unsplashContent = {
@@ -1158,15 +1154,76 @@ test("mixed portrait carousel saves multiline titles and subtitles without permi
     format: "portrait", swipeCue: "off",
   });
   project.carouselSlides = [createSocialCarouselSlide(second.content, "second", second.templateId)];
+  return project;
+}
+
+test("mixed portrait carousel saves multiline titles and subtitles without permission errors", async () => {
+  const context = environment.authenticatedContext("owner");
+  const cloud = createStudioCloud({
+    auth: {}, firestore: context.firestore(), storage: context.storage(), user: {uid: "owner"},
+  });
+  const project = mixedPortraitCarousel();
   const previousWindow = globalThis.window;
   globalThis.window = {firebase};
   try {
     const created = await assertSucceeds(cloud.saveProject(project));
     const loaded = await cloud.loadProject(project.id);
     assert.equal(loaded.content.title, project.content.title);
-    assert.equal(loaded.carouselSlides[0].content.subtitle, second.content.subtitle);
+    assert.equal(loaded.carouselSlides[0].content.subtitle, project.carouselSlides[0].content.subtitle);
     const updated = await assertSucceeds(cloud.saveProject({...loaded, name: "Updated Carousel"}));
     assert.equal(updated._cloudRevision, created._cloudRevision + 1);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test("an admin can expand a saved portrait cover to four slides and a teammate can edit it", async () => {
+  const context = environment.authenticatedContext("studio-admin");
+  const cloud = createStudioCloud({
+    auth: {}, firestore: context.firestore(), storage: context.storage(), user: {uid: "studio-admin"},
+  });
+  const project = mixedPortraitCarousel();
+  const [second] = project.carouselSlides;
+  Object.assign(project.content, {
+    eyebrow: "Series name", title: "A".repeat(77),
+    subtitle: "Reference", brandMark: "full", brandColor: "white",
+    swipeCue: "arrow", accentTextColor: "#4bc3a7",
+  });
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const coverOnly = await assertSucceeds(cloud.saveProject({...project, carouselSlides: []}));
+    const carouselSlides = ["left", "right", "left"].map((textAlignment, index) =>
+      createSocialCarouselSlide({
+        ...second.content, eyebrow: project.content.eyebrow, accentTextColor: "#ffe228",
+        textAlignment, brandMark: "full", brandColor: "white",
+        title: "A".repeat(16) + "\n" + "B".repeat(16),
+        subtitle: "A".repeat(72) + "\n\n" + "B".repeat(53) + "\n",
+        cta: "C".repeat(22),
+      }, `slide-${index + 2}`, second.templateId));
+    await assertSucceeds(cloud.saveProject({...coverOnly, carouselSlides}));
+    const reopened = await cloud.loadProject(project.id);
+    assert.equal(reopened.carouselSlides.length, 3);
+    assert.equal(reopened._cloudRevision, coverOnly._cloudRevision + 1);
+    reopened.carouselSlides[2].content.title = "Another\nclosing slide";
+    await assertSucceeds(cloud.saveProject(reopened));
+    assert.equal((await cloud.loadProject(project.id)).carouselSlides[2].content.title, "Another\nclosing slide");
+
+    // A direct editor grant takes the longest authorization path.
+    await environment.withSecurityRulesDisabled(async (server) => {
+      await server.firestore().doc(`centralStudioMemberships/member_${project.id}`).set({
+        ownerUid: "studio-admin", memberUid: "member", projectId: project.id, permission: "edit",
+      });
+    });
+    const member = environment.authenticatedContext("member");
+    const editor = createStudioCloud({
+      auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
+    });
+    const shared = await editor.loadProject(project.id);
+    shared.carouselSlides[1].content.title = "Edited by a teammate";
+    await assertSucceeds(editor.saveProject(shared));
+    assert.equal((await cloud.loadProject(project.id)).carouselSlides[1].content.title, "Edited by a teammate");
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

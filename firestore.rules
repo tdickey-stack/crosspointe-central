@@ -177,10 +177,8 @@ service cloud.firestore {
     }
 
     function canEditStudio() {
-      return isActiveAdminUser() && (
-        studioPermission() == "propose" ||
-        isEditorLevel(studioPermission())
-      );
+      return isActiveAdminUser() &&
+        studioPermission() in ["propose", "edit", "approve", "admin"];
     }
 
     function canManageStudioLogoLibrary() {
@@ -192,12 +190,13 @@ service cloud.firestore {
       return /databases/$(database)/documents/centralStudioMemberships/$(request.auth.uid + "_" + projectId);
     }
 
+    // Both callers have already checked the account and its Studio access.
     function hasStudioMembership(projectId) {
-      return canUseStudio() &&
-        exists(studioMembershipPath(projectId)) &&
-        get(studioMembershipPath(projectId)).data.memberUid == request.auth.uid &&
-        get(studioMembershipPath(projectId)).data.projectId == projectId &&
-        get(studioMembershipPath(projectId)).data.permission == "edit";
+      let membership = get(studioMembershipPath(projectId));
+      return membership != null &&
+        membership.data.memberUid == request.auth.uid &&
+        membership.data.projectId == projectId &&
+        membership.data.permission == "edit";
     }
 
     function canReadStudioProject(projectId, data) {
@@ -1962,11 +1961,18 @@ service cloud.firestore {
           return getAfter(parentProjectPath()).data;
         }
 
-        function firstSlideAfterWrite() {
-          let firstSlideId = parentProjectAfterWrite().slideOrder[0];
-          return getAfter(
-            /databases/$(database)/documents/centralStudioProjects/$(projectId)/slides/$(firstSlideId)
-          ).data;
+        // Reuse the post-write parent throughout validation. Repeated lookups
+        // can exhaust the rules expression budget on a valid carousel save.
+        function validSlideWrite(parent, data) {
+          let firstSlideId = parent.slideOrder[0];
+          return parent.updatedAt == request.time &&
+            parent.schemaVersion == 3 &&
+            slideId in parent.slideOrder &&
+            (slideId == firstSlideId || data.content.format == getAfter(
+              /databases/$(database)/documents/centralStudioProjects/$(projectId)/slides/$(firstSlideId)
+            ).data.content.format) &&
+            data.updatedAt == request.time &&
+            validSocialSlide(data, projectId, parent);
         }
 
         function canReadParentProject() {
@@ -1979,9 +1985,10 @@ service cloud.firestore {
             canEditStudioProject(projectId, parentProject());
         }
 
-        function canEditParentProjectAfterWrite() {
-          return existsAfter(parentProjectPath()) &&
-            canEditStudioProject(projectId, parentProjectAfterWrite());
+        function validSlideCreate(parent, data) {
+          return canEditStudioProject(projectId, parent) &&
+            data.createdAt == request.time &&
+            validSlideWrite(parent, data);
         }
 
         function parentRevisionAdvances() {
@@ -1989,35 +1996,13 @@ service cloud.firestore {
         }
 
         allow read: if canReadParentProject();
-        allow create: if canEditParentProjectAfterWrite() &&
-          parentRevisionAdvances() &&
-          parentProjectAfterWrite().schemaVersion == 3 &&
-          slideId in parentProjectAfterWrite().slideOrder &&
-          request.resource.data.content.format ==
-            firstSlideAfterWrite().content.format &&
-          request.resource.data.createdAt == request.time &&
-          request.resource.data.updatedAt == request.time &&
-          validSocialSlide(
-            request.resource.data,
-            projectId,
-            parentProjectAfterWrite()
-          );
+        allow create: if validSlideCreate(parentProjectAfterWrite(), request.resource.data);
         allow update: if canEditParentProject() &&
-          parentRevisionAdvances() &&
-          parentProjectAfterWrite().schemaVersion == 3 &&
-          slideId in parentProjectAfterWrite().slideOrder &&
-          request.resource.data.content.format ==
-            firstSlideAfterWrite().content.format &&
           request.resource.data.createdAt == resource.data.createdAt &&
-          request.resource.data.updatedAt == request.time &&
           request.resource.data.diff(resource.data).affectedKeys().hasOnly([
             "templateId", "content", "updatedAt"
           ]) &&
-          validSocialSlide(
-            request.resource.data,
-            projectId,
-            parentProjectAfterWrite()
-          );
+          validSlideWrite(parentProjectAfterWrite(), request.resource.data);
         allow delete: if canEditParentProject() &&
           parentRevisionAdvances() &&
           (

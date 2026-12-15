@@ -8,8 +8,37 @@ import {
   documentLineListItems,
 } from '../src/studio/document-fields.js';
 import {createLatestRequest} from '../src/studio/uploads.js';
-import {getProjectWarnings, createStudioProject} from '../src/studio/templates.js';
+import {getProjectWarnings, createStudioProject, createSocialCarouselSlide} from '../src/studio/templates.js';
 import {insertPlainTextAtSelection} from '../src/studio/text-fields.js';
+
+test('export accepts a 208-character statement and uses the actual title limit on each slide', () => {
+  const project = createStudioProject('social-cloud-statement');
+  project.postMode = 'carousel';
+  project.content.title = 'a'.repeat(206) + '\n\n';
+  const second = createSocialCarouselSlide(
+    createStudioProject('social-split-editorial').content, 'second', 'social-split-editorial',
+  );
+  project.carouselSlides = [second];
+  second.content.title = 'b'.repeat(220);
+  assert.deepEqual(getProjectWarnings(project), []);
+  second.content.title += 'c';
+  assert.deepEqual(getProjectWarnings(project), ['Slide 2: Headline exceeds the 220-character limit.']);
+});
+
+test('single graphics accept the editor title limit and flag only over-limit text titles', () => {
+  for (const [templateId, maximum] of [
+    ['social-scripture', 220], ['event-signal-stack', 52], ['document-small-group-leader', 52],
+  ]) {
+    const project = createStudioProject(templateId);
+    project.content.title = 'a'.repeat(maximum);
+    assert.deepEqual(getProjectWarnings(project), [], templateId);
+    project.content.title += 'b';
+    assert.match(getProjectWarnings(project).join(' '), new RegExp(maximum + '-character limit'));
+  }
+  const logo = createStudioProject('event-signal-stack');
+  Object.assign(logo.content, {heroMode: 'logo', heroLogo: 'logo.png', title: 'a'.repeat(53)});
+  assert.deepEqual(getProjectWarnings(logo), []);
+});
 
 test('document text limits match the enforced cloud contract and flag existing over-limit projects', () => {
   const rules = readFileSync(new URL('../firestore.rules', import.meta.url), 'utf8');

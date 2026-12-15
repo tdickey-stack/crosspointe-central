@@ -7,7 +7,25 @@ import {
   createStudioSaveCoordinator,
   markStudioProjectPending,
   reconcileStudioProjects,
+  studioSaveFeedback,
 } from "../src/studio/save-coordinator.js";
+
+test("sync failures stay with the affected draft and clear on retry or success", () => {
+  const projects = [{id: "first"}, {id: "second"}];
+  const states = {first: {status: "error"}, second: {status: "saved"}};
+  const feedback = (project) => studioSaveFeedback(projects, project, states);
+  assert.deepEqual(feedback().failures, [projects[0]]);
+  assert.deepEqual(feedback(projects[1]), {label: "", failures: []});
+  assert.deepEqual(feedback(projects[0]).failures, [projects[0]]);
+  states.first.dismissed = true;
+  assert.deepEqual(feedback().failures, []);
+  assert.match(feedback(projects[0]).label, /needs attention/);
+  for (const status of ["retrying", "saving", "saved"]) {
+    states.first = {status};
+    assert.deepEqual(feedback(projects[0]).failures, []);
+    assert.equal(feedback(projects[0]).label, status === "saved" ? "" : "Saving to Central…");
+  }
+});
 
 function deferred() {
   let resolve;

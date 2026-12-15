@@ -1,5 +1,21 @@
 const SYNC_FIELD = "_studioSync";
 
+export function studioSaveFeedback(projects, currentProject, saveStatuses) {
+  // A background draft can fail while a different project saves successfully.
+  // Show all failures on Home, but only this project's state in its editor.
+  const scope = currentProject ? [currentProject] : projects;
+  const failures = scope.filter((project) => {
+    const state = saveStatuses[project.id];
+    return state?.status === "error" && !state.dismissed;
+  });
+  const status = saveStatuses[currentProject?.id]?.status;
+  let label = "";
+  if (status === "conflict") label = "Your edits are kept · Resolve save conflict";
+  else if (status === "error") label = "Central sync needs attention";
+  else if (["pending", "saving", "retrying"].includes(status)) label = "Saving to Central…";
+  return {label, failures};
+}
+
 function stringValue(value) {
   return typeof value === "string" ? value : "";
 }

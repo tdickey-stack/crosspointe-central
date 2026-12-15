@@ -16,6 +16,7 @@ import test from "node:test";
 import {createStudioCloud, projectForCloud} from "../src/studio/persistence.js";
 import {
   createDocumentPage,
+  createSocialCarouselSlide,
   createStudioProject,
 } from "../src/studio/templates.js";
 
@@ -402,6 +403,76 @@ test.beforeEach(async () => {
 
 test.after(async () => {
   await environment.cleanup();
+});
+
+test("legacy Settings access can load and save Studio projects and read library logos", async () => {
+  const logoPath = "studio-library/logos/legacy-logo/source.png";
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await context.storage().ref(logoPath).put(new Uint8Array([137, 80, 78, 71]), {
+      contentType: "image/png",
+    });
+  });
+  for (const [uid, pageAccess] of [
+    ["legacy-settings", {settings: "admin"}],
+    ["null-studio", {studio: null, settings: "admin"}],
+  ]) {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`centralAdmin/root/users/${uid}`).set({
+        active: true,
+        pageAccess,
+      });
+    });
+    const context = environment.authenticatedContext(uid);
+    const db = context.firestore();
+    const reference = db.doc(`centralStudioProjects/${uid}`);
+    await assertSucceeds(reference.set(projectPayload(uid)));
+    await assertSucceeds(reference.get());
+    await assertSucceeds(db.collection("centralStudioProjects").where("ownerUid", "==", uid).get());
+    await assertSucceeds(db.collection("centralStudioMemberships").where("memberUid", "==", uid).get());
+    await assertSucceeds(db.collection("centralStudioLogoLibrary").get());
+    await assertSucceeds(reference.update({
+      name: "Updated Legacy Project",
+      revision: 2,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    await assertSucceeds(context.storage().ref(logoPath).getDownloadURL());
+    // Settings fallback does not grant Studio-only library administration.
+    await assertFails(db.doc(`centralStudioLogoLibrary/${uid}`).set(logoLibraryPayload(uid, uid)));
+    await assertFails(context.storage().ref(`studio-library/logos/${uid}/source.png`).put(
+      new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"},
+    ));
+  }
+});
+
+test("Settings fallback preserves explicit Studio restrictions and inactive account denial", async () => {
+  const logoPath = "studio-library/logos/restricted-logo/source.png";
+  await environment.withSecurityRulesDisabled(async (context) => {
+    await context.storage().ref(logoPath).put(new Uint8Array([137, 80, 78, 71]), {
+      contentType: "image/png",
+    });
+  });
+  for (const [uid, userData, canRead] of [
+    ["explicit-none", {active: true, pageAccess: {studio: "none", settings: "admin"}}, false],
+    ["explicit-view", {active: true, pageAccess: {studio: "view", settings: "admin"}}, true],
+    ["legacy-inactive", {active: false, pageAccess: {settings: "admin"}}, false],
+    ["no-permissions", {active: true, pageAccess: {}}, false],
+    ["no-page-access", {active: true}, false],
+  ]) {
+    await environment.withSecurityRulesDisabled(async (context) => {
+      await context.firestore().doc(`centralAdmin/root/users/${uid}`).set(userData);
+      await context.firestore().doc(`centralStudioProjects/${uid}`).set(projectPayload(uid));
+    });
+    const context = environment.authenticatedContext(uid);
+    const reference = context.firestore().doc(`centralStudioProjects/${uid}`);
+    await (canRead ? assertSucceeds : assertFails)(reference.get());
+    await (canRead ? assertSucceeds : assertFails)(context.storage().ref(logoPath).getDownloadURL());
+    await assertFails(reference.update({
+      name: "Denied Edit",
+      revision: 2,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    await assertFails(context.firestore().doc(`centralStudioProjects/${uid}-new`).set(projectPayload(uid)));
+  }
 });
 
 test("owner can create, read, update, and delete a strictly valid project", async () => {
@@ -930,6 +1001,48 @@ test("the Studio client assigns revision one while migrating a legacy Social Pos
     assert.equal(root.data().schemaVersion, 3);
     assert.equal(root.data().revision, 1);
     await assertSucceeds(root.ref.collection("slides").doc("primary").get());
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test("mixed portrait carousel saves multiline titles and subtitles without permission errors", async () => {
+  const context = environment.authenticatedContext("owner");
+  const cloud = createStudioCloud({
+    auth: {}, firestore: context.firestore(), storage: context.storage(), user: {uid: "owner"},
+  });
+  const project = createStudioProject("social-cloud-statement");
+  project.postMode = "carousel";
+  const unsplashContent = {
+    backgroundImageSource: "unsplash",
+    backgroundImageUrl: "https://images.unsplash.com/photo-123?auto=format&fit=crop&w=1600&q=80",
+    unsplashPhotoId: "photo-123",
+    unsplashPhotographerName: "Test Photographer",
+    unsplashPhotographerUrl: "https://unsplash.com/@test?utm_source=central&utm_medium=referral",
+    unsplashPhotoUrl: "https://unsplash.com/photos/photo-123?utm_source=central&utm_medium=referral",
+  };
+  Object.assign(project.content, {
+    ...unsplashContent, backgroundImageOpacity: 0.5,
+    title: "A".repeat(206) + "\n\n", format: "portrait", swipeCue: "off",
+  });
+  const second = createStudioProject("social-split-editorial");
+  Object.assign(second.content, {
+    ...unsplashContent, backgroundImageOpacity: 0.4,
+    title: "A".repeat(11) + "\n" + "B".repeat(11),
+    subtitle: "B".repeat(132) + "\n\n", cta: "C".repeat(16),
+    format: "portrait", swipeCue: "off",
+  });
+  project.carouselSlides = [createSocialCarouselSlide(second.content, "second", second.templateId)];
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const created = await assertSucceeds(cloud.saveProject(project));
+    const loaded = await cloud.loadProject(project.id);
+    assert.equal(loaded.content.title, project.content.title);
+    assert.equal(loaded.carouselSlides[0].content.subtitle, second.content.subtitle);
+    const updated = await assertSucceeds(cloud.saveProject({...loaded, name: "Updated Carousel"}));
+    assert.equal(updated._cloudRevision, created._cloudRevision + 1);
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

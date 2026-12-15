@@ -2,6 +2,8 @@ import {
   documentFieldWarnings,
   documentLineListItems,
 } from "./document-fields.js";
+import {getGraphicTextFields} from "./text-fields.js";
+
 export const STUDIO_STORAGE_KEY = "crosspointeStudioProjectsV1";
 export const DOCUMENT_PROJECT_TEMPLATE_ID = "document-project";
 export const LEGACY_POLICY_TEMPLATE_ID = "policy-document";
@@ -1636,12 +1638,12 @@ export function getProjectWarnings(project) {
   const isSocial = isSocialTemplateId(project.templateId);
   const isSmallGroupLeader =
     getTemplateById(project.templateId).variant === "small-group-leader";
-  const graphicContents =
-    isSocial && project.postMode === "carousel"
-      ? getSocialProjectSlides(project).map((slide) => slide.content)
-      : [project.content || {}];
-  graphicContents.forEach((content, index) => {
-    const prefix = graphicContents.length > 1 ? `Slide ${index + 1}: ` : "";
+  const graphics = isSocial && project.content
+    ? getSocialProjectSlides(project)
+    : [{templateId: project.templateId, content: project.content || {}}];
+  graphics.forEach(({templateId, content}, index) => {
+    const prefix = graphics.length > 1 ? `Slide ${index + 1}: ` : "";
+    const titleField = getGraphicTextFields(getTemplateById(templateId)).title;
     if (
       content.heroMode !== "logo" &&
       !String(content.title || "").trim()
@@ -1650,16 +1652,10 @@ export function getProjectWarnings(project) {
     }
     if (
       content.heroMode !== "logo" &&
-      String(content.title || "").length > (isSocial ? 180 : 44)
+      String(content.title || "").length > titleField.maximum
     ) {
       warnings.push(
-        `${prefix}${
-          isSocial
-            ? "The main text may be too long for every format."
-            : isSmallGroupLeader
-              ? "The group name may be too long for the leader card."
-              : "The event title may be too long for every format."
-        }`,
+        `${prefix}${titleField.label} exceeds the ${titleField.maximum}-character limit.`,
       );
     }
     if (

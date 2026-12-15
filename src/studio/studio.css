@@ -3219,6 +3219,27 @@ a {
   font-size: 1.1rem;
 }
 
+.studio-cloud-message[role="alert"] {
+  position: relative;
+  top: auto;
+  gap: 10px;
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.studio-cloud-message[role="alert"] span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.studio-cloud-message .studio-retry-save {
+  flex: none;
+  padding: 8px 10px;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  font: inherit;
+}
+
 .studio-conflict-message {
   position: relative;
   z-index: 36;

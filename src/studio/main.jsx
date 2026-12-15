@@ -6,7 +6,7 @@ import {getGraphicTextFields} from "./text-fields.js";
 import {createLatestRequest, readStudioImage} from "./uploads.js";
 import {DOCUMENT_FIELD_LIMITS, DOCUMENT_LINE_LIST_LIMITS} from "./document-fields.js";
 import {StudioConflictMessage} from "./conflict-message.jsx";
-import {markStudioProjectPending, applyStudioSaveSuccess, applyStudioSaveFailure, reconcileStudioProjects, createStudioSaveCoordinator} from "./save-coordinator.js";
+import {markStudioProjectPending, applyStudioSaveSuccess, applyStudioSaveFailure, reconcileStudioProjects, createStudioSaveCoordinator, studioSaveFeedback} from "./save-coordinator.js";
 import {createStudioBrowserCache} from "./browser-cache.js";
 import {loadStudioExports} from "./export-loader.js";
 import {createClient as createApprovalsClient} from "../approvals/client.mjs";
@@ -5831,13 +5831,12 @@ function StudioApp() {
       },
       onSaveError: (result) => {
         replaceProjects(projectsRef.current.map((item) => item.id === result.projectId ? applyStudioSaveFailure(item, result) : item));
-        if (result.error?.code !== "studio/conflict") setCloudMessage(result.error.message);
       },
       onStateChange: (state) => {
         setSaveState("");
         setSaveStatuses((current) => ({
           ...current,
-          [state.projectId]: state.status,
+          [state.projectId]: {status: state.status, message: state.error?.message},
         }));
       },
     });
@@ -6008,12 +6007,9 @@ function StudioApp() {
       );
     }
   };
-  const statuses = Object.values(saveStatuses);
-  const activeStatus = saveStatuses[currentProjectId];
+  const {label, failures} = studioSaveFeedback(visibleProjects, currentProject, saveStatuses);
   const effectiveSaveState = cloud
-    ? (activeStatus === "conflict" || statuses.includes("conflict") ? "Your edits are kept · Resolve save conflict"
-      : activeStatus === "error" || statuses.includes("error") ? "Browser saved · Central sync needs attention"
-      : statuses.some((status) => ["pending", "saving", "retrying"].includes(status)) ? "Saving to Central…" : saveState || "Saved to Central")
+    ? label || saveState || "Saved to Central"
     : saveState;
 
   const createProject = (templateId, carousel = false) => {
@@ -6132,7 +6128,7 @@ function StudioApp() {
     } catch (error) { setCloudMessage(error.message); }
     finally { setResolvingConflict(false); }
   };
-  const conflictedProjects = visibleProjects.filter((project) => project._studioSync?.conflict || saveStatuses[project.id] === "conflict");
+  const conflictedProjects = visibleProjects.filter((project) => project._studioSync?.conflict || saveStatuses[project.id]?.status === "conflict");
 
   return (
     <>
@@ -6164,6 +6160,15 @@ function StudioApp() {
           </button>
         </div>
       ) : null}
+      {failures.map(({id, name}) => (
+        <div key={id} className="studio-cloud-message" role="alert">
+          <span>Central couldn’t save “{name || "Untitled project"}”. {saveStatuses[id].message}</span>
+          <button className="studio-retry-save" onClick={() => coordinatorRef.current?.retry(id)}>Retry save</button>
+          <button aria-label={`Dismiss save error for ${name}`} onClick={() => setSaveStatuses((current) => ({
+            ...current, [id]: {...current[id], dismissed: true},
+          }))}>×</button>
+        </div>
+      ))}
       {conflictedProjects.filter((project) => !currentProject || project.id === currentProject.id).map((project) => (
         <StudioConflictMessage key={project.id} projectName={project.name}
           onKeepCopy={() => resolveProjectConflict(project.id, true)}

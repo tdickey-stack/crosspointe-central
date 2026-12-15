@@ -23,9 +23,9 @@ service firebase.storage {
     }
 
     function studioPermission() {
-      return firestore.get(studioUserPath()).data.pageAccess.studio != null ?
-        firestore.get(studioUserPath()).data.pageAccess.studio :
-        firestore.get(studioUserPath()).data.pageAccess.settings;
+      let access = firestore.get(studioUserPath()).data.get("pageAccess", {});
+      let explicit = access.get("studio", null);
+      return explicit != null ? explicit : access.get("settings", "none");
     }
 
     function canUseStudio() {

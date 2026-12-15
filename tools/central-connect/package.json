@@ -1,0 +1,6 @@
+{
+  "name": "crosspointe-central-connect-home",
+  "private": true,
+  "type": "module",
+  "dependencies": { "jose": "6.2.3" }
+}

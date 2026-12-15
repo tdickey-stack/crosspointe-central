@@ -1,0 +1,23 @@
+# TrueNAS Custom App (Install via YAML). Load the local image first.
+services:
+  central-connect:
+    image: crosspointe/central-connect:0.1.0
+    pull_policy: never
+    platform: linux/amd64
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 256m
+    cpus: 0.5
+    ports:
+      - "127.0.0.1:43881:43881"
+    volumes:
+      - type: bind
+        source: /mnt/Gringotts/central-connect/simulation
+        target: /data
+        bind:
+          create_host_path: false

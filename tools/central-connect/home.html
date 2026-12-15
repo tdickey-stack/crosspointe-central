@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'">
+<title>Central Connect · Home test</title>
+<style>
+.home{width:min(1100px,93%);margin:28px auto}
+.home .flag{font-size:12px;font-weight:700;letter-spacing:.09em;color:#126453}
+.home h1{letter-spacing:-.04em;margin:8px 0}
+.home #portal{color:#126453;font-weight:650;text-underline-offset:3px}
+.home .note{line-height:1.55;color:#4b5563;max-width:75ch}
+.home #reading{background:#113146;color:white;padding:17px;border-radius:10px;margin:24px 0;line-height:1.5}
+.home #reading.warn{background:#8a4800}
+</style>
+</head>
+<body><main class="home">
+<div class="flag" id="environment">HOME TEST · LOCAL ONLY</div>
+<h1>Connect → Central Scoreboard</h1>
+<a id="portal" hidden href="/">Return to guest Wi-Fi</a>
+<p class="note">This session measures one phone. The test updates these local cards only. Each reading replaces the last one and closing the server clears the session.</p>
+<div role="status" id="reading">Waiting for the first reading…</div>
+<div id="board"></div>
+<p class="note">These are temporary test values. A phone disconnecting does not establish that someone left. No weekly church figures are created.</p>
+</main><script>/* DEMO */</script></body></html>

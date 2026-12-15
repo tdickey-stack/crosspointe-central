@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Administration · Central Connect</title>
+  <link rel="stylesheet" href="/admin.css">
+  <script src="/admin.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <a aria-label="Central Connect administration" class="logo" href="#overview"><img src="/crosspointe.png" alt="CrossPointe"></a>
+      <strong class="brand">Central Connect</strong>
+      <span class="tag">Simulation</span>
+      <button class="top-action" id="logout" hidden>Sign out</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="login">
+      <div class="panel login">
+        <div class="eyebrow">Local administration</div>
+        <h1>Central Connect</h1>
+        <p>Enter the 10-digit code from the Terminal window running this preview.</p>
+        <form id="sign-in">
+          <label for="code">Admin code</label>
+          <input id="code" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{10}" required maxlength="10">
+          <button class="primary">Sign in →</button>
+        </form>
+        <p id="login-error" role="alert"></p>
+        <p class="small">Fictional visits only. The church network and Planning Center are disconnected.</p>
+      </div>
+    </section>
+    <section id="workspace" hidden>
+      <nav aria-label="Administration">
+        <a href="#overview">Overview</a><a href="#devices">Devices</a><a href="#visits">Visits</a><a href="#system">System</a><a href="#history">History</a>
+      </nav>
+      <div class="heading">
+        <div><p class="eyebrow" id="context"></p><h1 id="title"></h1></div>
+        <a id="board" class="outline" target="_blank" rel="noopener">Scoreboard sample ↗</a>
+      </div>
+      <p id="feedback" role="status" hidden></p>
+      <div id="content"></div>
+      <footer><span id="health"></span><span>Fictional data · No live publishing</span></footer>
+    </section>
+    <noscript>Enable JavaScript to open the administration dashboard.</noscript>
+  </main>
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title"></h2>
+    <p id="impact"></p>
+    <div class="actions"><button class="outline" id="cancel">Cancel</button><button class="primary" id="apply">Confirm</button></div>
+  </dialog>
+</body>
+</html>

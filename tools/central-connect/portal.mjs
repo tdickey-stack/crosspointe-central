@@ -1,0 +1,205 @@
+import {randomBytes, createHmac} from 'node:crypto';
+import {normalizeContact} from './guest-match.mjs';
+import {createPreviewRegistration} from './guest-registration.mjs';
+import {homeSession} from './home-session.mjs';
+import {sampleContact, samplePage} from './sample-page.mjs';
+import {privateIP} from './home-reader.mjs';
+import {page} from './portal-page.mjs';
+
+const random = () => randomBytes(32).toString('base64url');
+
+const single = (params, key) => params.getAll(key).length === 1 ? params.get(key) : null;
+const redirect = (res, location = '/') => res.writeHead(303, {Location: location}).end();
+const fail = (res, code = 400) => res.writeHead(code, {'Content-Type':'text/plain; charset=utf-8'})
+  .end('This request has expired or is unavailable. Reopen the guest Wi-Fi page.');
+
+async function formData(req) {
+  if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') throw Error();
+  let body = '';
+  for await (const chunk of req) {
+    body += chunk;
+    if (body.length > 4096) throw Error();
+  }
+  return new URLSearchParams(body);
+}
+
+// One approved test phone per server. A redirect or browser cannot supply a
+// participant ID. The device binding comes exclusively from the server settings.
+export function createPortal({origin, demo = false, sample = false, device, registration, selfMatch, gateway, dashboard,
+  now = Date.now}) {
+  const hotspot = Boolean(gateway.admit);
+  const address = new URL(origin);
+  const self = selfMatch !== undefined;
+  if ((self && (typeof selfMatch !== 'function' || demo || hotspot || registration)) ||
+      address.origin !== origin || !device ||
+      (sample && (!hotspot || self || registration !== undefined || address.protocol !== 'http:' ||
+        (demo ? address.hostname !== '127.0.0.1' || gateway.peer !== '127.0.0.1' :
+          !privateIP(address.hostname) || !privateIP(gateway.peer) || address.hostname === gateway.peer))) ||
+      (hotspot && !sample && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
+      (!hotspot && address.hostname !== '127.0.0.1')) throw Error('Invalid portal configuration');
+  let createdSample = false;
+  const render = sample ? state => samplePage({...state, simulated:demo, createdSample}) : page;
+  const register = hotspot && !sample ? registration : self ? selfMatch : createPreviewRegistration();
+  const expires = now() + 3600000;
+  const salt = random();
+  const token = value => createHmac('sha256', salt).update(value).digest('base64url');
+  const deviceToken = token(device);
+  const cookie = sample ? 'cc_sample' : hotspot ? '__Host-cc_portal' : self ? 'cc_self_match' : 'cc_guest_form';
+  let session, binding, observe, reading, sequence = 0;
+
+  function clear() {
+    binding = observe = reading = undefined;
+    sequence = 0;
+  }
+
+  // Private, server-side lookup. Neither the person ID nor the device token
+  // is serialized to the dashboard, guest browser or logs.
+  function resolveDevice(observedDevice) {
+    if (!binding || now() >= binding.expires || binding.deviceToken !== token(observedDevice)) return null;
+    return {orgId: binding.orgId, personId: binding.personId};
+  }
+
+  // A link starts its own clock. No previous observations are imported.
+  async function tick() {
+    const active = binding;
+    if (!active || now() >= expires) return;
+    let state;
+    try {
+      if (demo) {
+        const i = sequence++ % 32;
+        state = i === 24 ? 'away' : i === 29 ? 'unknown' : 'connected';
+      } else {
+        state = await gateway.status();
+      }
+    } catch { state = 'unknown'; }
+    if (active !== binding || now() >= expires || !resolveDevice(device)) return;
+    const at = demo ? active.created + (sequence - 1) * 60000 : now();
+    if (!reading || reading.at < at) reading = observe(state, at);
+  }
+
+  async function handle(req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
+    if (req.headers.host !== address.host || !req.url.startsWith('/') || req.url.startsWith('//') ||
+        (hotspot && peer !== gateway.peer)) return fail(res, 403);
+    if (now() >= expires) { clear(); session = null; return fail(res, 410); }
+    const url = new URL(req.url, origin);
+    if (url.origin !== origin) return fail(res, 403);
+    const path = url.pathname;
+    const get = req.method === 'GET';
+
+    if (!get && (req.method !== 'POST' || req.headers.origin !== origin)) return fail(res, 403);
+    if (!hotspot && get && ['/scoreboard','/reading'].includes(path)) {
+      if (path === '/scoreboard') return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(dashboard);
+      return res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({
+        simulated: demo, result: reading || null, portal: true, linked: Boolean(binding),
+      }));
+    }
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    const sid = req.headers.cookie?.split(/;\s*/).find(value => value.startsWith(cookie + '='))?.slice(cookie.length + 1);
+    if (sample && demo && get && path === '/' && (!session || sid !== session.id)) {
+      return redirect(res, gateway.previewEntry);
+    }
+    if (get && hotspot && path.startsWith('/guest/s/')) {
+      if (session?.busy) return fail(res,409);
+      if (!await gateway.admit({url, remoteAddress: peer}) || session?.busy) return fail(res, 403);
+      // A new captive redirect requires a fresh form and device authorization.
+      if (session) {
+        clear();
+        session = null;
+      }
+    } else if (!(get && !hotspot && path === '/') && (!session || sid !== session.id)) {
+      return fail(res, 403);
+    }
+    if (!session || sid !== session.id) {
+      if (binding || session?.busy) return fail(res,409);
+      session = {id:random(), csrf:random(), step:'welcome',choices:{}};
+      res.setHeader('Set-Cookie', cookie + '=' + session.id +
+        '; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600' + (hotspot && !sample ? '; Secure' : ''));
+    }
+    const s = session;
+    if (hotspot && get && path.startsWith('/guest/s/')) return redirect(res);
+    if (get && path === '/') {
+      const html = render({...s, demo, hotspot, self, linked:Boolean(binding)});
+      return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(html);
+    }
+    if (s.busy) return fail(res,409);
+    s.busy = true;
+    try {
+      if (get) return fail(res,404);
+      const input = await formData(req);
+      if (single(input,'csrf') !== s.csrf || s !== session) return fail(res,403);
+      s.csrf = random();
+      s.message = '';
+      if (path === '/again' && (!hotspot || (sample && demo)) && s.step === 'connected') {
+        clear();
+        s.step = 'welcome';
+        s.choices = {};
+        s.outcome = undefined;
+        return redirect(res);
+      }
+      if (path === '/unlink' && s.step === 'connected' && s.choices.visits) {
+        clear();
+        s.choices.visits = false;
+        s.message = 'Device link removed. Visit counting has stopped.';
+        return redirect(res);
+      }
+      if (path !== '/connect' || s.step !== 'welcome') return fail(res,403);
+      const checked = key => single(input,key) === 'yes';
+      const fields = sample ? sampleContact(input) : Object.fromEntries(['firstName','lastName','email','phone'].map(key=>[key,single(input,key)]));
+      const contact = normalizeContact(fields);
+      const choices = {email:checked('updates'),sms:checked('sms'),visits:single(input,'attendance') === 'agree-v2'};
+      if (!contact || !checked('adult') || !choices.visits) {
+        const html = render({...s,demo,hotspot,self,fields,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:checked('adult')},
+          message:sample ? 'Choose a sample guest, confirm this is your device and use the agreement button.' : !choices.visits ? 'Review the attendance notice and use the agreement button to continue.' : 'Enter your first and last name, email and 10-digit US phone number. Confirm you’re an adult using your own device.'});
+        return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
+      }
+      const active = () => s === session && now() < expires;
+      if (!active() || !await gateway.grant()) throw Error();
+      if (!active()) return fail(res,410);
+      s.step = 'connected';
+      s.choices = choices;
+      s.outcome = self ? 'unavailable' : 'review';
+      // A directory outage or ambiguous identity must never revoke Wi-Fi.
+      const result = await register({contact,choices:{...choices},submittedAt:now(),active});
+      if (!active()) return fail(res,410);
+      if (sample && result?.kind === 'new') createdSample = true;
+      if (self && ['mismatch','review','unavailable'].includes(result?.kind)) s.outcome = result.kind;
+      if ((result?.kind === 'match' || (!self && result?.kind === 'new')) && typeof result.personId === 'string' && result.personId) {
+        s.outcome = self ? 'phone' : result.kind;
+        if (choices.visits && await gateway.present() && active()) {
+          binding = {deviceToken,orgId:((hotspot && !sample) || self)?'2453':'sample',personId:result.personId,created:now(),expires,noticeVersion:2};
+          s.outcome = result.kind;
+          observe = homeSession();
+          await tick();
+        }
+      }
+      return redirect(res);
+    } catch {
+      if (s.step !== 'connected') s.message = 'We couldn’t confirm the Wi-Fi connection. Reconnect your phone and try again.';
+      return redirect(res);
+    } finally { s.busy = false; }
+  }
+  return {
+    handle: (req, res) => handle(req, res).catch(() => {
+      if (!res.headersSent) fail(res); else res.end();
+    }),
+    resolveDevice,
+    // Read only on the operator's separate loopback listener.
+    sampleReading() {
+      if (!sample || now() >= expires) return null;
+      return {simulated:demo, linked:Boolean(binding), result:reading || null,
+        stage:session?.busy ? 'checking' : session?.message && session.step === 'welcome' ? 'failed' :
+          session?.step || 'waiting', outcome:session?.outcome,
+        ...(session?.step === 'connected' && {email:session.choices.email, sms:session.choices.sms})};
+    },
+    tick: async () => {
+      if (now() >= expires) { clear(); session = null; return; }
+      await tick();
+    },
+  };
+}

@@ -1,0 +1,32 @@
+services:
+  central-connect-admin:
+    image: crosspointe/central-connect:0.3.0
+    pull_policy: never
+    platform: linux/amd64
+    environment:
+      CONNECT_ADMIN: paired
+      CONNECT_BIND: "0.0.0.0"
+      CONNECT_MODE: simulation
+    user: "43782:43782"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 64
+    mem_limit: 384m
+    cpus: 1.0
+    ports:
+      - "192.168.1.4:43885:43881"
+    volumes:
+      - type: bind
+        source: /mnt/Gringotts/central-connect/admin-simulation
+        target: /data
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /mnt/Gringotts/central-connect/admin-auth
+        target: /run/connect
+        read_only: true
+        bind:
+          create_host_path: false

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#161b24">
+  <title>Central Connect · CrossPointe</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="top-inner">
+      <a class="brand" href="/" aria-label="CrossPointe Central Connect home"><img src="/crosspointe.png" alt="CrossPointe"></a>
+      <span class="product">Central Connect</span>
+      <a id="scoreboard" class="scoreboard" href="/scoreboard?minutes=20&amp;gap=0">Scoreboard sample <span aria-hidden="true">↗</span></a>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="heading" aria-labelledby="title">
+      <div>
+        <p class="kicker"><span></span> Offline pilot</p>
+        <h1 id="title">Campus presence</h1>
+        <p class="intro">Explore a simulated week of visits from opted-in adults.</p>
+      </div>
+      <a class="button" id="download" download="central-connect-report.json" aria-disabled="true">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-4-4 4 4 4-4M5 16v4h14v-4"/></svg>
+        Download report
+      </a>
+    </section>
+
+    <section class="filters" aria-label="Sample settings">
+      <div class="week-label">
+        <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="17" height="15" rx="2"/><path d="M7.5 3v6m9-6v6m-13 3h17"/></svg>
+        <div><span class="filter-label">Sample week</span><strong id="week-date">Loading…</strong></div>
+      </div>
+      <div class="filter-controls">
+        <label class="minutes" for="minutes">
+          <span class="filter-label">Minimum visit</span>
+          <select id="minutes" disabled>
+            <option value="10">10 min</option>
+            <option value="20" selected>20 min</option>
+            <option value="30">30 min</option>
+            <option value="45">45 min</option>
+          </select>
+        </label>
+        <label class="gap" for="gap">
+          <input type="checkbox" id="gap" role="switch" disabled>
+          <span class="switch" aria-hidden="true"></span>
+          <span>Simulate missing sample</span>
+        </label>
+      </div>
+    </section>
+
+    <p class="notice" id="notice" role="status" hidden></p>
+
+    <section class="metrics" aria-label="Weekly sample totals">
+      <article class="metric metric-main">
+        <h2>Unique adults</h2>
+        <p class="value" data-metric="unique">—</p>
+        <p class="metric-note">Counted once across the week</p>
+      </article>
+      <article class="metric">
+        <h2>Adults on multiple days</h2>
+        <p class="value" data-metric="multipleDays">—</p>
+        <p class="metric-note">Visited on two or more days</p>
+      </article>
+      <article class="metric">
+        <h2>Person-days on campus</h2>
+        <p class="value" data-metric="personDays">—</p>
+        <p class="metric-note">One count per adult per day</p>
+      </article>
+    </section>
+
+    <div class="detail-grid">
+      <section class="panel daily" aria-labelledby="daily-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="daily-title">Daily campus visits</h2>
+            <p>Unique adults by day</p>
+          </div>
+          <span class="legend"><span></span> Simulated counts</span>
+        </div>
+        <div class="chart" id="chart" aria-label="Daily simulated campus visits"></div>
+      </section>
+
+      <section class="panel breakdown" aria-labelledby="breakdown-title">
+        <div class="panel-heading">
+          <div>
+            <h2 id="breakdown-title">Weekly breakdown</h2>
+            <p>Each adult appears in one group</p>
+          </div>
+        </div>
+        <dl class="groups">
+          <div><dt>Sunday only</dt><dd data-metric="sundayOnly">—</dd></div>
+          <div><dt>Sunday and another day</dt><dd data-metric="both">—</dd></div>
+          <div><dt>Monday–Saturday only</dt><dd data-metric="otherDaysOnly">—</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    <footer class="service">
+      <span class="status" id="status"><span class="status-light"></span> Connecting to local service</span>
+      <span id="service-details">TrueNAS pilot · America/Chicago</span>
+    </footer>
+    <noscript><p class="notice">Enable JavaScript to load the simulated dashboard.</p></noscript>
+  </main>
+</body>
+</html>

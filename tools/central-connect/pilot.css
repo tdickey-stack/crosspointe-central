@@ -1,0 +1,9 @@
+/* A single simulated week or temporary home session has no prior baseline. */
+#board .scoreboard-boards,
+#board .scoreboard-weekly-baseline,
+#board .scoreboard-periods,
+#board .scoreboard-reading-changes,
+.home #board .scoreboard-metric-caption,
+.home #board .scoreboard-card-header span {
+  display: none;
+}

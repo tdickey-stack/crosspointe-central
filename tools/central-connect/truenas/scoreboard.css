@@ -1,0 +1,5 @@
+.connect-board{max-width:1220px;width:94%;margin:36px auto;font-family:'Central Reporting Montserrat',system-ui,sans-serif;color:#192331}
+.connect-board #back{color:#b82418;font-size:14px;font-weight:700;text-decoration:none}
+.connect-board #back:hover{text-decoration:underline}
+.connect-board h1{margin:22px 0 8px;font-size:clamp(25px,4vw,40px);letter-spacing:-.04em}
+.connect-board #message{color:#4a5969;margin:0 0 25px;font-size:14px;line-height:1.6}

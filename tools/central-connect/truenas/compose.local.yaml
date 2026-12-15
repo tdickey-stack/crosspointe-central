@@ -1,0 +1,15 @@
+# Disposable smoke test. No host data or persistent credentials.
+services:
+  central-connect:
+    image: crosspointe/central-connect:0.1.0
+    platform: linux/amd64
+    pull_policy: never
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /data:uid=10001,gid=10001,mode=0700,size=8m
+    ports:
+      - "127.0.0.1:43881:43881"

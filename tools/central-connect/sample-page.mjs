@@ -1,0 +1,63 @@
+import {existsSync, readFileSync} from 'node:fs';
+
+function asset(name, folder) {
+  const local = new URL(name, import.meta.url);
+  return readFileSync(existsSync(local) ? local : new URL('../../public/' + folder + '/' + name, import.meta.url)).toString('base64');
+}
+const logo = asset('crosspointe-full-white.png', 'studio-assets');
+const font = asset('montserrat-v31-latin.woff2', 'fonts/reporting');
+const css = readFileSync(new URL('sample-page.css', import.meta.url), 'utf8');
+
+// Only a fixed selection travels over the test connection. No contact fields,
+// autofill, lookup service, messages or redirects to a third-party destination.
+const profiles = new Map([
+  ['returning', {firstName:'Jordan', lastName:'Taylor', email:'jordan@example.com', phone:'615-555-0101'}],
+  ['new', {firstName:'Alex', lastName:'Rivera', email:'alex@example.com', phone:'615-555-0103'}],
+]);
+
+export function sampleContact(input) {
+  const allowed = ['csrf','sample','updates','sms','adult','attendance'];
+  for (const [name,value] of input) {
+    if (!allowed.includes(name) || input.getAll(name).length !== 1 ||
+        (['adult','updates','sms'].includes(name) && value !== 'yes')) return null;
+  }
+  return profiles.get(input.get('sample'));
+}
+
+export function samplePage({step, csrf, choices, message, linked, simulated, createdSample}) {
+  const connected = step === 'connected';
+  const token = `<input type="hidden" name="csrf" value="${csrf}">`;
+  const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
+  const profilesMarkup = [...profiles].map(([id, person]) => `<label class="person">
+    <input type="radio" name="sample" value="${id}" required ${(choices.sample || 'returning') === id?'checked':''}>
+    <span><strong>${person.firstName} ${person.lastName}</strong><small>${person.email}</small><small>${person.phone}</small></span>
+    <b>${id === 'returning' || createdSample?'Returning':'New'}</b></label>`).join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CrossPointe · Guest Wi-Fi</title>
+    <style>@font-face{font-family:Montserrat;src:url(data:font/woff2;base64,${font}) format('woff2');font-weight:100 900;font-display:swap}${css}</style></head>
+    <body><main>
+    <header><div class="brand"><img alt="CrossPointe Church with a Heart" src="data:image/png;base64,${logo}"></div>
+    <div class="wifi"><svg aria-hidden="true" viewBox="0 0 24 20" width="21" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2 6Q12 -2 22 6M5.5 10Q12 4.5 18.5 10M9 14Q12 11.5 15 14"/><circle cx="12" cy="18" r=".65"/></svg>Guest Wi-Fi</div></header>
+    <section>
+    <div class="tag">${simulated?'Mac preview · Simulated Wi-Fi':'Home test · One phone'}</div>
+    <h1>${connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
+    ${message?'<p role="alert">'+message+'</p>':''}
+    ${connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
+       ${linked?`<form method="post" action="/unlink">${token}<button class="secondary">Remove test link</button></form>`:''}
+       ${simulated?`<form method="post" action="/again">${token}<button>Try another guest</button></form>`:''}`:`
+    <form method="post" action="/connect" autocomplete="off">${token}
+    <fieldset><legend>Choose a fictional guest</legend>
+    ${profilesMarkup}</fieldset>
+    ${check('adult','I’m 18 or older and using my own device.',true)}
+    <fieldset class="optional"><legend>Stay in touch <span>Optional</span></legend>
+    ${check('updates','Email me occasional church news.')}
+    ${check('sms','Text me occasional church updates.')}
+    </fieldset>
+    <div id="terms"><strong>Attendance reporting</strong>
+      <p>By connecting, you agree to link ${simulated?'a simulated phone':'this phone'} to the sample profile and count Wi-Fi visits locally during this one-hour test.</p></div>
+    <button name="attendance" value="agree-v2" aria-describedby="terms">${simulated?'Agree and test connection':'Agree and connect'}</button>
+    </form>`}
+    <footer>Sample profiles only. No messages or Planning Center changes.</footer>
+    </section></main></body></html>`;
+}

@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Campus presence · CrossPointe Central</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f4f6f9;color:#172b3d;font:15px/1.5 system-ui,sans-serif;margin:0;--teal:#007669;--muted:#526478;--rule:#d8e1e8}
+body>header{background:#10263a;color:white}
+body>header>nav,main{width:min(1080px,92%);margin:auto}
+body>header>nav,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+body>header>nav{min-height:68px}
+.logo{font-size:18px;letter-spacing:-.6px;display:flex;align-items:center;gap:9px}
+.logo svg{width:29px;color:#6de4c7}
+.demo{border:1px solid #527087;padding:4px 10px;border-radius:6px;letter-spacing:.03em;font-size:12px}
+main{padding:32px 0 44px}
+h1,h2,p{margin:0}
+h1{font-size:clamp(28px,4vw,39px);line-height:1.2;letter-spacing:-.045em}
+h2{font-size:18px;letter-spacing:-.4px}
+p,small{color:var(--muted)}
+p{margin-top:5px}
+.eyebrow{font-size:11px;letter-spacing:.14em;color:var(--teal);font-weight:750;margin-bottom:7px}
+.panel{background:white;border:1px solid var(--rule);border-radius:14px;padding:22px;margin-top:18px}
+.controls{padding:16px 22px;flex-wrap:wrap}
+label,select{font:600 14px system-ui}
+label{display:flex;align-items:center;gap:10px}
+select{background:white;color:inherit;padding:8px;border:1px solid #acbcc8;border-radius:7px}
+input{accent-color:var(--teal);width:18px;height:18px;margin:0}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:15px}
+.metrics span{font-weight:600;font-size:14px}
+.metrics strong{display:block;letter-spacing:-.05em;font-size:42px;line-height:1.35;font-variant-numeric:tabular-nums}
+.metrics small{font-size:13px}
+.metrics .hero{background:#0c635c;color:white;border-color:#0c635c}
+.hero small{color:#c6ede4}
+.charts{display:grid;grid-template-columns:1.6fr 1fr;gap:15px}
+.charts p{font-size:13px}
+#bars{height:192px;display:flex;gap:2%;margin-top:16px;align-items:stretch}
+.column{display:flex;flex:1;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;font-size:13px}
+.column i{display:block;background:#3e718e;width:76%;border-radius:5px 5px 0 0}
+.column:first-child i{background:var(--teal)}
+.column span{color:var(--muted);font-size:12px}
+.split{display:flex;height:14px;border-radius:5px;overflow:hidden;margin:24px 0 15px}
+.mix{display:flex;align-items:center;padding:10px 0;font-size:14px;gap:9px}
+.mix i{width:10px;height:10px;border-radius:3px}
+.mix b{margin-left:auto}
+#notice{background:#fff4d7;color:#724411;padding:14px;border-radius:9px;margin-top:16px}
+.panel:is(details){font-size:14px}
+summary{cursor:pointer;font-weight:650}
+details p{max-width:85ch;margin-top:12px}
+@media(max-width:750px){
+  .charts,.metrics{display:block}
+  .metrics .panel{display:grid;grid-template-columns:1fr auto;column-gap:10px;align-items:center}
+  .metrics strong{grid-column:2;grid-row:1/3;font-size:32px}
+  .panel{margin-top:12px;padding:16px}
+  main{padding-top:22px}
+  .demo{font-size:11px}
+  .logo{font-size:16px}
+  label{font-size:13px}
+  #bars{height:165px}
+}
+</style>
+</head>
+<body>
+<header><nav>
+<strong class="logo"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M3 11Q16 0 29 11M8 16Q16 9 24 16M13 21Q16 18 19 21"/><circle cx="16" cy="26" r="1"/></svg>Central Connect</strong>
+<span class="demo">Offline · Sample data</span>
+</nav></header>
+<main>
+<div class="eyebrow">CROSSPOINTE &nbsp; / &nbsp; DEC 6–12, 2026</div>
+<h1>Campus presence</h1>
+<p>Opted-in adults observed on guest Wi-Fi. These counts stay separate from worship attendance.</p>
+<div class="panel controls row">
+<label>Minimum time on Wi-Fi <select id="minutes"><option value="10">10 min</option><option value="20" selected>20 min</option><option value="30">30 min</option><option value="45">45 min</option></select></label>
+<label><input id="gap" type="checkbox">Simulate a missed Wednesday reading</label>
+</div>
+<div role="status" id="notice" hidden>Wednesday is incomplete. Weekly totals are withheld until the missing reading is restored.</div>
+<section class="metrics" aria-live="polite">
+<div class="panel hero"><span>Unique adults</span><strong id="unique"></strong><small>Counted once all week</small></div>
+<div class="panel"><span>Seen on multiple days</span><strong id="multipleDays"></strong><small>At least two days this week</small></div>
+<div class="panel"><span>Person-days on campus</span><strong id="personDays"></strong><small>One per person per day</small></div>
+</section>
+<section class="charts">
+<div class="panel"><h2>Daily presence</h2><p>Unique adults per day · Central time</p><div id="bars"></div></div>
+<div class="panel"><h2>Beyond Sunday</h2><p>Each adult belongs to one group.</p><div id="mix"></div></div>
+</section>
+<section class="panel"><h2>Central Scoreboard</h2><p style="margin-bottom:16px">Local preview · Figures change with the sample week above.</p><div id="board"></div></section>
+<details class="panel"><summary>How would a visit count?</summary>
+<p id="duration"></p>
+<p>A phone and a tablet linked to the same participant count once. Moving between access points does not add visits. A gap resets the timer. The pilot starts a new count at midnight in Chicago.</p>
+<p>A zero means all readings arrived and nobody qualified. A dash indicates incomplete coverage. A first Wi-Fi observation alone cannot establish a first visit to CrossPointe or attendance at a particular service.</p>
+</details>
+<details class="panel"><summary>What would Central Reporting receive?</summary>
+<p>Proposed weekly figures dated Saturday. The demo sends nothing and uses no personal information.</p>
+<pre id="rows" style="overflow:auto;font-size:13px"></pre></details>
+</main>
+<script>/* DEMO */</script>
+</body></html>

@@ -74,10 +74,11 @@ function fixture({uncertain = false} = {}) {
     assert.equal(redirect.statusCode, 303);
     return form(row, redirect.headers['set-cookie'].split(';')[0]);
   }
-  const submit = (row, {cookie, csrf}) => send('/connect', {ip:row.ipAddress, cookie,
-    body:new URLSearchParams({csrf, pilotCode:code, sample:'returning', adult:'yes', attendance:'agree-v2'})});
-  const count = async () => JSON.parse((await send('/reading', {operator:true})).body).grantedCount;
-  return {first, second, clients, writes, count, entry, form, admit, submit,
+  const submit = (row, {cookie, csrf}, sample='returning') => send('/connect', {ip:row.ipAddress, cookie,
+    body:new URLSearchParams({csrf, pilotCode:code, sample, adult:'yes', attendance:'agree-v2'})});
+  const reading = async () => JSON.parse((await send('/reading', {operator:true})).body);
+  const count = async () => (await reading()).grantedCount;
+  return {first, second, clients, writes, reading, count, entry, form, admit, submit,
     advance:milliseconds => { time += milliseconds; }};
 }
 
@@ -172,4 +173,17 @@ test('group admission requires explicit agreement between the flow and the contr
   assert.throws(()=>homeHttpsFlow({code,verifier:single,multipleGuests:true}));
   assert.throws(()=>homeHttpsFlow({code,verifier:group}));
   assert.throws(()=>createHttpsGuestVerifier({...options,multipleGuests:'true'}));
+});
+
+test('parallel returning and new guests report independent link totals without device data',async()=>{
+  const {first,second,admit,submit,reading}=fixture();
+  const [a,b]=await Promise.all([admit(first),admit(second)]);
+  assert.deepEqual((await reading()).linkedProfiles,{match:0,new:0});
+  await Promise.all([submit(first,a,'returning'),submit(second,b,'new')]);
+  const status=await reading();
+  assert.equal(status.grantedCount,2);
+  assert.deepEqual(status.linkedProfiles,{match:1,new:1});
+  for (const value of [first.ipAddress,second.ipAddress,first.macAddress,second.macAddress,code,'Jordan','Alex']) {
+    assert.ok(!JSON.stringify(status).includes(value));
+  }
 });

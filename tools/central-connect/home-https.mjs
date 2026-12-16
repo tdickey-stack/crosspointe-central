@@ -128,6 +128,20 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
     }
   }
 
+  // Count only links in the current pilot sessions. No identifiers, history,
+  // contact choices or device attributes are needed to verify concurrent tests.
+  function groupStatus() {
+    const linkedProfiles = {match:0, new:0};
+    for (const session of byPeer.values()) {
+      if (!session.claimed) continue;
+      const result = session.portal.sampleReading();
+      if (result?.linked && (result.outcome === 'match' || result.outcome === 'new')) {
+        linkedProfiles[result.outcome]++;
+      }
+    }
+    return {multipleGuests,grantedCount,linkedProfiles};
+  }
+
   function handleOperator(req,res) {
     res.setHeader('Cache-Control','no-store');
     res.setHeader('X-Frame-Options','DENY');
@@ -143,7 +157,7 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
     const reading = (selected || latest)?.portal.sampleReading();
     return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
       stage:'waiting',linked:false, ...reading, lastCheck, accepting:open(),
-      ...(multipleGuests && {multipleGuests,grantedCount}),
+      ...(multipleGuests && groupStatus()),
     }));
   }
   let polling = false;

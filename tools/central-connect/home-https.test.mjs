@@ -13,7 +13,7 @@ const entryQuery = '?id=02%3A00%3A00%3A00%3A00%3A01';
 const entry = '/guest/s/default/' + entryQuery;
 const valid = {sample:'returning', adult:'yes', attendance:'agree-v2', pilotCode:code};
 
-function fixture({rejectAdmission = false} = {}) {
+function fixture({rejectAdmission = false, delayed = []} = {}) {
   let time = Date.now();
   const admissions = [];
   const grants = [];
@@ -22,6 +22,7 @@ function fixture({rejectAdmission = false} = {}) {
     async admit({url, remoteAddress}) {
       const peer = remoteAddress.replace(/^::ffff:/, '');
       admissions.push({url, peer});
+      if (delayed.length) throw Object.assign(Error('private'), {code:delayed.shift()});
       if (rejectAdmission) throw Object.assign(Error('controller unavailable'), {code:'controller-unavailable'});
       if (!verifiedConnections.has(peer)) {
         const connection = 'verified-' + verifiedConnections.size;
@@ -36,7 +37,7 @@ function fixture({rejectAdmission = false} = {}) {
       return verifiedConnections.get(peer);
     },
   };
-  const app = homeHttpsFlow({verifier, code, now:() => time, dashboard});
+  const app = homeHttpsFlow({verifier, code, now:() => time, dashboard, wait:async delay => { time += delay; }});
   async function send(url, {peer = phone, operator = false, encrypted = !operator, body, headers = {}} = {}) {
     const method = body === undefined ? 'GET' : 'POST';
     const req = Readable.from(body === undefined ? [] : [String(body)]);
@@ -213,4 +214,27 @@ test('concurrent valid submissions can consume the code only once across indepen
   ]);
   assert.equal(grants.length, 1);
   assert.equal((await read()).linked, true);
+});
+
+test('a new guest can settle without a second join, code entry or switching candidates',async()=>{
+  const {send,admissions,grants} = fixture({delayed:['not-connected','peer-ip-missing','not-guest']});
+  const cookie = secureCookie(await send(entry));
+  assert.equal(admissions.length,4);
+  assert.ok(admissions.every(a=>a.peer===phone && a.url.href===origin+entry));
+  assert.equal(grants.length,0);
+  await submit(send,phone,cookie,await form(send,phone,cookie));
+  assert.deepEqual(grants,[phone]);
+});
+
+test('persistent mismatch stays disabled, exposes only a fixed operator label and stops retrying',async()=>{
+  const {send,admissions,read,grants} = fixture({delayed:Array(10).fill('peer-ip-mismatch')});
+  const rejected = await send(entry);
+  assert.equal(rejected.statusCode,403);
+  assert.equal(rejected.headers['set-cookie'],undefined);
+  assert.equal(admissions.length,6);
+  assert.equal((await read()).lastCheck,'peer-ip-mismatch');
+  assert.equal(grants.length,0);
+  const bad = fixture({delayed:['wrong-uplink']});
+  assert.equal((await bad.send(entry)).statusCode,403);
+  assert.equal(bad.admissions.length,1);
 });

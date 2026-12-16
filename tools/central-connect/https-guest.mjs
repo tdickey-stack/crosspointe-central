@@ -1,4 +1,5 @@
 import {isIPv4} from 'node:net';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {randomUUID} from 'node:crypto';
 import {canonicalMac} from './unifi-guest.mjs';
 
@@ -12,7 +13,7 @@ const failure = code => Object.assign(new Error('Home guest verification failed:
 // The caller owns HTTPS/origin validation, operator approval, session expiry,
 // cookie/CSRF handling and checking the admitted socket peer on EVERY request.
 // This verifier never consumes forwarded-address headers or logs identifiers.
-export function createHttpsGuestVerifier({site, ap, request} = {}) {
+export function createHttpsGuestVerifier({site, ap, request, wait = sleep} = {}) {
   const apMac = canonicalMac(ap);
   if (!safeId(site) || site === 'auto' || !apMac || typeof request !== 'function') {
     throw failure('invalid-settings');
@@ -55,11 +56,16 @@ export function createHttpsGuestVerifier({site, ap, request} = {}) {
         page.totalCount !== page.count || page.count > 1) throw failure('invalid-client-page');
     if (page.count === 0) return null;
     const [summary] = page.data;
-    if (!safeId(summary?.id) || canonicalMac(summary.macAddress) !== mac) throw failure('identity-mismatch');
+    if (!safeId(summary?.id)) throw failure('summary-id-invalid');
+    if (canonicalMac(summary.macAddress) !== mac) throw failure('summary-mac-mismatch');
     const row = await call({method:'GET', path:clients + '/' + summary.id});
-    if (row?.id !== summary.id || canonicalMac(row.macAddress) !== mac || row.ipAddress !== peer ||
-        row.type !== 'WIRELESS' || row.access?.type !== 'GUEST' ||
-        typeof row.access.authorized !== 'boolean') throw failure('identity-mismatch');
+    if (row?.id !== summary.id) throw failure('detail-id-mismatch');
+    if (canonicalMac(row.macAddress) !== mac) throw failure('detail-mac-mismatch');
+    if (!row.ipAddress) throw failure('peer-ip-missing');
+    if (row.ipAddress !== peer) throw failure('peer-ip-mismatch');
+    if (row.type !== 'WIRELESS') throw failure('not-wireless');
+    if (row.access?.type !== 'GUEST') throw failure('not-guest');
+    if (typeof row.access.authorized !== 'boolean') throw failure('guest-status-missing');
     if (!timestamp(row.connectedAt)) throw failure('missing-connection-time');
     if (!safeId(row.uplinkDeviceId)) throw failure('missing-uplink');
     // Reject inconsistent list/detail snapshots rather than choosing one.
@@ -102,7 +108,14 @@ export function createHttpsGuestVerifier({site, ap, request} = {}) {
         writeAttempted = true;
         await call({method:'POST', path:clients + '/' + current.id + '/actions',
           body:{action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:60}});
-        const confirmed = await refresh(record);
+        // Wait briefly for a delayed status change on this exact connection.
+        // Neither an identity change nor a failed read can trigger a repeat POST.
+        let confirmed = await refresh(record);
+        for (const delay of [350,800,1500]) {
+          if (!confirmed || confirmed.authorized) break;
+          await wait(delay);
+          confirmed = await refresh(record);
+        }
         if (!confirmed?.authorized) throw failure('grant-unconfirmed');
         record.confirmed = true;
         return true;

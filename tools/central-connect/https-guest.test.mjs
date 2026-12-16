@@ -35,7 +35,7 @@ function fixture() {
     if (options.path.startsWith(base + '/devices/')) return copy(state.device);
     throw Error('Unexpected request');
   }
-  const verifier = createHttpsGuestVerifier({site:'home', ap, request});
+  const verifier = createHttpsGuestVerifier({site:'home', ap, request, wait:async delay => state.onWait?.(delay)});
   const input = (params={}, address=peer, path='/guest/s/default/') => ({remoteAddress:address,
     url:new URL('https://portal.example' + path + '?' + new URLSearchParams({id:state.row.macAddress, ...params}))});
   return {state, verifier, input};
@@ -92,10 +92,12 @@ for (const [label, mutate, code] of [
 });
 
 for (const [label, mutate, code] of [
-  ['wrong IP', s => s.row.ipAddress='192.168.5.21', 'identity-mismatch'],
-  ['wired device', s => s.row.type='WIRED', 'identity-mismatch'],
-  ['default access', s => s.row.access.type='DEFAULT', 'identity-mismatch'],
-  ['missing access status', s => delete s.row.access.authorized, 'identity-mismatch'],
+  ['missing IP', s => delete s.row.ipAddress, 'peer-ip-missing'],
+  ['summary MAC disagrees', s => s.summary={...s.row,macAddress:'02:00:00:00:00:09'}, 'summary-mac-mismatch'],
+  ['wrong IP', s => s.row.ipAddress='192.168.5.21', 'peer-ip-mismatch'],
+  ['wired device', s => s.row.type='WIRED', 'not-wireless'],
+  ['default access', s => s.row.access.type='DEFAULT', 'not-guest'],
+  ['missing access status', s => delete s.row.access.authorized, 'guest-status-missing'],
   ['already authorized', s => s.row.access.authorized=true, 'already-authorized'],
   ['missing connection time', s => delete s.row.connectedAt, 'missing-connection-time'],
   ['invalid connection time', s => s.row.connectedAt='yesterday', 'missing-connection-time'],
@@ -207,4 +209,13 @@ test('closing the launcher while revalidating a grant cancels the pending write'
   verifier.close();
   await rejects(action,'closed');
   assert.equal(state.posts,0);
+});
+
+test('delayed grant confirmation polls the same connection without repeating the write',async()=>{
+  const {state,verifier,input}=fixture();
+  const session=await verifier.admit(input());
+  state.post=()=>{};
+  state.onWait=()=>{state.row.access.authorized=true;};
+  assert.equal(await session.grant(),true);
+  assert.equal(state.posts,1);
 });

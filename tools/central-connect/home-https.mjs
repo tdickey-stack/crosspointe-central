@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {isIPv4} from 'node:net';
 import {createPortal} from './portal.mjs';
 import {samplePage} from './sample-page.mjs';
@@ -10,14 +11,19 @@ const operator = '127.0.0.1:43727';
 const guest = ip => isIPv4(ip) && ip.startsWith('192.168.5.') &&
   Number(ip.split('.')[3]) >= 2 && Number(ip.split('.')[3]) <= 254;
 const failures = new Set(['wrong-peer','invalid-redirect','duplicate-parameter','invalid-device',
-  'wrong-ssid','invalid-ap','invalid-client-page','identity-mismatch','missing-connection-time',
+  'wrong-ssid','invalid-ap','invalid-client-page','summary-id-invalid','summary-mac-mismatch',
+  'detail-id-mismatch','detail-mac-mismatch','peer-ip-missing','peer-ip-mismatch','not-wireless',
+  'not-guest','guest-status-missing','missing-connection-time',
   'missing-uplink','connection-changed','wrong-uplink','controller-unavailable','not-connected',
   'already-authorized','stale-admission','grant-unconfirmed','grant-already-attempted','admission-limit']);
+
+const settling = new Set(['not-connected','peer-ip-missing','peer-ip-mismatch','not-guest',
+  'guest-status-missing','missing-connection-time','missing-uplink','connection-changed']);
 
 // No proxy or forwarding headers. The controller verifies the current connection
 // on each entry and again at grant time. The code belongs to the operator, shared
 // across all candidate connections and consumed before any network write.
-export function homeHttpsFlow({verifier, code, now=Date.now, dashboard}) {
+export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep}) {
   if (!verifier?.admit || typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw Error('Check pilot settings');
   const started = now();
   const byPeer = new Map();
@@ -56,6 +62,23 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard}) {
     return session;
   }
 
+  // The captive sheet can arrive before the controller has a DHCP address
+  // or guest status. Repeat only initial reads, outside the controller queue.
+  // Every try uses the original redirect and TCP peer. A partial match never
+  // receives a cookie. No grant operation passes through this retry loop.
+  async function admit(req,peer) {
+    const url = new URL(req.url,origin);
+    const deadline = now() + 11000;
+    for (const delay of [0,500,1000,2000,3000,3500]) {
+      if (delay) await wait(delay);
+      if (req.socket.destroyed || !open() || now() > deadline) return null;
+      try { return await verifier.admit({url,remoteAddress:peer}); }
+      catch (error) {
+        if (!settling.has(error.code) || delay === 3500) throw error;
+        lastCheck = error.code;
+      }
+    }
+  }
   function unavailable(res) {
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; form-action 'none'");
     return res.writeHead(403,{'Content-Type':'text/html; charset=utf-8'}).end(samplePage({
@@ -79,7 +102,7 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard}) {
       pending++;
       try {
         lastCheck = 'checking-redirect';
-        const admission = await verifier.admit({url:new URL(req.url,origin),remoteAddress:peer});
+        const admission = await admit(req,peer);
         if (!open() || !admission?.connection) return unavailable(res);
         if (byPeer.get(peer)?.connection !== admission.connection) byPeer.set(peer,createSession(admission,peer));
         latest = byPeer.get(peer);

@@ -13,15 +13,19 @@ const failure = code => Object.assign(new Error('Home guest verification failed:
 // The caller owns HTTPS/origin validation, operator approval, session expiry,
 // cookie/CSRF handling and checking the admitted socket peer on EVERY request.
 // This verifier never consumes forwarded-address headers or logs identifiers.
-export function createHttpsGuestVerifier({site, ap, request, wait = sleep} = {}) {
+export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multipleGuests = false} = {}) {
   const apMac = canonicalMac(ap);
-  if (!safeId(site) || site === 'auto' || !apMac || typeof request !== 'function') {
+  if (typeof multipleGuests !== 'boolean' || !safeId(site) || site === 'auto' || !apMac || typeof request !== 'function') {
     throw failure('invalid-settings');
   }
   const base = '/proxy/network/integration/v1/sites/' + site;
   const clients = base + '/clients';
   const admissions = new Map();
-  let writeAttempted = false, closed = false;
+  // In the supervised group window the launch can serve different connections.
+  // A DHCP change alone must not allow a second attempt for the same join.
+  const attempts = new Set();
+  const attemptKey = row => multipleGuests ? JSON.stringify([row.id,row.mac,row.connectedAt]) : 'launch';
+  let closed = false;
   let queue = Promise.resolve();
   function inOrder(operation) {
     const result = queue.then(operation);
@@ -99,13 +103,13 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep} = {})
     return Object.freeze({
       connection: record.token,
       grant: () => inOrder(async () => {
-        if (writeAttempted) throw failure('grant-already-attempted');
+        const key = attemptKey(record.initial);
+        if (attempts.has(key)) throw failure('grant-already-attempted');
         const current = await refresh(record);
         if (!current) throw failure('not-connected');
         if (current.authorized) throw failure('already-authorized');
-        // Consume BEFORE the action. Never retry an uncertain POST, even through
-        // a second redirect or another device, until the operator restarts.
-        writeAttempted = true;
+        // Claim before writing. An uncertain POST remains consumed.
+        attempts.add(key);
         await call({method:'POST', path:clients + '/' + current.id + '/actions',
           body:{action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:60}});
         // Wait briefly for a delayed status change on this exact connection.
@@ -133,11 +137,12 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep} = {})
       }),
     });
   }
-  return {close() { closed = true; }, admit: input => inOrder(async () => {
+  return {multipleGuests, close() { closed = true; }, admit: input => inOrder(async () => {
     const candidate = redirect(input);
     const current = await read(candidate);
     if (!current) throw failure('not-connected');
     if (current.authorized) throw failure('already-authorized');
+    if (multipleGuests && attempts.has(attemptKey(current))) throw failure('grant-already-attempted');
     const key = identity(current);
     const previous = admissions.get(key);
     if (previous?.invalid) throw failure('stale-admission');

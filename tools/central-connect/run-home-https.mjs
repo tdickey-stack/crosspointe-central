@@ -13,6 +13,7 @@ import {startGuestTls} from './guest-tls.mjs';
 const base = join(homedir(),'Library','Application Support','CrossPointe Central Connect','home-https');
 const file = join(base,'acme','certificates',homeName);
 const check = process.argv[2] === '--check';
+const multipleGuests = process.argv[2] === '--guests';
 let board, server, poll, end, verifier;
 function stop() {
   verifier?.close();
@@ -30,7 +31,8 @@ function reason(error) {
   return 'Check local settings, trusted certificates and permissions.';
 }
 async function login(ask,settings) {
-  console.log('Hogwarts only. The operator code permits one 60-minute pass for a verified guest.');
+  console.log(multipleGuests ? 'Hogwarts only. Any verified guest with the shared test code can receive a 60-minute pass.' :
+    'Hogwarts only. The operator code permits one 60-minute pass for a verified guest.');
   for (let i=0;i<3;i++) {
     const key = (await ask('Home UniFi integration key (hidden): ',true)).trim();
     if (!key) throw Error();
@@ -55,12 +57,12 @@ try {
     const cert = new X509Certificate(readFileSync(consoleCert));
     const settings = await withTerminal(ask => login(ask,{ip,cert}));
     const expires = Date.now() + 600000;
-    verifier = createHttpsGuestVerifier({site:settings.site,ap,request:options => {
+    verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,request:options => {
       if (options.method === 'POST' && Date.now() >= expires) throw Error();
       return consoleRequest(settings,options);
     }});
     code = String(randomInt(100000,1000000));
-    flow = homeHttpsFlow({verifier,code,dashboard:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
+    flow = homeHttpsFlow({verifier,code,multipleGuests,dashboard:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
   }
   step = 'public certificate and wired HTTPS';
   const handle = check ? (req,res) => {
@@ -78,9 +80,12 @@ try {
       board.once('error',reject);
       board.listen(43727,'127.0.0.1',resolve);
     });
-    console.log('Mac test code (one use, expires in 10 minutes):',code);
+    console.log(multipleGuests ? 'Shared Mac test code (expires in 10 minutes):' :
+      'Mac test code (one use, expires in 10 minutes):',code);
+    console.log('Five incorrect entries close sign-in for everyone until restart.');
     console.log('Awaiting UniFi redirect. Fictional guests only. Restore Diagon Alley before stopping.');
-    console.log('Local Scoreboard http://127.0.0.1:43727/scoreboard');
+    if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
+    else console.log('Local Scoreboard http://127.0.0.1:43727/scoreboard');
     poll = setInterval(flow.tick,60000);
   }
   end = setTimeout(stop,check ? 600000 : 3600000);

@@ -23,10 +23,10 @@ async function formData(req) {
   return new URLSearchParams(body);
 }
 
-// One approved test phone per server. A redirect or browser cannot supply a
+// One verified connection per portal instance. A redirect or browser cannot supply a
 // participant ID. The device binding comes exclusively from the server settings.
 export function createPortal({origin, demo = false, sample = false, device, registration, selfMatch, gateway, dashboard,
-  verifyPilotCode, now = Date.now}) {
+  verifyPilotCode, multipleGuests = false, now = Date.now}) {
   const hotspot = Boolean(gateway.admit);
   const address = new URL(origin);
   const self = selfMatch !== undefined;
@@ -46,7 +46,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
       (hotspot && !sample && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
       (!hotspot && address.hostname !== '127.0.0.1')) throw Error('Invalid portal configuration');
   let createdSample = false;
-  const render = sample ? state => samplePage({...state, simulated:demo, createdSample, secureSample}) : page;
+  const render = sample ? state => samplePage({...state, simulated:demo, createdSample, secureSample, multipleGuests}) : page;
   const register = hotspot && !sample ? registration : self ? selfMatch : createPreviewRegistration();
   const expires = now() + 3600000;
   const salt = random();

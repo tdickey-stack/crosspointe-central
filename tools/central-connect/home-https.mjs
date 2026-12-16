@@ -22,13 +22,15 @@ const settling = new Set(['not-connected','peer-ip-missing','peer-ip-mismatch','
 
 // No proxy or forwarding headers. The controller verifies the current connection
 // on each entry and again at grant time. The code belongs to the operator, shared
-// across all candidate connections and consumed before any network write.
-export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep}) {
+// for the short window. The default mode consumes it on the first accepted form.
+export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep, multipleGuests=false}) {
+  if (typeof multipleGuests !== 'boolean' || multipleGuests !== (verifier?.multipleGuests ?? false))
+    throw Error('Guest window settings do not match');
   if (!verifier?.admit || typeof code !== 'string' || !/^[0-9]{6}$/.test(code)) throw Error('Check pilot settings');
   const started = now();
   const byPeer = new Map();
-  let attempts = 0, selected, latest, pending = 0, lastCheck = 'waiting';
-  const open = () => now() < started + 600000 && !selected && attempts < 5;
+  let failuresLeft = 5, selected, latest, pending = 0, grantedCount = 0, lastCheck = 'waiting';
+  const open = () => now() < started + 600000 && (multipleGuests || !selected) && failuresLeft > 0;
   const recordFailure = error => {
     lastCheck = failures.has(error?.code) ? error.code : 'verification-failed';
   };
@@ -38,24 +40,26 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
     const gateway = {
       peer, admit:current, present:admission.present, status:admission.status,
       async grant() {
-        if (!current() || selected !== session) return false;
+        if (!current() || !session.claimed) return false;
         lastCheck = 'confirming-pass';
         try {
           const granted = await admission.grant();
+          if (granted) grantedCount++;
           lastCheck = granted ? 'pass-confirmed' : 'grant-unconfirmed';
           return granted;
         } catch (error) { recordFailure(error); throw error; }
       },
     };
-    session.portal = createPortal({origin, sample:true, device:admission.connection, gateway, now,
+    session.portal = createPortal({origin, sample:true, device:admission.connection, gateway, now, multipleGuests,
       verifyPilotCode(input) {
-        if (!open() || !current()) return false;
-        attempts++;
+        if (!open() || !current() || session.claimed) return false;
         if (typeof input !== 'string' || !/^[0-9]{6}$/.test(input) ||
             !timingSafeEqual(Buffer.from(input),Buffer.from(code))) {
-          lastCheck = attempts === 5 ? 'code-locked' : 'check-code';
+          failuresLeft--;
+          lastCheck = failuresLeft === 0 ? 'code-locked' : 'check-code';
           return false;
         }
+        session.claimed = true;
         selected = session;
         return true;
       }});
@@ -117,9 +121,9 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
       return res.writeHead(404).end();
     }
     const session = byPeer.get(peer);
-    if (!session || (selected && session !== selected)) return res.writeHead(403).end();
+    if (!session || (!multipleGuests && selected && session !== selected)) return res.writeHead(403).end();
     await session.portal.handle(req,res);
-    if (!selected && req.url === '/' && req.method === 'GET') {
+    if (!session.claimed && req.url === '/' && req.method === 'GET') {
       lastCheck = (res.statusCode ?? res.status) === 200 ? 'page-opened' : 'missing-session';
     }
   }
@@ -134,10 +138,23 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
     if (req.url === '/scoreboard')
       return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(dashboard);
     if (req.url !== '/reading') return res.writeHead(404).end();
+    // The existing home dashboard displays a single link. Never merge guest
+    // histories or imply that the last submission counts everyone present.
     const reading = (selected || latest)?.portal.sampleReading();
     return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify({
       stage:'waiting',linked:false, ...reading, lastCheck, accepting:open(),
+      ...(multipleGuests && {multipleGuests,grantedCount}),
     }));
   }
-  return {handleGuest,handleOperator,tick:async () => selected?.portal.tick()};
+  let polling = false;
+  async function tick() {
+    if (polling) return;
+    polling = true;
+    try {
+      for (const session of byPeer.values()) {
+        if (session.claimed) await session.portal.tick();
+      }
+    } finally { polling = false; }
+  }
+  return {handleGuest,handleOperator,tick};
 }

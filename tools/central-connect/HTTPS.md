@@ -10,10 +10,10 @@ This supervised Mac test combines the automatic iPhone sheet with one real 60-mi
 ```sh
 umask 077
 cd "$HOME/Library/Application Support/CrossPointe Central Connect/home-https" || exit 1
-./bin/lego run --path "$PWD/acme" --accept-tos --dns manual --key-type EC256 --domains wifi-home.crosspointe.tv
+./bin/lego run --path "$PWD/acme" --accept-tos --dns manual --dns.resolvers 1.1.1.1:53,8.8.8.8:53 --key-type EC256 --domains wifi-home.crosspointe.tv
 ```
 
-3. Create only the requested TXT value at `_acme-challenge.wifi-home` in the authoritative crosspointe.tv zone. Check both authoritative servers before continuing. Remove only that TXT value after validation. Inspect the certificate expiry. This pilot uses manual renewal. With lego 5.10.3, repeat the same `run` command in the renewal window before expiry and repeat validation when requested. Restart the launcher with a verified new chain.
+3. Create only the requested TXT value at `_acme-challenge.wifi-home` in the authoritative crosspointe.tv zone. Check both authoritative servers before continuing. Remove only that TXT value after validation. Inspect the certificate expiry. A local resolver may cache an old negative answer even when the authoritative record is live. For the pilot we checked both authoritative servers and both public resolvers directly, then used the public resolvers with lego’s authoritative propagation checks. Do not disable certificate validation. This pilot uses manual renewal. With lego 5.10.3, repeat the same `run` command in the renewal window before expiry and repeat validation when requested. Restart the launcher with a verified new chain.
 4. In the same private directory, create owner-only `home.json` with string fields `ethernet` (interface), `host` (wired IPv4), `ip` (Sorting Hat at 192.168.25.1), `ap` (Portkey MAC with colons) and `consoleCert` (absolute path to verified PEM). Never include an integration key. The launcher reads `acme/certificates/wifi-home.crosspointe.tv.crt` with its intermediates and the corresponding `.key`. It checks name, dates, private key, and a normal TLS connection to the actual listener. A trust failure stops startup.
 5. In the packaged folder, use `node run-home-https.mjs --check` for ten minutes of trusted-LAN certificate testing with no UniFi key or grant path. From trusted Wi-Fi, visit [the check page](https://wifi-home.crosspointe.tv:43880/check). Expect “CrossPointe · HTTPS ready” without an exception or installed root. Stop that process before the next step.
 

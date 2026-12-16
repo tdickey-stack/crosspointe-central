@@ -36,8 +36,14 @@ Verified Diagon Alley, Show Landing Page and Encrypted URL on, External Portal S
 
 ## HTTPS preparation · December 15 evening
 
-Sorting Hat now has a private A record for `wifi-home.crosspointe.tv` pointing to the Mac on Ethernet. The home resolver and Mac returned the wired address. The public authoritative lookup returned no A record. We verified Portkey's hardware address and the home gateway's pinned certificate again. The public certificate order uses manual DNS-01. Verify issuance, expiry, removal of the temporary challenge record and trusted phone access before enabling the guest flow.
+Sorting Hat now has a private A record for `wifi-home.crosspointe.tv` pointing to the Mac on Ethernet. The home resolver and Mac returned the wired address. The public authoritative lookup returned no A record. We verified Portkey's hardware address and the home gateway's pinned certificate again. The public certificate uses manual DNS-01.
 
 The [HTTPS guide](../tools/central-connect/HTTPS.md) describes the separate Mac launcher, local settings and repeatable TrueNAS TLS boundary. The pilot requires a one-use Mac code and independent verification of each new wireless guest connection and AP. Repeated iOS probes can reuse an unsubmitted form. This does not change the HTTP adapters or enable production registration.
 
-The local suite passed 150 tests, including grant concurrency, cancellation and certificate rejection. Chrome rendered the new form at phone and desktop widths. The full HTTPS flow still requires a physical iPhone, the hidden home Network key prompt, the live controller response and a supervised window with rollback. Leave the stock page active outside that window.
+The local suite passed 150 tests, including grant concurrency, cancellation and certificate rejection. Chrome rendered the new form at phone and desktop widths. Leave the stock page active outside an approved testing window.
+
+## Trusted certificate · confirmed on iPhone
+
+- Let’s Encrypt issued a certificate for the exact home hostname. It expires March 15, 2027 at 7:52 PM Central. Renewal is manual. Keep the private home DNS record pointed at the current wired address and use the [HTTPS guide](../tools/central-connect/HTTPS.md) before expiry. No public A record or port forwarding is required.
+- Sorting Hat cached a negative TXT answer during the first order. We retried using public resolvers and authoritative checks. We removed the temporary challenge value after issuance. Both public authoritative servers returned no TXT at the challenge name and no A record at the portal name.
+- The Mac verified the full chain with the launcher and curl. The operator opened the check page on the physical iPhone on Wizarding World and saw “CrossPointe · HTTPS ready” without a warning. We stopped the check-only server. This establishes trust on the trusted LAN. Test pre-login guest DNS, the automatic sheet, the controller grant and internet access separately.

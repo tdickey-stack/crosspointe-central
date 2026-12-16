@@ -8,7 +8,7 @@ import {bundle} from './build-preview.mjs';
 if (!process.argv[2]) throw Error('Choose a new output folder for the home test.');
 const folder = resolve(process.argv[2]);
 await mkdir(folder);
-for (const file of ['Check-Hotspot.command', 'Home-Hotspot.command', 'Preview-Hotspot.command', 'sample-page.css', 'HOTSPOT.md',
+for (const file of ['Start-HTTPS.command', 'HTTPS.md', 'Check-Hotspot.command', 'Home-Hotspot.command', 'Preview-Hotspot.command', 'sample-page.css', 'HOTSPOT.md',
   'Start-Mac.command', 'Start-Windows.cmd', 'README.md',
   'Match-My-Profile.command', 'Match-My-Profile.cmd',
   'Guest-Portal.command', 'Preview.command', 'Guest-Portal.cmd', 'portal.css', 'PORTAL.md',
@@ -23,7 +23,7 @@ for (const [asset, name] of [
   ['../../public/fonts/reporting/OFL-Montserrat.txt', 'OFL-Montserrat.txt'],
 ]) await copyFile(new URL(asset, import.meta.url), resolve(folder, name));
 await build({
-  entryPoints: ['./run-portal.mjs', './run-hotspot.mjs'].map(name => fileURLToPath(new URL(name, import.meta.url))),
+  entryPoints: ['./run-portal.mjs', './run-hotspot.mjs', './run-home-https.mjs'].map(name => fileURLToPath(new URL(name, import.meta.url))),
   bundle: true, platform: 'node', format: 'esm', target: 'node24',
   outdir:folder, outExtension:{'.js':'.mjs'},
 });

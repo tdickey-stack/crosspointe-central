@@ -96,7 +96,7 @@ export function consoleRequest(settings, {path, method, body}) {
       }
       if (res.statusCode !== 200) {
         res.resume();
-        return reject(Error('request'));
+        return reject(Object.assign(Error('request'), {code:'HTTP_' + res.statusCode}));
       }
       let body = '';
       res.setEncoding('utf8');

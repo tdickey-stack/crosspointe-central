@@ -1,5 +1,7 @@
 # CrossPointe guest Wi-Fi · Home pilot
 
+For the supervised HTTPS test and the TrueNAS certificate plan, see [Trusted HTTPS](HTTPS.md). The HTTP tools below remain separate.
+
 ## Preview on the Mac
 
 Open **Preview-Hotspot.command** with Node.js 24 or newer. Go to the [guest screen](http://127.0.0.1:43725/) and [local Scoreboard](http://127.0.0.1:43726/scoreboard) in separate tabs. This simulates both UniFi and the guest directory. It makes no network changes. Each second represents one minute. The preview runs for an hour or until Control+C.

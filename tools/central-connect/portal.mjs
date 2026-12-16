@@ -26,26 +26,39 @@ async function formData(req) {
 // One approved test phone per server. A redirect or browser cannot supply a
 // participant ID. The device binding comes exclusively from the server settings.
 export function createPortal({origin, demo = false, sample = false, device, registration, selfMatch, gateway, dashboard,
-  now = Date.now}) {
+  verifyPilotCode, now = Date.now}) {
   const hotspot = Boolean(gateway.admit);
   const address = new URL(origin);
   const self = selfMatch !== undefined;
+  const secureSample = verifyPilotCode !== undefined;
+  if (secureSample && (typeof verifyPilotCode !== 'function' || demo || !sample ||
+      origin !== 'https://wifi-home.crosspointe.tv:43880' || !privateIP(gateway.peer))) {
+    throw Error('Invalid home HTTPS configuration');
+  }
+  if (sample && !secureSample) {
+    const validHost = demo ? address.hostname === '127.0.0.1' && gateway.peer === '127.0.0.1' :
+      privateIP(address.hostname) && privateIP(gateway.peer) && address.hostname !== gateway.peer;
+    if (address.protocol !== 'http:' || !validHost) throw Error('Invalid portal configuration');
+  }
   if ((self && (typeof selfMatch !== 'function' || demo || hotspot || registration)) ||
       address.origin !== origin || !device ||
-      (sample && (!hotspot || self || registration !== undefined || address.protocol !== 'http:' ||
-        (demo ? address.hostname !== '127.0.0.1' || gateway.peer !== '127.0.0.1' :
-          !privateIP(address.hostname) || !privateIP(gateway.peer) || address.hostname === gateway.peer))) ||
+      (sample && (!hotspot || self || registration !== undefined)) ||
       (hotspot && !sample && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
       (!hotspot && address.hostname !== '127.0.0.1')) throw Error('Invalid portal configuration');
   let createdSample = false;
-  const render = sample ? state => samplePage({...state, simulated:demo, createdSample}) : page;
+  const render = sample ? state => samplePage({...state, simulated:demo, createdSample, secureSample}) : page;
   const register = hotspot && !sample ? registration : self ? selfMatch : createPreviewRegistration();
   const expires = now() + 3600000;
   const salt = random();
   const token = value => createHmac('sha256', salt).update(value).digest('base64url');
   const deviceToken = token(device);
-  const cookie = sample ? 'cc_sample' : hotspot ? '__Host-cc_portal' : self ? 'cc_self_match' : 'cc_guest_form';
+  const cookie = secureSample ? '__Host-cc_home' : sample ? 'cc_sample' : hotspot ? '__Host-cc_portal' : self ? 'cc_self_match' : 'cc_guest_form';
   let session, binding, observe, reading, sequence = 0;
+
+  function setSessionCookie(res) {
+    res.setHeader('Set-Cookie', cookie + '=' + session.id +
+      '; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600' + (hotspot && (!sample || secureSample) ? '; Secure' : ''));
+  }
 
   function clear() {
     binding = observe = reading = undefined;
@@ -84,7 +97,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
     res.setHeader('Referrer-Policy', 'same-origin');
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     const peer = req.socket.remoteAddress?.replace(/^::ffff:/, '');
-    if (req.headers.host !== address.host || !req.url.startsWith('/') || req.url.startsWith('//') ||
+    if ((secureSample && !req.socket.encrypted) || req.headers.host !== address.host || !req.url.startsWith('/') || req.url.startsWith('//') ||
         (hotspot && peer !== gateway.peer)) return fail(res, 403);
     if (now() >= expires) { clear(); session = null; return fail(res, 410); }
     const url = new URL(req.url, origin);
@@ -107,6 +120,16 @@ export function createPortal({origin, demo = false, sample = false, device, regi
     if (get && hotspot && path.startsWith('/guest/s/')) {
       if (session?.busy) return fail(res,409);
       if (!await gateway.admit({url, remoteAddress: peer}) || session?.busy) return fail(res, 403);
+      if (secureSample) {
+        res.setHeader('Referrer-Policy', 'no-referrer');
+        // Repeated iOS probes for the same verified connection must not
+        // invalidate a form that is already open in another captive window.
+        if (session) {
+          if (binding || session.step !== 'welcome') return fail(res,409);
+          setSessionCookie(res);
+          return redirect(res);
+        }
+      }
       // A new captive redirect requires a fresh form and device authorization.
       if (session) {
         clear();
@@ -118,8 +141,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
     if (!session || sid !== session.id) {
       if (binding || session?.busy) return fail(res,409);
       session = {id:random(), csrf:random(), step:'welcome',choices:{}};
-      res.setHeader('Set-Cookie', cookie + '=' + session.id +
-        '; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600' + (hotspot && !sample ? '; Secure' : ''));
+      setSessionCookie(res);
     }
     const s = session;
     if (hotspot && get && path.startsWith('/guest/s/')) return redirect(res);
@@ -150,12 +172,19 @@ export function createPortal({origin, demo = false, sample = false, device, regi
       }
       if (path !== '/connect' || s.step !== 'welcome') return fail(res,403);
       const checked = key => single(input,key) === 'yes';
+      const code = secureSample && single(input,'pilotCode');
+      if (secureSample) input.delete('pilotCode');
       const fields = sample ? sampleContact(input) : Object.fromEntries(['firstName','lastName','email','phone'].map(key=>[key,single(input,key)]));
       const contact = normalizeContact(fields);
       const choices = {email:checked('updates'),sms:checked('sms'),visits:single(input,'attendance') === 'agree-v2'};
       if (!contact || !checked('adult') || !choices.visits) {
         const html = render({...s,demo,hotspot,self,fields,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:checked('adult')},
           message:sample ? 'Choose a sample guest, confirm this is your device and use the agreement button.' : !choices.visits ? 'Review the attendance notice and use the agreement button to continue.' : 'Enter your first and last name, email and 10-digit US phone number. Confirm you’re an adult using your own device.'});
+        return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
+      }
+      if (secureSample && !verifyPilotCode(code)) {
+        const html = render({...s,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:true},
+          message:'Check the six-digit code on the Mac. If it expired, restart the home test.'});
         return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
       }
       const active = () => s === session && now() < expires;

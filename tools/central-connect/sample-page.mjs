@@ -24,7 +24,7 @@ export function sampleContact(input) {
   return profiles.get(input.get('sample'));
 }
 
-export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample}) {
+export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample}) {
   const connected = step === 'connected';
   const token = `<input type="hidden" name="csrf" value="${csrf}">`;
   const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
@@ -50,6 +50,9 @@ export function samplePage({step, csrf, choices, message, linked, simulated, dis
     ${displayOnly?'<fieldset disabled>':`<form method="post" action="/connect" autocomplete="off">${token}`}
     <fieldset><legend>Choose a fictional guest</legend>
     ${profilesMarkup}</fieldset>
+    ${secureSample?`<label class="pilot">Mac test code
+      <input name="pilotCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 digits" autocomplete="off">
+    </label>`:''}
     ${check('adult','I’m 18 or older and using my own device.',true)}
     <fieldset class="optional"><legend>Stay in touch <span>Optional</span></legend>
     ${check('updates','Email me occasional church news.')}

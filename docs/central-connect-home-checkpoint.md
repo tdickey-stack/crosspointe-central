@@ -34,6 +34,10 @@ The home dashboard was local. This short run did not reach the 20-minute attenda
 
 Verified Diagon Alley, Show Landing Page and Encrypted URL on, External Portal Server off, an empty Walled Garden and the original three private ranges. The four original Hotspot → Internal policies remained, with no temporary policy. Both Mac test ports were closed. The operator can restore cellular data and preferred Wi-Fi settings. Previously active controller passes were left alone.
 
-## Next home step
+## HTTPS preparation · December 15 evening
 
-Use [the display and grant guides](../tools/central-connect/HOTSPOT.md) separately. Reverify the guest subnet, wired route, AP and phone before any new window. Keep real guest data off HTTP. Prepare a trusted HTTPS endpoint on the Mac that can be reproduced on TrueNAS. Verify certificate trust and pre-login reachability on the iPhone. Separately resolve the hidden-key startup failure and check what the local UniFi API can independently confirm about the current guest, site, VLAN and AP. Investigate the missing SSID and AP mismatch before enabling a grant from an automatic join. Keep the existing grant checks in place. Never assume the preview or an untrusted redirect authorizes a device.
+Sorting Hat now has a private A record for `wifi-home.crosspointe.tv` pointing to the Mac on Ethernet. The home resolver and Mac returned the wired address. The public authoritative lookup returned no A record. We verified Portkey's hardware address and the home gateway's pinned certificate again. The public certificate order uses manual DNS-01. Verify issuance, expiry, removal of the temporary challenge record and trusted phone access before enabling the guest flow.
+
+The [HTTPS guide](../tools/central-connect/HTTPS.md) describes the separate Mac launcher, local settings and repeatable TrueNAS TLS boundary. The pilot requires a one-use Mac code and independent verification of each new wireless guest connection and AP. Repeated iOS probes can reuse an unsubmitted form. This does not change the HTTP adapters or enable production registration.
+
+The local suite passed 150 tests, including grant concurrency, cancellation and certificate rejection. Chrome rendered the new form at phone and desktop widths. The full HTTPS flow still requires a physical iPhone, the hidden home Network key prompt, the live controller response and a supervised window with rollback. Leave the stock page active outside that window.

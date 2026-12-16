@@ -40,3 +40,6 @@ button:disabled,button:disabled:not(.secondary):hover{background:#e2e2e5;border-
 footer{color:#626268;text-align:center;font-size:12px;margin:13px auto 0;max-width:38ch}
 @media(max-width:500px){body{padding:0;background:white;display:block}main{width:100%;border-radius:0;box-shadow:none}header{padding:18px 20px}section{padding:19px 20px}h1{margin-bottom:16px}.person{padding:9px 11px}}
 @media(max-width:359px){.person b{display:none}.wifi{font-size:12px;gap:4px}section,header{padding:15px}.person{gap:8px}}
+.pilot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0;font-weight:600}
+.pilot input{width:115px;height:44px;border:1px solid #b7b7bf;border-radius:10px;font:500 17px system-ui;text-align:center;letter-spacing:.14em;color:inherit}
+.pilot input::placeholder{letter-spacing:0;font-size:15px}

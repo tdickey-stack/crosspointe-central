@@ -1,0 +1,38 @@
+# Trusted HTTPS for the Hogwarts pilot
+
+This supervised Mac test combines the automatic iPhone sheet with one real 60-minute home guest pass. The profile and device link exist in memory. Only Jordan and Alex are available. Neither this launcher nor the certificate check calls Planning Center, sends messages or publishes metrics.
+
+## Certificate and private address
+
+1. Verify Ethernet and the default route, site, only guest network (Hogwarts, VLAN 5, 192.168.5.0/24), wired Mac address on 192.168.25.0/24 and Portkey's hardware MAC. Confirm the private console certificate separately. On Sorting Hat, point the local A record for `wifi-home.crosspointe.tv` to the wired IP. Recheck this record when leases change. The guest must use a resolver with that private answer. Do not forward WAN ports or publish the address.
+2. Use [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge) for the exact hostname. Issuance puts the name in public certificate logs. The approved Mac setup uses the [lego manual DNS provider](https://go-acme.github.io/lego/dns/manual/). Keep the account, certificates and private keys out of the app, Git and chat. Use a private directory, umask 077 and owner-only private key files. In the private directory run the following for initial issuance after the account owner accepts the subscriber terms.
+
+```sh
+umask 077
+cd "$HOME/Library/Application Support/CrossPointe Central Connect/home-https" || exit 1
+./bin/lego run --path "$PWD/acme" --accept-tos --dns manual --key-type EC256 --domains wifi-home.crosspointe.tv
+```
+
+3. Create only the requested TXT value at `_acme-challenge.wifi-home` in the authoritative crosspointe.tv zone. Check both authoritative servers before continuing. Remove only that TXT value after validation. Inspect the certificate expiry. This pilot uses manual renewal. With lego 5.10.3, repeat the same `run` command in the renewal window before expiry and repeat validation when requested. Restart the launcher with a verified new chain.
+4. In the same private directory, create owner-only `home.json` with string fields `ethernet` (interface), `host` (wired IPv4), `ip` (Sorting Hat at 192.168.25.1), `ap` (Portkey MAC with colons) and `consoleCert` (absolute path to verified PEM). Never include an integration key. The launcher reads `acme/certificates/wifi-home.crosspointe.tv.crt` with its intermediates and the corresponding `.key`. It checks name, dates, private key, and a normal TLS connection to the actual listener. A trust failure stops startup.
+5. In the packaged folder, use `node run-home-https.mjs --check` for ten minutes of trusted-LAN certificate testing with no UniFi key or grant path. From trusted Wi-Fi, visit [the check page](https://wifi-home.crosspointe.tv:43880/check). Expect “CrossPointe · HTTPS ready” without an exception or installed root. Stop that process before the next step.
+
+## Automatic sign-in and rollback
+
+- Get approval for a short guest-wide window. Confirm Auto-Join and Auto-Login for Hogwarts on the test phone. Leave private addressing on. Turn off cellular and Wi-Fi in Settings and close Safari. If needed, verify the phone's current guest connection before clearing only its authorized test pass with approval.
+- Open **Start-HTTPS.command**. Enter the home Network integration key only at the hidden Terminal prompt. Wait for the verified address and a six-digit Mac code. The code is valid once, for ten minutes, with five attempts shared by all candidates. A new launch is required after failure or expiry. Keep the code private. Leave Diagon Alley active if startup fails.
+- Temporarily allow only Hogwarts → the wired Mac TCP 43880, add only the wired Mac IP to the Walled Garden, set External Portal Server to `https://wifi-home.crosspointe.tv:43880` and temporarily turn off Encrypted URL. The latter controls redirect parameters. HTTPS protects the form. Keep isolation and private restrictions. If UniFi requires a different address or transport, stop and review. Never downgrade the active form to HTTP.
+- Turn on Wi-Fi and select Hogwarts. Leave Safari closed. Expect an automatic CrossPointe sheet with no certificate warning. Select Jordan, enter the test code, confirm adult/device ownership, leave email and SMS off and agree. A disabled screen means verification failed. Do not enter personal data or the integration key. iOS might close the sheet after access changes. Check [local status](http://127.0.0.1:43727/reading) for a confirmed pass, sample match and link and verify the API pass on Sorting Hat. Test a fresh internet page using Wi-Fi alone. Treat any uncertain response as a possible grant and inspect UniFi before retrying.
+- Restore Diagon Alley, Encrypted URL, all original restrictions, External Portal Server off and the original Walled Garden. Remove the temporary firewall rule. Reload both views and inspect. Stop the launcher, verify both listeners are closed and restore the phone settings. The service expires in one hour. Neither timeout nor Control+C reverses controller settings or a grant already sent.
+
+## What authorizes a guest
+
+The HTTPS server uses the physical socket peer and the current redirected device ID. A filtered client lookup and client detail must agree on a wireless guest, source IP, fresh connection identity and current access. The controller's uplink device must resolve to Portkey. Missing SSID and a different syntactically valid AP hint are tolerated only with independent verification. An explicit other SSID is denied. The integration schema does not establish the SSID or VLAN by itself. This pilot depends on the single home guest network and its firewall boundary. Recheck those assumptions before each window.
+
+Repeated probes for the same connection share a form. Address changes require a fresh admission. A secure cookie, matching origin, CSRF token, sample-only fields, agreement and Mac code gate the action. The verifier rechecks the connection before and after the [UniFi grant](https://help.ui.com/hc/en-us/articles/45781275306519-Authorize-Hotspot-Guests-from-an-External-Portal) and will not repeat a write on failure. Status has no raw redirect, device ID, contact or code. Treat disconnects and ambiguous responses conservatively.
+
+## Reproducing the TLS boundary on TrueNAS
+
+Use a separately approved church name, dedicated service IP and private DNS answer for guests. Issue a distinct certificate with automated DNS-01, ideally delegating only the validation name to a restricted service. Keep DNS credentials and the ACME account outside the portal container. Deploy the full chain and key on the encrypted dataset in an isolated directory mounted read-only for the dedicated non-root service. Use an owner-readable 0400 or 0600 key and real files. After renewal, replace the pair together, restart the service and test normal trust and expiry from guest Wi-Fi. Alert on failed renewals. Never copy Mac secrets to the NAS.
+
+Reuse `startGuestTls` in `guest-tls.mjs` with that hostname, bind address, port, file paths and a separately reviewed guest handler. Preserve the original socket source IP through the container network. Keep the existing management listener and administrator mTLS separate. Never expose the NAS UI, datasets or admin ports to the guest network. Verify a single HTTPS exception in the pre-login path and all management blocks. The existing NAS image has no guest service. This guide does not install one. Production requires independent site, guest network and AP verification for multiple APs, approved notices and data handling, and a separate guest registration review. Do not deploy the home verifier or its test code to church.

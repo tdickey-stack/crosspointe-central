@@ -1,6 +1,6 @@
 # Trusted HTTPS for the Hogwarts pilot
 
-This supervised Mac test combines the automatic iPhone sheet with real 60-minute home guest passes. The profile and device link exist in memory. Only Jordan and Alex are available. Both launchers and the certificate check run without Planning Center, messaging or production metrics.
+This supervised Mac test combines the iPhone and Android captive sign-in windows with real 60-minute home guest passes. The profile and device link exist in memory. Only Jordan and Alex are available. Both launchers and the certificate check run without Planning Center, messaging or production metrics.
 
 ## Certificate and private address
 
@@ -26,10 +26,10 @@ cd "$HOME/Library/Application Support/CrossPointe Central Connect/home-https" ||
 
 ## Automatic sign-in and rollback
 
-- Get approval for a short guest-wide window. Confirm Auto-Join and Auto-Login for Hogwarts on the test phone. Leave private addressing on. Turn off cellular and Wi-Fi in Settings and close Safari. If needed, verify the phone's current guest connection before clearing only its authorized test pass with approval.
+- Get approval for a short guest-wide window. Confirm Auto-Join and Auto-Login for Hogwarts on the test phone. Leave private addressing on. Turn off cellular and Wi-Fi in Settings and close the browsers. If needed, verify the phone's current guest connection before clearing only its authorized test pass with approval.
 - Open the chosen launcher. Enter the home Network integration key only at the hidden Terminal prompt. Wait for the verified address and a six-digit Mac code. Leave Diagon Alley active if startup fails.
 - Temporarily allow only Hogwarts → the wired Mac TCP 43880, add only the wired Mac IP to the Walled Garden, set External Portal Server to `https://wifi-home.crosspointe.tv:43880` and temporarily turn off Encrypted URL. The latter controls redirect parameters. HTTPS protects the form. Keep isolation and private restrictions. If UniFi requires a different address or transport, stop and review. Never downgrade the active form to HTTP.
-- Turn on Wi-Fi and select Hogwarts. Leave Safari closed. Expect an automatic CrossPointe sheet with no certificate warning. Select Jordan, enter the test code, confirm adult/device ownership, choose the optional email and SMS settings for the test and agree. Both options start unchecked. A disabled screen means verification failed. Do not enter personal data or the integration key. iOS might close the sheet after access changes. Check [local status](http://127.0.0.1:43727/reading) for a confirmed pass, sample match and link and verify the API pass on Sorting Hat. Test a fresh internet page using Wi-Fi alone. Treat any uncertain response as a possible grant and inspect UniFi before retrying.
+- Turn on Wi-Fi and select Hogwarts on each phone. Leave browsers closed. Expect an automatic CrossPointe window with no certificate warning. If Android offers a Wi-Fi sign-in notification, tap it. For the two-phone test, open both forms, select Jordan on iPhone and Alex on Android, then enter the same code on each. For a single grant, choose either sample. Confirm adult/device ownership, choose the optional email and SMS settings for the test and agree on each device. Both options start unchecked. A disabled screen means verification failed. Do not enter personal data or the integration key. iOS might close the sheet after access changes. Check [local status](http://127.0.0.1:43727/reading) for a confirmed pass, sample match and link and verify the API pass on Sorting Hat. Test a fresh internet page using Wi-Fi alone. Treat any uncertain response as a possible grant and inspect UniFi before retrying.
 - Restore Diagon Alley, Encrypted URL, all original restrictions, External Portal Server off and the original Walled Garden. Remove the temporary firewall rule. Reload both views and inspect. Stop the launcher, verify both listeners are closed and restore the phone settings. The service expires in one hour. Neither timeout nor Control+C reverses controller settings or a grant already sent.
 
 ## What authorizes a guest

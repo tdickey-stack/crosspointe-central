@@ -1,6 +1,6 @@
-# Central Connect home checkpoint · December 15, 2026
+# Central Connect home checkpoint · December 17, 2026
 
-Resume in the local `codex/central-connect` worktree. See [the home pilot guide](../tools/central-connect/HOTSPOT.md). Keep these checks on the home UDM Pro with fictional guests. Leave the church network, Planning Center and production reporting out of the test.
+Resume in the local `codex/central-connect` worktree. Use the [trusted home HTTPS guide](../tools/central-connect/HTTPS.md). Keep all testing on the home UDM Pro. Fictional guest testing remains separate from the operator-only read-only People self-test. Keep the church network, production reporting, real profile changes and messaging out of the pilot.
 
 ## What worked
 
@@ -72,6 +72,18 @@ The local suite passed 150 tests, including grant concurrency, cancellation and 
 - The loopback status now includes counts for each kind of current fictional profile link. All 163 automated tests passed, including two parallel submissions with distinct profile outcomes. This test covered overlapping physical sessions. The operator submitted them separately.
 - After a Wi-Fi off/on cycle, the operator confirmed both phones got back online without another sign-in. Both existing API passes were still present. This verifies rejoining within the pass lifetime. It does not verify recognition after expiry or across private address changes.
 
+## Supervised read-only self-match · December 17, 2026
+
+**The operator’s existing CrossPointe People profile matched through the automatic HTTPS portal on a physical phone.** The new [Start-HTTPS-Self.command](../tools/central-connect/Start-HTTPS-Self.command) is installed in the existing Mac HTTPS kit. Use Start-HTTPS-Guests.command for the separate fictional group test.
+
+- Before the approved window we checked the Mac’s wired route and private DNS, certificate hostname and expiry, closed ports, Sorting Hat on Network 11.1.65, Portkey, Hogwarts on VLAN 5 and the original portal and firewall settings. Earlier listed passes had expired. No pass was cleared. The launcher verified the home site, People organization, active adult token owner and served TLS chain. Credentials were entered in hidden Terminal prompts.
+- We allowed only Hogwarts to the single wired Mac on IPv4 TCP 43880, added the Mac alone to the Walled Garden and used the trusted HTTPS URL with Encrypted URL temporarily off. No phone IP or MAC was configured. The operator saw the CrossPointe code screen. A transient missing-session diagnostic preceded a successful unlock and submission. The one-use Mac code opened the four contact fields for one verified guest session.
+- The Mac reported one confirmed pass, an existing profile match, a temporary link and a connected reading with both optional choices off. UniFi independently listed **one API pass from 10:56 to 11:56 AM Central**. After rollback the operator loaded Example Domain on Hogwarts with cellular data off. We left the pass to expire normally.
+- We restored and reloaded Diagon Alley with Show Landing Page and Encrypted URL on, External Portal Server off, an empty Walled Garden and all three original post-authorization restrictions. We removed the temporary policy and verified all four original Hotspot → Internal policies after reload. We stopped the self-test after the internet check, confirmed process exit and verified both Mac listeners closed. The short run did not test the 20-minute threshold.
+- Implementation milestone `9f4a529`. All 171 Central Connect and TrueNAS simulation tests passed. Packaged startup was exercised with simulated services for all three grant modes. Chromium rendered the self-test at 320, 390, 412 and 1100 pixels wide. Automated tests cover stale cookies, simultaneous submissions, code expiry, malformed contact fields, GET-only People matching, ambiguous results, changed connections, failed grants and withdrawal during lookup.
+
+Only the Mac sees the lookup outcome. The self-test checks exact owner details and other candidates visible to the token. It cannot verify contact ownership for general guests or rule out hidden duplicates. The confirmed Wi-Fi grant is independent of match success. No profile creation, edits, subscriptions, messages, durable links, production attendance or Reporting writes occurred.
+
 ## Next home step
 
-Retain the guest-wide setup for supervised tests. Use the [HTTPS guide](../tools/central-connect/HTTPS.md) for the group launcher, certificate renewal and rollback. The next proposed milestone is an explicitly supervised, read-only Planning Center self-match through the trusted portal. Persistent device association, post-expiry visits, the 20-minute attendance threshold, production reporting and TrueNAS deployment remain separate work.
+Plan contact ownership verification, conservative duplicate handling and a review path for ambiguous or partial matches before enabling real guest creation. Keep creation disabled. Obtain fresh approval for another home window. Keep private addressing and independent live guest verification. Persistent recognition after authorization expiry or private-address changes, physical 20-minute qualification, multiple-device attendance, production reporting and live TrueNAS deployment remain unverified.

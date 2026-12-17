@@ -15,6 +15,34 @@ const statusLabels = {
 const contactLabels = {email: 'Email', phone: 'Phone'};
 const phoneText = value => value?.replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3');
 const offlineActions = new Set(['directory', 'minimum', 'reset', 'disconnect', 'expire', 'forget']);
+const simulatedActions = new Set(['directory', 'disconnect', 'expire']);
+const connectionStatuses = {
+  connected: {
+    label: 'Connected', tone: 'good',
+    preview: 'Disconnect the phone to test a return. A pass lasts 60 simulated minutes.',
+    home: 'The Wi-Fi controller confirmed this phone is connected.',
+  },
+  away: {
+    label: 'Away',
+    preview: 'In the same browser, choose Reconnect in the guest preview. A new private address requires registration.',
+    home: 'Rejoin the test Wi-Fi on the same phone to check for a return.',
+  },
+  expired: {
+    label: 'Pass expired', tone: 'warn',
+    preview: 'In the same browser, choose Reconnect in the guest preview for a fresh pass. A new private address requires registration.',
+    home: 'Rejoin the test Wi-Fi on the same phone to check recognition for a fresh pass.',
+  },
+  forgotten: {
+    label: 'Forgotten',
+    preview: 'This phone must register again to connect.',
+    home: 'This phone needs a fresh fictional registration for future recognition.',
+  },
+  unknown: {
+    label: 'Connection unconfirmed', tone: 'warn',
+    preview: 'Refresh to check this phone’s status.',
+    home: 'Attendance is paused until the Wi-Fi controller confirms the connection.',
+  },
+};
 
 let session, expiryTimer, state, pending;
 let refreshController;
@@ -25,6 +53,7 @@ let selectedId;
 let comparedId;
 let profiles = new Map();
 const rendered = new WeakMap();
+const isHomeReturns = () => state?.saved === true && state.homeReturns === true;
 
 function element(tag, className = '', value) {
   const node = document.createElement(tag);
@@ -85,6 +114,7 @@ function lock(message = '') {
   changing = signingOut = false;
   view = 'review';
   modal.close();
+  $('#preview-tag').textContent = 'Fictional preview';
   $('#login').hidden = false;
   $('#workspace').hidden = $('#logout').hidden = true;
   $('#logout').disabled = $('#apply').disabled = $('#cancel').disabled = $('#refresh').disabled = false;
@@ -194,6 +224,7 @@ setInterval(() => {
 
 function confirmChange(change, title, impact, label, success) {
   if (changing || modal.open || (!state.online && !offlineActions.has(change.action))) return;
+  if (isHomeReturns() && simulatedActions.has(change.action)) return;
   cancelRefresh();
   pending = {change: {...change, revision: state.revision}, success};
   $('#confirm-title').textContent = title;
@@ -255,13 +286,20 @@ $('#attendance-settings').addEventListener('submit', event => {
   event.preventDefault();
   const minutes = Number($('#attendance-minimum').value);
   if (state?.saved !== true || minutes === state.minimumMinutes) return;
+  const unit = isHomeReturns() ? 'minutes' : 'simulated minutes';
   confirmChange({action: 'minimum', minutes}, 'Change the attendance minimum?',
-    'Recalculate attendance using ' + minutes + ' uninterrupted simulated minutes.',
-    'Change minimum', 'Attendance minimum updated to ' + minutes + ' simulated minutes.');
+    'Recalculate attendance using ' + minutes + ' uninterrupted ' + unit + '.',
+    'Change minimum', 'Attendance minimum updated to ' + minutes + ' ' + unit + '.');
 });
 
 $('#reset-preview').addEventListener('click', () => {
   if (state?.saved !== true) return;
+  if (isHomeReturns()) {
+    confirmChange({action: 'reset'}, 'Reset the supervised home test?',
+      'Permanently clear this test’s fictional registrations, phone recognition, and attendance history. Existing Wi-Fi passes continue until they expire.',
+      'Reset home test', 'Saved home test data cleared.');
+    return;
+  }
   confirmChange({action: 'reset'}, 'Reset saved preview?',
     'Permanently clear saved fictional registrations, device links, visit history, and directory changes.',
     'Reset saved preview', 'Saved preview reset.');
@@ -288,14 +326,18 @@ function select(id, moveFocus = true) {
 }
 
 function renderDirectory() {
+  const home = isHomeReturns();
   $('#confirmed').textContent = state.totals.confirmed;
   $('#unresolved').textContent = state.totals.unresolved;
   $('#directory-status').className = state.online ? 'badge good' : 'badge warn';
   $('#directory-status').textContent = state.online ? 'Online' : 'Offline';
+  $('#directory-toggle').hidden = home;
   $('#directory-toggle').textContent = state.online ? 'Simulate outage' : 'Resume directory';
-  $('#directory-note').textContent = state.online ? 'Matching and profile changes are available.' : 'Processing retries when the directory resumes.';
-  $('.guest-link').hidden = state.guestUrl === null;
-  $('#attendance-note').textContent = state.saved === true ?
+  $('#directory-note').textContent = state.online ? 'Matching and profile changes are available.' :
+    home ? 'Fictional profile processing is unavailable.' : 'Processing retries when the directory resumes.';
+  $('.guest-link').hidden = home || state.guestUrl === null;
+  $('#attendance-note').textContent = home ?
+    state.minimumMinutes + ' uninterrupted minutes confirmed by the controller qualify for attendance.' : state.saved === true ?
     state.minimumMinutes + ' uninterrupted simulated minutes qualify for attendance.' :
     state.guestUrl === null ? '20 minutes qualify for attendance.' :
       '20 simulated minutes qualify for attendance. Each second represents one minute.';
@@ -303,10 +345,17 @@ function renderDirectory() {
 
 function renderSavedPreview() {
   const saved = state.saved === true;
+  const home = isHomeReturns();
+  $('#preview-tag').textContent = home ? 'Home test' : 'Fictional preview';
   $('#saved-preview').hidden = !saved;
   $('#confirmed-caption').textContent = saved ? 'Unique profiles qualified today' : 'Unique profiles with a qualifying visit';
   $('#unresolved-caption').textContent = saved ? 'Today’s qualifying registrations awaiting a profile' : 'Qualifying registrations awaiting a profile';
   if (!saved) return;
+  $('#saved-title').textContent = home ? 'Hogwarts home test' : 'Saved preview';
+  $('#saved-description').textContent = home ?
+    'Central Connect checks UniFi every minute. A restart or missed check resets the current connection timer.' :
+    'Fictional visits are saved locally. Each second represents one simulated minute.';
+  $('#reset-preview').textContent = home ? 'Reset home test' : 'Reset saved preview';
   const day = $('#preview-day');
   day.dateTime = state.day;
   day.textContent = attendanceDay.format(new Date(state.day));
@@ -486,40 +535,38 @@ function contactUpdates(entry) {
 function renderConnection(id, connection) {
   $('#device-connection').hidden = !connection;
   if (!connection) return;
+  const home = isHomeReturns();
   const {status, currentMinutes, passRemaining, previousDays, returns, lastSeen} = connection;
-  const [label, tone, instruction] = {
-    connected: ['Connected', 'good', 'Disconnect the phone to test a return. A pass lasts 60 simulated minutes.'],
-    away: ['Away', '', 'In the same browser, choose Reconnect in the guest preview. A new private address requires registration.'],
-    expired: ['Pass expired', 'warn', 'In the same browser, choose Reconnect in the guest preview for a fresh pass. A new private address requires registration.'],
-    forgotten: ['Forgotten', '', 'This phone must register again to connect.'],
-  }[status];
+  const {label, tone = '', preview, home: homeNote} = connectionStatuses[status] ?? connectionStatuses.unknown;
+  $('#connection-title').textContent = home ? 'Test phone' : 'Simulated phone';
   $('#connection-status').className = ('badge ' + tone).trim();
   $('#connection-status').textContent = label;
-  $('#reconnect-note').textContent = instruction;
+  $('#reconnect-note').textContent = home ? homeNote : preview;
   $('#connection-actions').hidden = status === 'forgotten';
-  update('#connection-stats', {currentMinutes, passRemaining, previousDays, returns, lastSeen}, () => [
-    field('Current connection', currentMinutes + ' min'),
-    field('Pass remaining', passRemaining + ' min'),
+  update('#connection-stats', {currentMinutes, passRemaining, previousDays, returns, lastSeen, home}, () => [
+    field(home ? 'Current confirmed time' : 'Current connection', Number.isFinite(currentMinutes) ? currentMinutes + ' min' : ''),
+    field(home ? 'Estimated pass time left' : 'Pass remaining', Number.isFinite(passRemaining) ? passRemaining + ' min' : ''),
     field('Prior qualifying days', String(previousDays)),
     field('Reconnects', String(returns)),
-    field('Last seen', Number.isFinite(lastSeen) ? stamp.format(lastSeen) : ''),
+    field(home ? 'Last seen by controller' : 'Last seen', Number.isFinite(lastSeen) ? stamp.format(lastSeen) : ''),
   ]);
-  update('#connection-actions', {id, status}, () => {
+  update('#connection-actions', {id, status, home}, () => {
     const controls = [];
-    if (status === 'connected') controls.push(button('Disconnect phone', () => confirmChange(
+    if (!home && status === 'connected') controls.push(button('Disconnect phone', () => confirmChange(
       {action: 'disconnect', id}, 'Disconnect this simulated phone?',
       'End the current visit. The guest can reconnect in the same browser.',
       'Disconnect phone', 'Simulated phone disconnected.'),
     {variant: 'outline', key: 'connection:disconnect:' + id}));
-    if (status === 'connected' || status === 'away') controls.push(button('Expire pass', () => confirmChange(
+    if (!home && (status === 'connected' || status === 'away')) controls.push(button('Expire pass', () => confirmChange(
       {action: 'expire', id}, 'Expire this simulated pass?',
       'End the current pass. The guest can reconnect in the same browser for a fresh 60-minute pass.',
       'Expire pass', 'Simulated pass expired.'),
     {variant: 'outline', key: 'connection:expire:' + id}));
     if (status !== 'forgotten') controls.push(button('Forget phone', () => confirmChange(
-      {action: 'forget', id}, 'Forget this simulated phone?',
-      'End the pass and remove saved recognition for this phone. Previous visits stay in the preview.',
-      'Forget phone', 'Simulated phone forgotten.'),
+      {action: 'forget', id}, home ? 'Forget this test phone?' : 'Forget this simulated phone?',
+      home ? 'Clear saved recognition for future sign-ins. The existing Wi-Fi pass and recorded visits remain.' :
+        'End the pass and remove saved recognition for this phone. Previous visits stay in the preview.',
+      'Forget phone', home ? 'Saved phone recognition cleared.' : 'Simulated phone forgotten.'),
     {key: 'connection:forget:' + id}));
     return controls;
   });
@@ -543,12 +590,14 @@ function renderRecord(entry) {
     ];
   });
   const saved = state.saved === true;
+  const home = isHomeReturns();
   const simulated = state.guestUrl !== null;
-  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, saved, simulated}, () => {
+  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, saved, home, simulated}, () => {
     const contacts = [email && 'Email', sms && 'Text message'].filter(Boolean);
     const duration = simulated && !saved ? minutes + ' / 20 min' : minutes + ' min';
     const attendance = duration + (qualified ? ' · Qualifies' : '');
-    return [field(saved ? 'Longest visit today' : 'Longest visit', attendance), field(saved ? 'Connections' : 'Visits', String(visits)),
+    const longest = home ? 'Longest confirmed visit today' : saved ? 'Longest visit today' : 'Longest visit';
+    return [field(longest, attendance), field(saved ? 'Connections' : 'Visits', String(visits)),
       field('Devices', String(devices)), field('Contact preferences', contacts.join(', ') || 'None selected')];
   });
   renderConnection(id, saved ? entry.connection : undefined);

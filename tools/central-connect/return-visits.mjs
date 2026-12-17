@@ -33,9 +33,9 @@ export function statusOf(phone,at) {
 
 // A minute requires a running simulator. A long gap, clock jump or restart
 // ends the stretch at the last observation. Never credit unseen time.
-export function observePhone(phone,at) {
+export function observePhone(phone,at,unit=minute,gap=maxGap) {
   if (phone.started===null || at===phone.lastSeen) return false;
-  if (at<phone.lastSeen || at-phone.lastSeen>maxGap) {
+  if (at<phone.lastSeen || at-phone.lastSeen>gap) {
     phone.started=null;
     return true;
   }
@@ -43,7 +43,7 @@ export function observePhone(phone,at) {
   const today=dayOf(end);
   const previous=dayOf(phone.lastSeen);
   function observe(day,to) {
-    const duration=Math.floor((to-phone.started)/minute);
+    const duration=Math.floor((to-phone.started)/unit);
     phone.longest[day]=Math.max(phone.longest[day]??0,duration);
   }
   if (today!==previous) {
@@ -90,14 +90,13 @@ export function movePhone(phone,action,at) {
   }
 }
 
-export function describePhone(phone,at,minimum) {
+export function describePhone(phone,at,minimum,unit=minute,status=statusOf(phone,at)) {
   const day=dayOf(at);
   const minutes=phone.longest[day]??0;
-  const status=statusOf(phone,at);
   return {minutes,qualified:minutes>=minimum,visits:phone.returns+1,devices:phone.digest?1:0,
     connection:{status,lastSeen:phone.lastSeen,returns:phone.returns,
-      currentMinutes:status==='connected'?Math.floor((phone.lastSeen-phone.started)/minute):0,
-      passRemaining:phone.digest?Math.max(0,Math.ceil((phone.passUntil-at)/minute)):0,
+      currentMinutes:status==='connected'?Math.floor((phone.lastSeen-phone.started)/unit):0,
+      passRemaining:phone.digest?Math.max(0,Math.ceil((phone.passUntil-at)/unit)):0,
       previousDays:Object.entries(phone.longest).filter(([key,length])=>key<day && length>=minimum).length}};
 }
 

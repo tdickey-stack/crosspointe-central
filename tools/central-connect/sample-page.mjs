@@ -81,7 +81,12 @@ function returnControls(status,token) {
       ${control('unlink','Remove this registration',true)}</details>`;
 }
 
-function contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated, saved, connection}) {
+const homeTerms=`<div id="terms"><strong>Attendance reporting</strong>
+  <p>By connecting, you agree to let the test Mac remember this device and count its Wi-Fi visits during Hogwarts tests.</p>
+  <details><summary>What gets saved</summary>
+  <p>This Mac saves a private device code, fictional details, choices, staff decisions and visits until reset. An encrypted UniFi reference lets us check an active pass after a restart. UniFi keeps its own logs. Ask the test operator to forget your device or reset the test.</p></details></div>`;
+
+function contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated, saved, connection, homeReturns, returning}) {
   if (displayOnly || step === 'failed') return '';
   if (saved && connection) return returnControls(connection,token);
   if (step === 'code') return `<p>This test is for the person running Central Connect on the Mac. Enter the code shown in Terminal to continue.</p>
@@ -89,11 +94,17 @@ function contactForm({step, token, check, choices, displayOnly, registrationPrev
   if (step === 'connected') return `<p>${simulated?'This test used simulated Wi-Fi. Your connection hasn’t changed.':'You can close this window.'}</p>
     ${simulated ? `<form method="post" action="/again">${token}<button>Try another guest</button></form>` : ''}
     ${choices.visits ? `<form method="post" action="/unlink">${token}<button class="secondary">Stop visit counting</button></form>` : ''}`;
+  if (returning) return `<p>We recognize this device. Enter the code from the Mac to reconnect for one hour.</p>
+    <form method="post" action="/connect" autocomplete="off">${token}${codeField}
+    ${check('adult','I’m 18 or older and using my own device.',true)}
+    <div class="return-options">${homeTerms}</div>
+    <button name="attendance" value="agree-v3" aria-describedby="terms">Agree and reconnect</button></form>`;
+  const fixed=saved || homeReturns;
   const field = (name,label,type,limit) => `<label class="contact">${label}
-    <input type="${type}" name="${name}" maxlength="${limit}" required autocomplete="off"${saved?' readonly':''}></label>`;
-  return `<p>${saved?'Choose a fictional guest to simulate a phone. This preview saves visits on this Mac between runs.':registrationPreview?'Use fictional details only. Choose a sample or use an @example.com email and a phone like 615-555-0123.':'Enter your own details as they appear in Planning Center. We’ll check them using read-only access.'}</p>
+    <input type="${type}" name="${name}" maxlength="${limit}" required autocomplete="off"${fixed?' readonly':''}></label>`;
+  return `<p>${homeReturns?'Choose a fictional guest for this one-hour Wi-Fi pass. Use the test code from the Mac.':saved?'Choose a fictional guest to simulate a phone. This preview saves visits on this Mac between runs.':registrationPreview?'Use fictional details only. Choose a sample or use an @example.com email and a phone like 615-555-0123.':'Enter your own details as they appear in Planning Center. We’ll check them using read-only access.'}</p>
     <form method="post" action="/connect" autocomplete="off">${token}
-    ${registrationPreview?examplePicker(saved):''}
+    ${registrationPreview?examplePicker(fixed):''}
     <div class="names">${field('firstName','First name','text',100)}${field('lastName','Last name','text',100)}</div>
     ${field('email','Email address','email',254)}
     ${field('phone','US phone number','tel',35)}
@@ -103,16 +114,17 @@ function contactForm({step, token, check, choices, displayOnly, registrationPrev
     ${check('updates','Email me occasional church news.')}
     ${check('sms','Text me occasional church updates.')}
     </fieldset>
-    <div id="terms"><strong>Attendance reporting</strong>
+    ${homeReturns?homeTerms:`<div id="terms"><strong>Attendance reporting</strong>
     ${saved?`<p>By connecting, you agree to link this simulated phone to a fictional registration and count its visits.</p>
     <details><summary>What gets saved</summary><p>A cookie represents your simulated phone for up to 30 days. This Mac saves a code for the link, sample details, choices, staff decisions and visit history until reset. Reopen this page in the same browser to return. No real Wi-Fi or Planning Center data is used.</p></details>`:`
     <p>By connecting, you agree that CrossPointe may link ${simulated?'a simulated phone':'this device'} to ${registrationPreview?'a fictional profile':'your profile'} and count Wi-Fi visits on the Mac during this one-hour test.</p>
     <details><summary>How we use your information</summary>
     <p>${registrationPreview?'We check your sample details against a temporary fictional directory. Only the local reviewer can see the result. No information goes to Planning Center.':'We check for a unique match to the operator’s profile.'} The Mac keeps the device link, visit times and choices in memory until the test ends. Stop visit counting here or stop the test on the Mac to remove the link. ${registrationPreview?(simulated?'':'UniFi keeps its own logs.'):'UniFi and Planning Center keep their own logs.'}</p></details>`}</div>
-    <button name="attendance" value="agree-v2" aria-describedby="terms">Agree and connect</button></form>`;
+    `}
+    <button name="attendance" value="${homeReturns?'agree-v3':'agree-v2'}" aria-describedby="terms">Agree and connect</button></form>`;
 }
 
-export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests, selfPilot,registrationPreview,saved=false,connection}) {
+export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests, selfPilot,registrationPreview,saved=false,connection,homeReturns,returning}) {
   const connected = step === 'connected';
   const token = `<input type="hidden" name="csrf" value="${csrf}">`;
   const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
@@ -129,9 +141,9 @@ export function samplePage({step, csrf, choices, message, linked, simulated, dis
     <div class="wifi"><svg aria-hidden="true" viewBox="0 0 24 20" width="21" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2 6Q12 -2 22 6M5.5 10Q12 4.5 18.5 10M9 14Q12 11.5 15 14"/><circle cx="12" cy="18" r=".65"/></svg>Guest Wi-Fi</div></header>
     <section>
     <div class="tag">${saved?'Saved preview · Simulated Wi-Fi':selfPilot?'Home test · My profile':displayOnly?'Display only · Hogwarts':simulated?'Mac preview · Simulated Wi-Fi':multipleGuests?'Home test · Hogwarts':'Home test · One phone'}</div>
-    <h1>${saved && connection ? (connection==='connected'?'You’re connected!':'Welcome back') : connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
+    <h1>${returning && step==='welcome'?'Welcome back':saved && connection ? (connection==='connected'?'You’re connected!':'Welcome back') : connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
     ${message?'<p role="alert">'+message+'</p>':''}
-    ${selfPilot || registrationPreview ? contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated,saved,connection}) : connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
+    ${selfPilot || registrationPreview ? contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated,saved,connection,homeReturns,returning}) : connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
        ${linked?`<form method="post" action="/unlink">${token}<button class="secondary">Remove test link</button></form>`:''}
        ${simulated?`<form method="post" action="/again">${token}<button>Try another guest</button></form>`:''}`:`
     ${displayOnly?'<p>This check shows how the branded page opens on guest Wi-Fi.</p>':''}

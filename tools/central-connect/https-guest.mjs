@@ -8,13 +8,16 @@ const timestamp = value => typeof value === 'string' &&
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
   Number.isFinite(Date.parse(value));
 const failure = code => Object.assign(new Error('Home guest verification failed: ' + code), {code});
+const guestIp = peer => isIPv4(peer) && peer.startsWith('192.168.5.') &&
+  Number(peer.split('.')[3]) >= 2 && Number(peer.split('.')[3]) <= 254;
 
 // Home-only: a new private address is a new admission, never a person match.
 // The caller owns HTTPS/origin validation, operator approval, session expiry,
 // cookie/CSRF handling and checking the admitted socket peer on EVERY request.
 // This verifier never consumes forwarded-address headers or logs identifiers.
-export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multipleGuests = false} = {}) {
+export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multipleGuests = false, identify} = {}) {
   const apMac = canonicalMac(ap);
+  if (identify!==undefined && (!multipleGuests || typeof identify!=='function')) throw failure('invalid-settings');
   if (typeof multipleGuests !== 'boolean' || !safeId(site) || site === 'auto' || !apMac || typeof request !== 'function') {
     throw failure('invalid-settings');
   }
@@ -39,8 +42,7 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
   }
   function redirect({url, remoteAddress} = {}) {
     const peer = typeof remoteAddress === 'string' ? remoteAddress.replace(/^::ffff:/, '') : '';
-    if (!isIPv4(peer) || !peer.startsWith('192.168.5.') ||
-        Number(peer.split('.')[3]) < 2 || Number(peer.split('.')[3]) > 254) throw failure('wrong-peer');
+    if (!guestIp(peer)) throw failure('wrong-peer');
     if (!(url instanceof URL) || url.protocol !== 'https:' || url.hash ||
         !['/', '/guest/s/default/'].includes(url.pathname)) throw failure('invalid-redirect');
     const params = url.searchParams;
@@ -66,7 +68,8 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
     if (row?.id !== summary.id) throw failure('detail-id-mismatch');
     if (canonicalMac(row.macAddress) !== mac) throw failure('detail-mac-mismatch');
     if (!row.ipAddress) throw failure('peer-ip-missing');
-    if (row.ipAddress !== peer) throw failure('peer-ip-mismatch');
+    if (!guestIp(row.ipAddress) || (peer!==undefined && row.ipAddress !== peer)) throw failure('peer-ip-mismatch');
+    if ([summary.ssid,row.ssid].some(value=>value!==undefined && value!=='Hogwarts')) throw failure('wrong-ssid');
     if (row.type !== 'WIRELESS') throw failure('not-wireless');
     if (row.access?.type !== 'GUEST') throw failure('not-guest');
     if (typeof row.access.authorized !== 'boolean') throw failure('guest-status-missing');
@@ -82,10 +85,33 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
     }
     const device = await call({method:'GET', path:base + '/devices/' + row.uplinkDeviceId});
     if (device?.id !== row.uplinkDeviceId || canonicalMac(device.macAddress) !== apMac) throw failure('wrong-uplink');
-    return {peer, mac, id:row.id, connectedAt:row.connectedAt, uplink:row.uplinkDeviceId,
+    return {peer:row.ipAddress, mac, id:row.id, connectedAt:row.connectedAt, uplink:row.uplinkDeviceId,
       authorized:row.access.authorized};
   }
   const identity = row => JSON.stringify([site, row.id, row.mac, row.peer, row.connectedAt, row.uplink]);
+  // Read-only observation is separate from admission. After restart, recover
+  // only a specific, previously granted client. A recycled ID is never enough.
+  // No client list scan, access to a grant method or revival of a portal cookie.
+  function monitor(digest,clientId,initial) {
+    if (!safeId(clientId) || !/^[a-f0-9]{64}$/.test(digest)) throw failure('invalid-device');
+    let mac=initial?.mac, prior=initial;
+    return () => inOrder(async()=>{
+      try {
+        if (!mac) {
+          const detail=await call({method:'GET',path:clients+'/'+clientId});
+          const candidate=canonicalMac(detail?.macAddress);
+          if (detail?.id!==clientId || !candidate || identify(candidate)!==digest) return {status:'unknown'};
+          mac=candidate;
+        }
+        const current=await read({mac});
+        if (!current) return {status:'away'};
+        if (!current.authorized) return {status:'expired'};
+        const rejoined=Boolean(prior && (prior.connectedAt!==current.connectedAt || prior.id!==current.id));
+        prior=current;
+        return {status:'connected',rejoined,clientId:current.id};
+      } catch { return {status:'unknown'}; }
+    });
+  }
   async function refresh(record) {
     if (record.invalid) throw failure('stale-admission');
     try {
@@ -100,14 +126,18 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
     }
   }
   function session(record) {
+    const digest=identify?.(record.initial.mac);
     return Object.freeze({
       connection: record.token,
-      grant: () => inOrder(async () => {
+      ...(identify && {recognition:Object.freeze({digest,clientId:record.initial.id,
+        watch:monitor(digest,record.initial.id,record.initial)})}),
+      grant: beforePost => inOrder(async () => {
         const key = attemptKey(record.initial);
         if (attempts.has(key)) throw failure('grant-already-attempted');
         const current = await refresh(record);
         if (!current) throw failure('not-connected');
         if (current.authorized) throw failure('already-authorized');
+        if (identify && (typeof beforePost!=='function' || beforePost()!==true)) throw failure('stale-admission');
         // Claim before writing. An uncertain POST remains consumed.
         attempts.add(key);
         await call({method:'POST', path:clients + '/' + current.id + '/actions',
@@ -137,7 +167,8 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
       }),
     });
   }
-  return {multipleGuests, close() { closed = true; }, admit: input => inOrder(async () => {
+  return {multipleGuests, ...(identify && {resume:(digest,id)=>monitor(digest,id)}),
+    close() { closed = true; }, admit: input => inOrder(async () => {
     const candidate = redirect(input);
     const current = await read(candidate);
     if (!current) throw failure('not-connected');

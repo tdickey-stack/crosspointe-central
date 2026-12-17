@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {readFileSync} from 'node:fs';
+import {mkdirSync,readFileSync} from 'node:fs';
 import {homedir,networkInterfaces} from 'node:os';
 import {lookup} from 'node:dns/promises';
 import {join} from 'node:path';
@@ -8,6 +8,7 @@ import {consoleRequest,readSingleSite,privateIP} from './home-reader.mjs';
 import {withTerminal} from './start-home.mjs';
 import {homeHttpsFlow,origin,homeName} from './home-https.mjs';
 import {createHttpsGuestVerifier} from './https-guest.mjs';
+import {canonicalMac} from './unifi-guest.mjs';
 import {startGuestTls} from './guest-tls.mjs';
 import {createSelfMatch} from './pco-self.mjs';
 import {createRegistrationStore} from './registration-store.mjs';
@@ -17,11 +18,14 @@ import {accessCode} from './truenas/admin-api.mjs';
 const base = join(homedir(),'Library','Application Support','CrossPointe Central Connect','home-https');
 const file = join(base,'acme','certificates',homeName);
 const check = process.argv[2] === '--check';
-const registrationPilot = process.argv[2] === '--registration';
+const returns = process.argv[2] === '--returns';
+const registrationPilot = process.argv[2] === '--registration' || returns;
 const multipleGuests = process.argv[2] === '--guests' || registrationPilot;
 const selfPilot = process.argv[2] === '--self';
-let board, server, poll, end, verifier, flow;
+let board, server, poll, end, verifier, flow, storage, stopped=false;
 function stop() {
+  if (stopped) return;
+  stopped=true;
   flow?.close();
   verifier?.close();
   clearTimeout(end);
@@ -30,6 +34,7 @@ function stop() {
     listener?.close();
     listener?.closeAllConnections();
   }
+  storage?.close();
 }
 function reason(error) {
   if (error?.code === 'auth') return 'Check the Planning Center personal token and People permissions.';
@@ -79,14 +84,21 @@ try {
       const selfMatch = await createSelfMatch({appId,secret});
       return {settings,selfMatch};
     });
+    if (returns) {
+      step = 'private Hogwarts test storage';
+      const {openHogwartsStorage}=await import('./hogwarts-identity.mjs');
+      const folder=join(base,'fictional-hogwarts');
+      mkdirSync(folder,{mode:0o700,recursive:true});
+      storage=openHogwartsStorage(folder,{site:settings.site,ap:canonicalMac(ap)});
+    }
+    if (registrationPilot) preview = createRegistrationStore({simulated:false,homeStorage:storage});
     step = 'home guest session';
     const expires = Date.now() + 600000;
-    verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,request:options => {
+    verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,identify:storage?.identify,request:options => {
       if (options.method === 'POST' && Date.now() >= expires) throw Error();
       return consoleRequest(settings,options);
     }});
     code = String(randomInt(100000,1000000));
-    if (registrationPilot) preview = createRegistrationStore({simulated:false});
     flow = homeHttpsFlow({verifier,code,multipleGuests,selfMatch,preview,
       dashboard:preview?undefined:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
   }
@@ -113,11 +125,19 @@ try {
     } else console.log('Awaiting UniFi redirect. Fictional guests only.');
     console.log('Restore Diagon Alley before stopping.');
     if (preview) {
+      if (returns) console.log('Hogwarts recognition is on. Fictional profiles and visits stay on this Mac until reset. Time is real.');
       console.log('Local review   http://127.0.0.1:'+adminPort+'/admin');
       console.log('Private staff code (Mac only)    '+staffCode);
     } else if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
     else console.log('Local Scoreboard http://127.0.0.1:43727/scoreboard');
-    poll = setInterval(flow.tick,60000);
+    const observe=()=>flow.tick().catch(()=>{
+      if (stopped) return;
+      console.error('Attendance checks stopped. Restore Diagon Alley and check the Mac test data and UniFi before retrying.');
+      process.exitCode=1;
+      stop();
+    });
+    poll = setInterval(observe,60000);
+    if (returns) observe();
   }
   end = setTimeout(stop,check ? 600000 : 3600000);
   process.once('SIGINT',stop);

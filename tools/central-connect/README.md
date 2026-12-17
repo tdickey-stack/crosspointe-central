@@ -1,5 +1,7 @@
 # Central Connect · Home test for Mac and Windows
 
+For [persistent recognition on Hogwarts](REGISTRATION.md#returning-guests-on-hogwarts), use **Start-HTTPS-Returns.command** only during an approved home test. It uses real UniFi guest passes and fictional profiles. It saves phone links separately from the browser preview.
+
 For the [saved returning-phone walkthrough](REGISTRATION.md#saved-returning-phone-walkthrough), open **Preview-Returns.command** on the Mac. Test reconnects, simulated pass expiry, new private addresses, review decisions and daily attendance across restarts. This preview saves only built-in fictional examples locally. Run one preview at a time.
 
 For the **fictional registration and matching preview**, start [Preview-Registration.command](REGISTRATION.md). It includes a guest form and a private staff review dashboard. No home controller or Planning Center credentials are needed.

@@ -25,6 +25,7 @@ const settling = new Set(['not-connected','peer-ip-missing','peer-ip-mismatch','
 // for the short window. The default mode consumes it on the first accepted form.
 export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep, multipleGuests=false, selfMatch, preview}) {
   const selfPilot = selfMatch !== undefined;
+  if (Boolean(preview?.homeReturns)!==(typeof verifier?.resume==='function')) throw Error('Invalid recognition settings');
   if (preview !== undefined && (selfPilot || !multipleGuests || preview?.simulated !== false))
     throw Error('Invalid registration preview settings');
   if (selfPilot && (typeof selfMatch !== 'function' || multipleGuests)) throw Error('Invalid self-test settings');
@@ -45,13 +46,13 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
     const current = () => !closed && byPeer.get(peer) === session;
     const gateway = {
       peer, admit:current, present:admission.present, status:admission.status,
-      current, withinWindow,
-      async grant() {
+      current, withinWindow, recognition:admission.recognition,
+      async grant(beforePost) {
         if (!current() || !withinWindow() || !session.claimed || session.attempted) return false;
         session.attempted = true;
         lastCheck = 'confirming-pass';
         try {
-          const granted = await admission.grant();
+          const granted = await admission.grant(beforePost);
           if (granted) grantedCount++;
           lastCheck = granted ? 'pass-confirmed' : 'grant-unconfirmed';
           return granted;
@@ -171,9 +172,10 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
   }
   let polling = false;
   async function tick() {
-    if (polling) return;
+    if (closed || polling) return;
     polling = true;
     try {
+      if (preview?.homeReturns) return await preview.poll(verifier.resume,()=>!closed);
       for (const session of byPeer.values()) {
         if (session.claimed) await session.portal.tick();
       }

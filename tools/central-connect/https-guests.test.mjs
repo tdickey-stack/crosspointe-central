@@ -7,6 +7,10 @@ import {createSelfMatch} from './pco-self.mjs';
 import {createRegistrationStore} from './registration-store.mjs';
 import {samples} from './registration-samples.mjs';
 import {setImmediate as settle} from 'node:timers/promises';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openHogwartsStorage} from './hogwarts-identity.mjs';
 
 const code = '618273';
 const base = '/proxy/network/integration/v1/sites/home';
@@ -19,13 +23,15 @@ function guest(index, address = index + 10) {
     access:{type:'GUEST', authorized:false}};
 }
 
-function fixture({uncertain = false, selfMatch, preview} = {}) {
+function fixture({uncertain = false, selfMatch, preview, homeStorage, start=Date.now(),onRequest} = {}) {
   const first = guest(1);
   const second = guest(2);
   const clients = new Map([[first.id, first], [second.id, second]]);
   const writes = [];
-  let time = Date.now();
+  let time = start;
+  if (homeStorage) preview=createRegistrationStore({now:()=>time,simulated:false,homeStorage});
   async function request({method, path, body}) {
+    onRequest?.({method,path});
     if (method === 'POST') {
       const row = clients.get(path.split('/').at(-2));
       assert.ok(row, 'Authorization reached an unknown client');
@@ -49,7 +55,7 @@ function fixture({uncertain = false, selfMatch, preview} = {}) {
   }
   const wait = async () => {};
   const multipleGuests = selfMatch === undefined;
-  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait});
+  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait,identify:homeStorage?.identify});
   const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests, selfMatch, preview, now:() => time, wait});
 
   async function send(url, {ip, cookie, body, operator = false, encrypted = !operator, headers = {}} = {}) {
@@ -83,15 +89,350 @@ function fixture({uncertain = false, selfMatch, preview} = {}) {
     body:new URLSearchParams({csrf, pilotCode:code, sample, adult:'yes', attendance:'agree-v2'})});
   const reading = async () => JSON.parse((await send('/reading', {operator:true})).body);
   const count = async () => (await reading()).grantedCount;
-  return {first, second, clients, writes, reading, count, entry, form, admit, submit, send, flow,
+  return {first, second, clients, writes, reading, count, entry, form, admit, submit, send, flow,preview,
+    close:()=>{flow.close();verifier.close();},
     advance:milliseconds => { time += milliseconds; }};
 }
 
 function submitFictional(f,row,{csrf,cookie},label,extra={}) {
   const {firstName,lastName,email,phone}=samples.find(item=>item.label===label);
   return f.send('/connect',{ip:row.ipAddress,cookie,body:new URLSearchParams({
-    csrf,pilotCode:code,firstName,lastName,email,phone,adult:'yes',attendance:'agree-v2',...extra})});
+    csrf,pilotCode:code,firstName,lastName,email,phone,adult:'yes',attendance:f.preview.homeReturns?'agree-v3':'agree-v2',...extra})});
 }
+
+const minute=60000;
+const noon=Date.parse('2026-12-17T18:00:00Z');
+function homeKit(t) {
+  const dir=mkdtempSync(join(tmpdir(),'hogwarts-returns-'));
+  let db,f;
+  const close=()=>{f?.close();db?.close();};
+  t.after(()=>{close();rmSync(dir,{recursive:true,force:true});});
+  return (elapsed=0,options={})=>{
+    close();
+    db=openHogwartsStorage(dir,{site:'home',ap});
+    const calls=[];
+    f=fixture({start:noon+elapsed*minute,homeStorage:db,...options,onRequest:request=>{
+      calls.push(request);
+      options.onRequest?.(request);
+    }});
+    const state=()=>f.preview.snapshot();
+    const view=(row,s)=>f.send('/',{ip:row.ipAddress,cookie:s.cookie});
+    const reconnect=(row,s,extra={})=>f.send('/connect',{ip:row.ipAddress,cookie:s.cookie,
+      body:new URLSearchParams({csrf:s.csrf,adult:'yes',attendance:'agree-v3',pilotCode:code,...extra})});
+    const change=(action,extra={})=>f.preview.change({action,revision:state().revision,...extra});
+    const advance=async minutes=>{
+      for(let n=0;n<minutes;n++) {f.advance(minute);await f.flow.tick();}
+    };
+    const enroll=async (row=f.first,label='New guest',extra={})=>{
+      const s=await f.admit(row);
+      const result=await submitFictional(f,row,s,label,extra);
+      assert.equal(result.statusCode,303);
+      return s;
+    };
+    return {...f,advanceMinutes:advance,calls,state,view,reconnect,change,enroll,disk:()=>db.read(),
+      bytes:()=>readFileSync(join(dir,'returns.sqlite')),identify:db.identify};
+  };
+}
+
+test('Hogwarts remembers a confirmed phone after expiry, cookie loss, new DHCP lease and Mac restart',async t=>{
+  const start=homeKit(t);
+  let f=start();
+  const first=await f.enroll(f.first,'New guest',{sms:'yes'});
+  assert.equal(f.state().profiles.length,11);
+  const original=f.state().registrations[0];
+  assert.equal(original.noticeVersion,3);
+  const alias=f.identify(f.first.macAddress);
+  assert.equal(f.disk().rows[0].phoneState.digest,alias);
+  for (const secret of [alias,f.disk().rows[0].phoneState.client]) assert.ok(!JSON.stringify(f.state()).includes(secret));
+  for (const secret of [f.first.macAddress,f.first.ipAddress,f.first.id,ap,first.cookie,first.csrf])
+    assert.ok(!f.bytes().includes(secret));
+  await f.advanceMinutes(12);
+  f=start(70);
+  const row=f.first;
+  f.clients.delete(row.id);
+  Object.assign(row,{id:'other-id',ipAddress:'192.168.5.41',connectedAt:'2026-12-17T19:10:00Z'});
+  f.clients.set(row.id,row);
+  await f.flow.tick();
+  assert.deepEqual(f.calls,[],'No monitoring a stale grant');
+  assert.equal(f.disk().rows[0].phoneState.client,undefined);
+  assert.equal(f.state().registrations[0].connection.status,'expired');
+  const s=await f.admit(row);
+  assert.notEqual(s.cookie,first.cookie);
+  const html=(await f.view(row,s)).body;
+  assert.match(html,/Welcome back/);
+  assert.match(html,/Agree and reconnect/);
+  assert.doesNotMatch(html,/name="(?:firstName|lastName|email|phone|sms|updates)"|Rivera|@example|R-001|615555/);
+  assert.ok(!html.includes(alias));
+  assert.equal((await f.reconnect(row,first)).statusCode,403);
+  assert.equal((await f.reconnect(row,s)).statusCode,303);
+  assert.deepEqual(f.writes,[row.id]);
+  const saved=f.state().registrations[0];
+  assert.deepEqual([saved.id,saved.personId,saved.visits,saved.email,saved.sms,saved.minutes],
+    [original.id,original.personId,2,false,true,12]);
+  assert.equal(f.state().profiles.length,11);
+  assert.equal(f.state().registrations.length,1);
+  assert.equal(saved.connection.passRemaining,60);
+  await f.advanceMinutes(19);
+  assert.equal(f.state().totals.confirmed,0);
+  await f.advanceMinutes(1);
+  assert.equal(f.state().totals.confirmed,1);
+});
+
+test('Hogwarts returns accept no contact, subscription, forged identity, stale code or missing consent',async t=>{
+  const start=homeKit(t);
+  const f1=start();
+  const a=await f1.admit(f1.first);
+  const initial=(await f1.view(f1.first,a)).body;
+  assert.match(initial,/remember this device/);
+  assert.match(initial,/id="example" required/);
+  assert.match(initial,/name="firstName"[^>]+readonly/);
+  assert.equal((await submitFictional(f1,f1.first,a,'Full match',{firstName:'Changed'})).statusCode,422);
+  assert.deepEqual(f1.writes,[]);
+  await f1.enroll(f1.first,'Shared family email');
+  const f=start(61);
+  const s=await f.admit(f.first);
+  for (const extra of [{updates:'yes'},{sms:'yes'},{personId:'p1'},{email:'a@example.com'},{adult:'no'},
+    {attendance:'agree-v2'},{pilotCode:'000000'}]) {
+    const result=await f.reconnect(f.first,await f.form(f.first,s.cookie),extra);
+    assert.ok(result.statusCode>=400);
+    assert.doesNotMatch(result.body,/Smith|@example|family email/);
+  }
+  const valid=await f.form(f.first,s.cookie);
+  f.advance(10*minute);
+  assert.equal((await f.reconnect(f.first,valid)).statusCode,410);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.state().registrations[0].visits,1);
+  const resumed=start(75);
+  await resumed.reconnect(resumed.first,await resumed.admit(resumed.first));
+  await resumed.advanceMinutes(20);
+  assert.deepEqual(resumed.state().totals,{confirmed:0,unresolved:1});
+  assert.equal(resumed.state().registrations[0].status,'review');
+});
+
+test('active Hogwarts pass resumes read-only, with no credit for downtime or time inferred from dashboard requests',async t=>{
+  const start=homeKit(t);
+  let f=start();
+  await f.enroll();
+  await f.advanceMinutes(8);
+  f=start(11);
+  const row=f.first;
+  row.access.authorized=true;
+  assert.equal(f.state().registrations[0].connection.status,'unknown');
+  await f.flow.tick();
+  assert.equal(f.state().registrations[0].connection.currentMinutes,0);
+  assert.equal(f.state().registrations[0].connection.passRemaining,49);
+  assert.equal((await f.entry(row)).statusCode,403);
+  await f.advanceMinutes(10);
+  assert.equal(f.state().registrations[0].minutes,10);
+  f.advance(12*minute);
+  assert.equal(f.state().registrations[0].connection.status,'unknown');
+  assert.equal(f.state().totals.confirmed,0);
+  await f.flow.tick();
+  assert.equal(f.state().registrations[0].connection.currentMinutes,0);
+  await f.advanceMinutes(20);
+  assert.equal(f.state().totals.confirmed,1);
+  assert.ok(f.calls.every(({method})=>method==='GET'));
+  assert.equal(f.state().registrations[0].visits,1);
+  assert.equal(f.state().registrations[0].connection.passRemaining,7);
+});
+
+test('active reconnects use only authorized Hogwarts sightings, breaking streaks on missed reads, changed joins and wrong AP',async t=>{
+  let unavailable=false;
+  const f=homeKit(t)(0,{onRequest:()=>{if (unavailable) throw Error('offline');}});
+  const row=f.first,connection=()=>f.state().registrations[0].connection;
+  await f.enroll();
+  await f.advanceMinutes(7);
+  f.clients.delete(row.id);
+  await f.advanceMinutes(1);
+  assert.equal(connection().status,'away');
+  Object.assign(row,{id:'rejoined',ipAddress:'192.168.5.93',connectedAt:'2026-12-17T18:09:00Z'});
+  f.clients.set(row.id,row);
+  await f.advanceMinutes(1);
+  assert.equal(connection().currentMinutes,0);
+  assert.equal(connection().returns,1);
+  assert.equal(connection().passRemaining,51);
+  await f.advanceMinutes(5);
+  row.connectedAt='2026-12-17T18:15:00Z';
+  await f.advanceMinutes(1);
+  assert.equal(connection().currentMinutes,0);
+  assert.equal(connection().returns,2);
+  unavailable=true;
+  await f.advanceMinutes(1);
+  assert.equal(connection().status,'unknown');
+  unavailable=false;
+  for (const invalid of [{ipAddress:'192.168.25.8'},{type:'WIRED'},{ssid:'other'},{uplinkDeviceId:'other'}]) {
+    const original=structuredClone(row);
+    Object.assign(row,invalid);
+    await f.advanceMinutes(1);
+    assert.equal(connection().status,'unknown');
+    Object.assign(row,original);
+    delete row.ssid;
+    await f.advanceMinutes(1);
+    assert.equal(connection().currentMinutes,0);
+  }
+  assert.equal(connection().returns,2);
+  assert.equal(f.state().registrations[0].minutes,7);
+  row.access.authorized=false;
+  await f.advanceMinutes(1);
+  assert.equal(connection().status,'expired');
+  assert.equal(f.disk().rows[0].phoneState.client,undefined);
+  assert.deepEqual(f.writes,['client-1']);
+});
+
+test('rotated private address on reused IP and controller ID never inherits another phone’s registration',async t=>{
+  const start=homeKit(t);
+  const a=start();
+  await a.enroll(a.first,'Full match',{updates:'yes'});
+  await a.advanceMinutes(20);
+  const f=start(21);
+  f.first.macAddress='02:00:00:00:00:42';
+  f.first.access.authorized=true;
+  await f.flow.tick();
+  assert.equal(f.state().registrations[0].connection.status,'unknown');
+  assert.equal(f.calls.length,1);
+  f.first.access.authorized=false;
+  const s=await f.admit(f.first);
+  assert.match((await f.view(f.first,s)).body,/Choose a fictional guest/);
+  assert.equal((await f.reconnect(f.first,s)).statusCode,422);
+  await f.enroll(f.first,'Full match');
+  await f.advanceMinutes(20);
+  const state=f.state();
+  assert.equal(state.registrations.length,2);
+  assert.equal(state.registrations[0].email,false);
+  assert.equal(state.registrations[1].email,true);
+  assert.equal(state.totals.confirmed,1);
+  assert.equal(state.registrations[0].personId,state.registrations[1].personId);
+});
+
+test('Hogwarts staff review persists, blocks simulation and invalidates a pending form after forget or reset',async t=>{
+  const start=homeKit(t);
+  let f=start();
+  await f.enroll(f.first,'Missing phone');
+  const id=f.state().registrations[0].id;
+  assert.deepEqual(f.change('approve',{id,field:'phone'}),{});
+  assert.deepEqual(f.change('minimum',{minutes:10}),{});
+  for (const action of ['expire','disconnect']) assert.ok(f.change(action,{id}).error);
+  assert.ok(f.change('directory',{online:false}).error);
+  assert.ok(!f.preview.phoneAction && !f.preview.register);
+  f=start(61);
+  assert.equal(f.state().minimumMinutes,10);
+  assert.deepEqual(f.state().registrations[0].updates,[]);
+  const s=await f.admit(f.first);
+  assert.deepEqual(f.change('forget',{id}),{});
+  await f.reconnect(f.first,s);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.state().registrations[0].connection.status,'forgotten');
+  assert.ok(!JSON.stringify(f.disk()).includes(f.identify(f.first.macAddress)));
+  f=start(62);
+  const pending=await f.admit(f.first);
+  assert.match((await f.view(f.first,pending)).body,/Choose a fictional guest/);
+  assert.deepEqual(f.change('reset'),{});
+  await submitFictional(f,f.first,pending,'Full match');
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.state().registrations.length,0);
+  assert.equal(f.state().minimumMinutes,20);
+});
+
+test('Hogwarts withdrawal removes the link, prevents further polling and never terminates the pass',async t=>{
+  const start=homeKit(t);
+  let f=start();
+  const s=await f.enroll();
+  const form=await f.form(f.first,s.cookie);
+  const result=await f.send('/unlink',{ip:f.first.ipAddress,cookie:s.cookie,body:new URLSearchParams({csrf:form.csrf})});
+  assert.equal(result.statusCode,303);
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(f.state().registrations.length,0);
+  f=start(1);
+  await f.flow.tick();
+  assert.deepEqual(f.calls,[]);
+  const pending=await f.admit(f.first);
+  assert.match((await f.view(f.first,pending)).body,/Choose a fictional guest/);
+});
+
+test('uncertain Hogwarts writes survive restart and reset without creating a registration or another pass',async t=>{
+  const start=homeKit(t);
+  let f=start(0,{uncertain:true});
+  await f.enroll();
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(f.state().registrations.length,0);
+  assert.equal(f.disk().attempts.length,1);
+  assert.deepEqual(f.change('reset'),{});
+  f=start(12);
+  await f.enroll();
+  assert.deepEqual(f.writes,[]);
+  assert.equal(f.state().registrations.length,0);
+  f=start(61);
+  await f.enroll();
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(f.disk().attempts.length,0);
+  assert.equal(f.state().registrations.length,1);
+});
+
+test('a recognized phone still needs live peer and AP checks before authorization',async t=>{
+  const start=homeKit(t);
+  await start().enroll();
+  for (const change of [{ipAddress:'192.168.5.99'},{uplinkDeviceId:'another-ap'},
+    {ssid:'Elsewhere'},{access:{type:'GUEST',authorized:true}}]) {
+    const f=start(62);
+    const s=await f.admit(f.first);
+    const before={...f.first};
+    Object.assign(f.first,change);
+    await f.reconnect(before,s);
+    assert.deepEqual(f.writes,[]);
+    assert.equal(f.disk().attempts.length,0);
+    assert.equal(f.state().registrations[0].visits,1);
+  }
+});
+
+test('staff reset during grant confirmation cannot resurrect an old link',async t=>{
+  const start=homeKit(t);
+  await start().enroll();
+  const f=start(61,{onRequest:({method})=>{
+    if (method==='POST') f.change('reset');
+  }});
+  const s=await f.admit(f.first);
+  assert.equal((await f.reconnect(f.first,s)).statusCode,409);
+  assert.deepEqual(f.writes,[f.first.id]);
+  await f.advanceMinutes(1);
+  assert.deepEqual(f.state().registrations,[]);
+  assert.deepEqual(start(63).state().registrations,[]);
+});
+
+test('simultaneous Hogwarts guests keep separate choices, qualify once per person per Chicago day and return independently',async t=>{
+  const start=homeKit(t);
+  let f=start();
+  await Promise.all([f.enroll(f.first,'Full match',{sms:'yes'}),f.enroll(f.second,'Full match',{updates:'yes'})]);
+  await f.advanceMinutes(20);
+  assert.deepEqual(f.state().totals,{confirmed:1,unresolved:0});
+  assert.equal(f.writes.length,2);
+  f=start(24*60);
+  assert.equal(f.state().totals.confirmed,0);
+  const a=await f.admit(f.first),b=await f.admit(f.second);
+  assert.equal((await f.reconnect(f.first,b)).statusCode,403);
+  await f.reconnect(f.first,a);
+  await f.advanceMinutes(20);
+  assert.deepEqual(f.writes,[f.first.id]);
+  const state=f.state();
+  assert.equal(state.totals.confirmed,1);
+  assert.equal(state.registrations.length,2);
+  assert.equal(state.registrations.find(r=>r.sms).visits,2);
+  assert.equal(state.registrations.find(r=>r.email).visits,1);
+  assert.ok(state.registrations.every(r=>r.connection.previousDays===1));
+});
+
+test('a failed durable reservation cannot issue a Hogwarts pass or enable the browser simulator',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'hogwarts-locked-'));
+  const db=openHogwartsStorage(dir,{site:'home',ap});
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  assert.throws(()=>createRegistrationStore({storage:db}));
+  assert.throws(()=>createRegistrationStore({homeStorage:db}));
+  const f=fixture({homeStorage:{...db,write(){throw Error('disk unavailable');}}});
+  const s=await f.admit(f.first);
+  await submitFictional(f,f.first,s,'New guest');
+  assert.deepEqual(f.writes,[]);
+  assert.equal(db.read(),null);
+  assert.throws(()=>f.preview.snapshot());
+});
 
 test('supervised registration requires a verified connection, reserved data and the shared home code',async()=>{
   const preview=createRegistrationStore({simulated:false});

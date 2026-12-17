@@ -6,6 +6,7 @@ import {examplePolicy, sampleContact, samplePage} from './sample-page.mjs';
 import {privateIP} from './home-reader.mjs';
 import {page} from './portal-page.mjs';
 import {fictionalContact} from './registration-samples.mjs';
+import {knownExample} from './return-visits.mjs';
 
 const random = () => randomBytes(32).toString('base64url');
 
@@ -38,8 +39,11 @@ export function createPortal({origin, demo = false, sample = false, device, regi
   const homeHttps = verifyPilotCode !== undefined;
   const selfPilot = self && homeHttps;
   const secureSample = sample && homeHttps;
-  if (preview !== undefined && (!preview || preview.saved || sample || self || registration !== undefined ||
-      preview.simulated !== demo || typeof preview.register !== 'function' ||
+  const homeReturns=preview?.homeReturns===true;
+  if (homeReturns && (!homeHttps || !multipleGuests || !gateway.recognition || typeof preview.prepare!=='function'))
+    throw Error('Invalid Hogwarts recognition');
+  if (preview !== undefined && (!preview || (preview.saved && !homeReturns) || sample || self || registration !== undefined ||
+      preview.simulated !== demo || (!homeReturns && typeof preview.register !== 'function') ||
       (demo ? hotspot || address.hostname !== '127.0.0.1' || gateway.peer !== '127.0.0.1' : !homeHttps)))
     throw Error('Invalid registration preview');
   if (homeHttps && (typeof verifyPilotCode !== 'function' || demo || !hotspot || !(sample || self || preview) ||
@@ -59,8 +63,10 @@ export function createPortal({origin, demo = false, sample = false, device, regi
       (hotspot && !sample && !selfPilot && !preview && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
       (!hotspot && address.hostname !== '127.0.0.1')) throw Error('Invalid portal configuration');
   let createdSample = false;
+  const phone=homeReturns ? preview.prepare(gateway.recognition) : null;
+  const returning=phone?.returning===true;
   const render = sample || selfPilot || preview ? state => samplePage({...state, simulated:demo, createdSample,
-    secureSample, multipleGuests, selfPilot, registrationPreview:Boolean(preview)}) : page;
+    secureSample, multipleGuests, selfPilot, homeReturns,returning,registrationPreview:Boolean(preview)}) : page;
   const register = preview ? null : self ? selfMatch : hotspot && !sample ? registration : createPreviewRegistration();
   const expires = now() + 3600000;
   const salt = random();
@@ -185,7 +191,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
     const s = session;
     if (hotspot && get && path.startsWith('/guest/s/')) return redirect(res);
     if (get && path === '/') {
-      if (selfPilot && s.step !== 'connected' && !gateway.withinWindow()) return fail(res,410);
+      if ((selfPilot || homeReturns) && s.step !== 'connected' && !gateway.withinWindow()) return fail(res,410);
       const html = render({...s, demo, hotspot, self, linked:Boolean(binding)});
       return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(html);
     }
@@ -219,7 +225,9 @@ export function createPortal({origin, demo = false, sample = false, device, regi
         return redirect(res);
       }
       if (path === '/unlink' && s.step === 'connected' && s.choices.visits) {
-        if (preview) {
+        if (homeReturns) {
+          if (!only(input,['csrf']) || !gateway.current() || !phone.remove()) return fail(res,409);
+        } else if (preview) {
           preview.withdraw(previewDevice);
           previewDevice = undefined;
         }
@@ -230,21 +238,23 @@ export function createPortal({origin, demo = false, sample = false, device, regi
         return redirect(res);
       }
       if (path !== '/connect' || s.step !== 'welcome') return fail(res,403);
-      if (preview && !preview.available()) return fail(res,503);
+      if (preview && !returning && !preview.available()) return fail(res,503);
       const requireCode = secureSample || (preview && homeHttps);
       const code = requireCode && single(input,'pilotCode');
       if (requireCode) input.delete('pilotCode');
       if (selfPilot || preview) {
         if (homeHttps && (!gateway.withinWindow() || !gateway.current())) return fail(res,410);
-        if (!only(input,selfFields) || ['updates','sms'].some(key => input.has(key) && input.get(key) !== 'yes')) return fail(res);
+        if (!only(input,returning?['csrf','adult','attendance']:selfFields) ||
+            ['updates','sms'].some(key => input.has(key) && input.get(key) !== 'yes')) return fail(res);
       }
       const checked = key => single(input,key) === 'yes';
       const fields = sample ? sampleContact(input) : Object.fromEntries(contactKeys.map(key=>[key,single(input,key)]));
       const contact = preview ? fictionalContact(fields) : normalizeContact(fields);
-      const choices = {email:checked('updates'),sms:checked('sms'),visits:single(input,'attendance') === 'agree-v2'};
-      if (!contact || !checked('adult') || !choices.visits) {
+      const choices = {email:checked('updates'),sms:checked('sms'),visits:single(input,'attendance') === (homeReturns?'agree-v3':'agree-v2')};
+      if ((!returning && (!contact || (homeReturns && !knownExample(contact)))) || !checked('adult') || !choices.visits) {
         const html = render({...s,demo,hotspot,self,fields:selfPilot || preview ? undefined : fields,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:checked('adult')},
-          message:preview ? 'Choose a fictional example, confirm you’re an adult using your own device and agree to the attendance notice.' :
+          message:returning ? 'Confirm you’re an adult using your own device and agree to the attendance notice.' :
+            preview ? 'Choose a fictional example, confirm you’re an adult using your own device and agree to the attendance notice.' :
             sample ? 'Choose a sample guest, confirm this is your device and use the agreement button.' : !choices.visits ? 'Review the attendance notice and use the agreement button to continue.' : 'Enter your first and last name, email and 10-digit US phone number. Confirm you’re an adult using your own device.'});
         return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
       }
@@ -254,10 +264,13 @@ export function createPortal({origin, demo = false, sample = false, device, regi
         return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
       }
       const active = () => s === session && now() < expires && (!(selfPilot || (preview && homeHttps)) || (gateway.current() && choices.visits));
-      if (!active() || !await gateway.grant()) throw Error();
+      const reserve=homeReturns ? ()=>active() && gateway.withinWindow() && phone.reserve() : undefined;
+      if (!active() || !await gateway.grant(reserve)) throw Error();
       if (!active()) return fail(res,410);
+      if (homeReturns && !phone.confirm(contact,choices)) return fail(res,409);
       s.step = 'connected';
       s.choices = choices;
+      if (homeReturns) return redirect(res);
       if (preview) {
         // One simulated admission per submission. The next demo guest gets
         // a new token without erasing the previous guest's attendance.

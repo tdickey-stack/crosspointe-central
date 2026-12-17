@@ -13,7 +13,7 @@
     <div class="wrap bar">
       <span class="logo"><img src="/crosspointe.png" alt="CrossPointe"></span>
       <strong class="brand">Central Connect</strong>
-      <span class="tag">Fictional preview</span>
+      <span class="tag" id="preview-tag">Fictional preview</span>
       <button class="top-action" id="logout" type="button" hidden>Sign out</button>
     </div>
   </header>
@@ -62,7 +62,7 @@
         <div>
           <h2 id="saved-title">Saved preview</h2>
           <p><time id="preview-day"></time> · Chicago time</p>
-          <p>Fictional visits are saved locally. Each second represents one simulated minute.</p>
+          <p id="saved-description">Fictional visits are saved locally. Each second represents one simulated minute.</p>
         </div>
         <div class="actions saved-settings">
           <form id="attendance-settings" class="attendance-settings">
@@ -125,7 +125,7 @@
         <h2 id="history-title">Recent activity</h2>
         <div id="history"></div>
       </section>
-      <footer><span id="attendance-note"></span><span>Fictional data</span></footer>
+      <footer><span id="attendance-note"></span><span>Fictional profiles</span></footer>
     </section>
     <noscript>Enable JavaScript to open the registration review dashboard.</noscript>
   </main>

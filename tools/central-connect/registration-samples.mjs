@@ -19,13 +19,15 @@ export const samples = [
   ['Recorded nickname','Liz','Miller','elizabeth','0106'],
   ['Different name','Jamie','Chen','jordan','0101'],
   ['Name only','Jordan','Taylor','jt','0182'],
-  ['Email only','Riley','Stone','jordan','0183'],
+  ['Own email','Riley','Stone','riley.stone','0183'],
   ['Phone only','Quinn','Patel','qp','0101'],
   ['Shared family email','John','Smith','family','0108'],
   ['Conflicting contacts','Jordan','Taylor','jordan','0106'],
   ['Inactive profile','Casey','Lee','casey','0102'],
   ['Child profile','Morgan','Reed','morgan','0111'],
   ['Possible typo','Jordyn','Taylor','jordyn','0190'],
+  ['Shares Jordan’s email','Blair','Davis','jordan','0184'],
+  ['Inactive, name only','Devon','Price','devon.new','0185'],
 ].map(([label,firstName,lastName,alias,suffix])=>({
   label,firstName,lastName,email:alias+'@example.com',phone:'615-555-'+suffix,
 }));
@@ -47,5 +49,6 @@ export function sampleProfiles() {
     person('p9','Drew','Campbell','drew','0112',{
       emails:['drew@example.com','andrew@example.com'], phones:['6155550112','6155550113'],
     }),
+    person('p10','Devon','Price','devon','0114',{status:'inactive'}),
   ];
 }

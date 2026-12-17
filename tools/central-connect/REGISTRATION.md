@@ -16,22 +16,27 @@ Start with a fresh run. Earlier staff decisions can affect later matches.
 | --- | --- |
 | Jordan Taylor · Full match | Matched to the existing adult. No contact change. |
 | Alex Rivera · New guest | One fictional profile is created. Submit again for a match on a second phone. |
+| Riley Stone · Own email | A separate fictional profile is created with riley.stone@example.com. |
+| Blair Davis · Shares Jordan’s email | Email alone suggests Jordan for staff review. It never links Blair automatically. |
 | Sam Brooks · Missing phone | Already linked. Approve or decline the phone in Contact updates. |
 | Jordan Taylor · Different email | The original address stays. Only explicit approval adds the new one as another address. |
 | Liz Miller · Recorded nickname | Matches Elizabeth with her saved nickname. |
 | John Smith · Shared family email | Compare both records. Staff must decide. Linking alone never approves new contact information. |
 | Jordan Taylor · Name only | Wait 20 seconds. Link to an existing person, create a distinct fictional adult, or dismiss an invalid submission. |
-| Casey Lee or Morgan Reed | Existing inactive or child profiles cannot be automatically or manually linked. |
+| Casey Lee · Inactive profile | Look in All registrations for the Reactivated badge. Submit again and the same profile is already active. |
+| Devon Price · Inactive, name only | Review both records and confirm **Reactivate and link** if they belong together. Email and phone stay in Contact updates until decided separately. |
+| Morgan Reed · Child profile | Staff cannot link or reactivate a child record. |
 | Simulate outage in staff review | Submit two Alex registrations in a fresh run. Both remain pending. Resume the directory to retry in order. |
 
 The preview treats each submission as a separate phone connected continuously for 20 simulated minutes, one second per minute. A qualifying phone with no profile counts under unresolved attendance. Resolving it moves its visit to the linked profile and recomputes the number of distinct qualifying profiles. Repeat phones for one profile cannot inflate that number. Dismissed submissions do not count. These are local test totals for the current run.
 
-Use **Return to review** to correct an automatic or manual link. This removes the attribution and pending contact suggestions. Staff can now relink or dismiss the visit. Previously approved directory edits and fictional profiles remain intact.
+Use **Return to review** to correct an automatic or manual link. This removes the attribution and pending contact suggestions. Staff can now relink or dismiss the visit. Previously approved directory edits, reactivations and fictional profiles remain intact.
 
 ## Decision rules
 
-- Require an unambiguous active adult with matching full name and at least one matching contact. Compare recorded given names, nicknames and secondary contact values too. A missing or different contact always requires staff approval. Approval appends that specific value and preserves existing contact details.
-- Shared identifiers, split matches, name alone, contacts alone, inferred nicknames, close spelling, inactive records and children need review. A staff link can generate separate contact suggestions. Both communication preferences stay independent and cause no subscriptions or messages.
+- Automatically link an unambiguous adult with matching full name and at least one matching contact. Compare recorded given names, nicknames and secondary contact values too. A missing or different contact always requires staff approval. Approval appends that specific value and preserves existing contact details.
+- A successful registration meeting that same standard automatically reactivates an inactive fictional adult before linking the visit. Opening the form, detecting a device or matching just one field cannot reactivate anyone. Staff must explicitly confirm **Reactivate and link** for an ambiguous inactive adult. Activity records each reactivation. Child profiles stay ineligible.
+- Shared identifiers, split matches, name alone, contacts alone, inferred nicknames, close spelling and children need review. A staff link can generate separate contact suggestions. Both communication preferences stay independent and cause no subscriptions or messages.
 - Only a successful lookup without plausible candidates or overlapping unresolved details can create a fictional person automatically. This includes checking proposed contacts still awaiting staff approval. Manual creation rechecks the current directory. Conflicts with an existing matching name and contact block duplicate creation. Staff see a warning if a suggested contact is already listed on another profile.
 - This preview does not verify ownership of an email, phone or device. A matching record is an inference. It is not proof of identity or personal attendance. Do not use it for production decisions.
 

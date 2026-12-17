@@ -58,9 +58,30 @@ test('matches an exact name and one contact while flagging a different or missin
   }
 });
 
-test('routes contacts without a confirmed name, names without confirmed contacts, children, and inactive records to review', () => {
+test('only an unambiguous inactive adult match can request reactivation', () => {
+  const inactive = {...adult, status:'inactive'};
+  for (const person of [inactive, {...inactive,phones:[]}, {...inactive,emails:['old@example.com']}]) {
+    const result = decideRegistration(guest,[person]);
+    assert.equal(result.status,'matched');
+    assert.equal(result.reactivate,true);
+    assert.equal(result.personId,person.id);
+    assert.equal(person.status,'inactive');
+  }
+  for (const people of [
+    [{...inactive,child:true}], [{...inactive,firstName:'Jack'}],
+    [{...inactive,phones:[],emails:[]}], [inactive,{...unrelated,phones:inactive.phones}],
+  ]) {
+    const result = decideRegistration(guest,people);
+    assert.equal(result.status,'review');
+    assert.ok(!result.reactivate);
+    assert.equal(result.personId,null);
+  }
+  assert.equal(decideRegistration(guest,[adult]).reactivate,false);
+});
+
+test('routes contacts without a confirmed name, names without confirmed contacts and children to review', () => {
   for (const person of [
-    {...adult, child: true}, {...adult, status: 'inactive'},
+    {...adult, child: true}, {...adult, status: 'inactive', child:true},
     {...adult, phones: [], emails: []}, {...adult, phones: ['6155550199'], emails: ['other@example.com']},
     {...adult, firstName: 'Sally', phones: []}, {...adult, firstName: 'Sally', emails: []},
     {...adult, firstName: 'Sally'},

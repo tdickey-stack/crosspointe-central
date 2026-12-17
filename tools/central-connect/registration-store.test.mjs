@@ -29,6 +29,74 @@ test('only reserved fictional data and an affirmative agreement can start a visi
   assert.equal(fictionalContact({...sample('Full match'),phone:'+1 615-555-0199'}).phone,'6155550199');
 });
 
+test('Riley has an independent address and the separate email-only example goes to review',()=>{
+  const {register,row,profile}=fixture();
+  const riley = samples.find(person=>person.firstName==='Riley');
+  assert.equal(riley.email,'riley.stone@example.com');
+  assert.ok(!sampleProfiles().some(person=>person.emails.includes(riley.email)));
+  const first = row(register(riley));
+  assert.equal(first.status,'new');
+  assert.deepEqual(profile(first.personId).emails,[riley.email]);
+  const shared = row(register('Shares Jordan’s email'));
+  assert.equal(shared.status,'review');
+  assert.deepEqual(shared.candidates.map(c=>[c.id,c.name,c.email,c.phone]),[['p1',false,true,false]]);
+  assert.deepEqual(profile('p1').emails,['jordan@example.com']);
+});
+
+test('a confident return reactivates once on the original profile and never changes contact details',()=>{
+  const {register,row,profile,state,advance,change}=fixture();
+  const first=register('Inactive profile');
+  assert.equal(row(first).personId,'p2');
+  assert.equal(row(first).reactivated,true);
+  assert.deepEqual(profile('p2'),{...sampleProfiles()[1],status:'active'});
+  const second=register('Inactive profile');
+  assert.equal(row(second).personId,'p2');
+  assert.ok(!row(second).reactivated);
+  assert.equal(state().profiles.length,sampleProfiles().length);
+  assert.equal(state().history.filter(e=>e.action.includes('Reactivated')).length,1);
+  advance(20000);
+  assert.deepEqual(state().totals,{confirmed:1,unresolved:0});
+  assert.deepEqual(change({action:'reopen',id:first}),{});
+  assert.equal(row(first).reactivated,false);
+  assert.equal(profile('p2').status,'active');
+});
+
+test('pending return waits for directory recovery and keeps the proposed new phone separate',()=>{
+  const {register,change,row,profile}=fixture();
+  change({action:'directory',online:false});
+  const id=register({...sample('Inactive profile'),phone:'6155550196'});
+  assert.equal(profile('p2').status,'inactive');
+  assert.equal(row(id).status,'pending');
+  change({action:'directory',online:true});
+  assert.equal(profile('p2').status,'active');
+  assert.deepEqual(row(id).updates,['phone']);
+  assert.deepEqual(profile('p2').phones,['6155550102']);
+  assert.deepEqual(change({action:'decline',id,field:'phone'}),{});
+  assert.deepEqual(profile('p2').phones,['6155550102']);
+});
+
+test('ambiguous returns require an explicit staff decision and preserve the original visit',()=>{
+  const {register,change,row,profile,state,advance}=fixture();
+  const id=register('Inactive, name only');
+  assert.equal(row(id).status,'review');
+  const personId=row(id).candidates[0].id;
+  assert.equal(profile(personId).status,'inactive');
+  const action={action:'reactivate',id,personId};
+  for(const invalid of [{action:'link'},{personId:'p8'},{personId:'p1'},{personId:'unknown'},{email:'forged'}])
+    assert.ok(change({...action,...invalid}).error);
+  assert.deepEqual(state().profiles,sampleProfiles());
+  advance(20000);
+  assert.deepEqual(state().totals,{confirmed:0,unresolved:1});
+  assert.deepEqual(change(action),{});
+  assert.equal(profile(personId).status,'active');
+  assert.equal(row(id).personId,personId);
+  assert.deepEqual(row(id).updates,['email','phone']);
+  assert.deepEqual(profile(personId).emails,['devon@example.com']);
+  assert.deepEqual(profile(personId).phones,['6155550114']);
+  assert.deepEqual(state().totals,{confirmed:1,unresolved:0});
+  assert.ok(change(action).error);
+});
+
 test('a device registration replay cannot change consent and two devices count once after qualification',()=>{
   const {register,state,advance,row}=fixture();
   const first=register('New guest','first',{sms:true});
@@ -123,7 +191,7 @@ test('staff can create a genuinely distinct profile, dismiss an invalid one and 
   const {register,change,row,state,advance,store}=fixture();
   const one=register('Name only','one'),two=register('Name only','two');
   const three=register('Shared family email','three');
-  const blocked=register('Inactive profile');
+  const blocked=register('Child profile');
   advance(20000);
   assert.ok(change({action:'create',id:blocked}).error);
   assert.deepEqual(change({action:'create',id:one}),{});

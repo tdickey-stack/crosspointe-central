@@ -1,5 +1,24 @@
 # Central Connect · CrossPointe campus presence
 
+## Preparing a church test · December 17, 2026
+
+**Current scope** is the [local fictional preview](../tools/central-connect/REGISTRATION.md) and home testing with approval. The [home checkpoint](central-connect-home-checkpoint.md) separates physical results from simulated ones. The plan below is a proposal for a future campus window. No change to the normal guest experience is authorized by this document.
+
+The [home launcher](../tools/central-connect/run-home-https.mjs) checks a wired home address, gateway and private DNS. The [HTTPS flow](../tools/central-connect/home-https.mjs) and [portal](../tools/central-connect/portal.mjs) require the home origin. The [guest verifier](../tools/central-connect/https-guest.mjs) checks a home subnet, Hogwarts when supplied and one configured AP. It does not establish the church guest network identity. The [Gringotts admin app](../tools/central-connect/truenas/GRINGOTTS.md) is a separate simulation with no guest authorization or registration service.
+
+### Before a campus window
+
+1. With permission, inspect the church console settings without changing them. Confirm the site, installed Network version, guest SSID and network mapping, AP groups, portal scope, DNS and isolation policies. Check whether a temporary test SSID and its landing page can be limited to one AP and a separate test network without changing the existing guest portal. If portal settings are shared and changes would affect regular guests, stop at read-only review.
+2. Check the installed controller's API documentation for a reliable way to confirm the intended network from controller data. Plan separate credentials with only the required access. Keep credentials, addresses, controller identifiers and device data out of the repository. No guest list or device lookup is needed for the settings review.
+3. Test a separate campus configuration offline with fictional controller responses. Require a verified site, test network, permitted AP, current wireless guest connection and matching peer. Reject incomplete or conflicting results, another SSID on the same AP, changed connections and repeated grants. Retain the existing home checks. Validate the new registration flow on a physical phone at home, including the 20-minute threshold.
+4. Prepare a wired test host and a trusted campus HTTPS name. Document exactly what needs pre-login access and how to restore the previous settings. Keep administration and Gringotts off the guest-facing listener. Agree on the operator, time, test device, pass duration and rollback before any network change.
+
+### Proposed first supervised campus window
+
+Use one consenting adult, one phone with private addressing enabled, one isolated test SSID, one AP and fictional details only. Keep normal guest Wi-Fi unchanged. First verify the expected HTTPS page with submissions disabled. Confirm no certificate warning and no change to the ordinary guest experience. If a grant is explicitly approved, verify exactly one authorization for the test connection, internet with cellular off and the correct local registration. No real People access, subscriptions or attendance publishing. Do not remove existing passes without separate approval.
+
+Stop if any other user is affected, scope is unclear or the grant cannot be confirmed. Restore the saved settings, remove temporary access and stop test listeners. Verify the normal guest portal and record only the outcomes. Schedule roaming between APs and return after pass expiry as separate tests.
+
 ## Decision to test
 
 Can the existing guest network recognize an enrolled adult's phone on a return visit without another sign-in, with the phone's normal privacy settings? Test this before building a captive portal. A portal adds an enrollment step and can affect everyone who needs internet access. It cannot establish how long an enrolled phone stayed or whether the same person carried it back.
@@ -34,7 +53,7 @@ Change the duration, simulate a missing reading and expand the Reporting section
 
 ## Central and PCO integration after the trial
 
-Offer a voluntary adult enrollment with a clear explanation of repeat visit recognition, retention, withdrawal and a Wi-Fi-only option. Keep contact preferences separate. Verify one contact method. Resolve a unique PCO match or route the person through a reviewed new-profile flow. Never auto-link an ambiguous match or silently create a record from a network connection. Use a short-lived pairing code bound to the verified participant and current guest session. Keep the PCO mapping separate from the network-side token. Require re-enrollment on shared, sold or replaced devices.
+Offer a voluntary adult enrollment with a clear explanation of repeat visit recognition, retention, withdrawal and a Wi-Fi-only option. Keep contact preferences separate. The current registration design uses no guest verification code. A match is an inference. Resolve a unique adult match or route ambiguous registrations to staff. Keep additions to existing contact details under separate manual review. A network connection by itself must never create or reactivate a profile. The [fictional decision rules](../tools/central-connect/REGISTRATION.md#decision-rules) run locally. Live People changes remain disabled. Keep the PCO mapping separate from the network-side token. Require re-enrollment on shared, sold or replaced devices.
 
 If a portal is useful, pilot it on a separate test SSID first. UniFi's [guest event guide](https://help.ui.com/hc/en-us/articles/45781255653143-Automate-Hotspot-Guest-Management) lists Network 11.1.59 or newer plus a configured Hotspot. A signed portal sign-in can establish enrollment context. It does not certify a return visit or departure. Confirm callback semantics, consent, retry safety and a Wi-Fi fallback during service outages before changing the production SSID.
 

@@ -86,6 +86,32 @@ test('match, review, new and pending guests get identical results with independe
   }
 });
 
+test('opening the guest page cannot reactivate a profile and guests cannot request or see reactivation',async t=>{
+  const {form,submit,store,api}=await fixture(t);
+  const guest=await form();
+  assert.equal(store.snapshot().profiles[1].status,'inactive');
+  assert.equal((await submit(guest,'Inactive profile',{reactivate:'true'})).status,400);
+  assert.equal(store.snapshot().profiles[1].status,'inactive');
+  const next=await form(guest.cookie);
+  assert.equal((await submit(next,'Inactive profile')).status,303);
+  const html=(await form(next.cookie)).html;
+  assert.doesNotMatch(html.split('<body>')[1].replace(/<[^>]*>/g,' '),/Casey|inactive|reactivated/i);
+  assert.equal(store.snapshot().profiles[1].status,'active');
+
+  assert.equal((await submit(await form(),'Inactive, name only')).status,303);
+  const {registrations:[{id,candidates}],revision}=store.snapshot();
+  const personId=candidates[0].id;
+  const decision={id,personId,revision,action:'reactivate'};
+  assert.equal((await api('change','',decision)).status,401);
+  const {session}=await (await api('login','',{code})).json();
+  assert.equal((await api('change',session,{...decision,revision:revision-1})).status,409);
+  assert.equal(store.snapshot().profiles.find(person=>person.id===personId).status,'inactive');
+  assert.equal((await api('change',session,decision)).status,200);
+  const saved=store.snapshot();
+  assert.equal(saved.profiles.find(person=>person.id===personId).status,'active');
+  assert.deepEqual(saved.registrations[0].updates,['email','phone']);
+});
+
 test('concurrent new-guest submissions create one record and retain independent device visits',async t=>{
   const {form,submit,store}=await fixture(t);
   const responses = await Promise.all([form(),form()].map(async session=>submit(await session,'New guest')));

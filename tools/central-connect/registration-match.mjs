@@ -100,7 +100,7 @@ function identifyCandidate(person, contact) {
   const candidate = {id: person.id, name, email, phone, hint: `${hints.join(', ')}.`};
   const score = Number(name) * 6 + Number(email) * 4 + Number(phone) * 4
     + Number(possibleNickname) * 2 + Number(possibleTypo);
-  return {candidate, score, eligible: person.status === 'active' && !person.child};
+  return {candidate, score, child: person.child, inactive: person.status === 'inactive'};
 }
 
 export function normalizeRegistrationContact(contact) {
@@ -125,14 +125,14 @@ export function decideRegistration(contact, records) {
   if (!ranked.length) return {...result, status: 'new', reason: 'No directory record has a matching contact detail or a credible name match.'};
   if (ranked.length > 1) return {...result, status: 'review', reason: 'More than one directory record could be associated with this submission.'};
 
-  const [{candidate, eligible}] = ranked;
-  if (!eligible) return {...result, status: 'review', reason: 'The candidate is an inactive or child record.'};
+  const [{candidate, child, inactive}] = ranked;
+  if (child) return {...result, status: 'review', reason: 'This is a child profile. Only adult profiles can be linked.'};
   if (!candidate.name) return {...result, status: 'review', reason: 'The directory name needs confirmation before the record can be linked.'};
   if (!candidate.email && !candidate.phone) return {...result, status: 'review', reason: 'The name matches, but neither submitted contact detail matches the record.'};
 
   const updates = ['email', 'phone'].filter(field => !candidate[field]);
   const evidence = updates.length ? 'one contact detail' : 'both contact details';
   const change = updates.length ? ` Review the submitted ${updates[0]} before changing the directory record.` : '';
-  return {...result, status: 'matched', personId: candidate.id, updates,
-    reason: `The name and ${evidence} identify one active adult record.${change}`};
+  return {...result, status: 'matched', personId: candidate.id, updates, reactivate: inactive,
+    reason: `The name and ${evidence} identify one ${inactive ? 'inactive' : 'active'} adult record.${change}`};
 }

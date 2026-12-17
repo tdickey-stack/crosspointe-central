@@ -64,6 +64,7 @@ const linkable = profile => profile.status === 'active' && !profile.child;
 const matchingProfiles = entry => entry.candidates.map(candidate => ({candidate, profile: profiles.get(candidate.id)}))
   .filter(entry => entry.profile);
 const statusTone = status => ({matched: 'good', new: 'good', review: 'warn', pending: 'warn'})[status];
+const registrationBadge = entry => badge(entry.reactivated ? 'Reactivated' : statusLabels[entry.status], statusTone(entry.status));
 
 function notice(message = '', error = false) {
   const node = $('#feedback');
@@ -310,8 +311,8 @@ function renderQueue(entries) {
   }[view];
   $('#queue-title').textContent = title;
   $('#queue-subtitle').textContent = subtitle;
-  const rows = entries.map(({id, contact, status, createdAt, updates}) =>
-    ({id, guest: name(contact), status, createdAt, updates, selected: selectedId === id}));
+  const rows = entries.map(({id, contact, status, reactivated, createdAt, updates}) =>
+    ({id, guest: name(contact), status, reactivated, createdAt, updates, selected: selectedId === id}));
   const scroll = $('#queue .queue-list')?.scrollTop;
   update('#queue', {view, rows, hasRegistrations: state.registrations.length > 0, hasGuest: state.guestUrl !== null}, () => {
     if (!rows.length) {
@@ -331,7 +332,7 @@ function renderQueue(entries) {
       if (row.selected) item.setAttribute('aria-current', 'true');
       const detail = view === 'updates' ? row.updates.map(key => contactLabels[key]).join(' and ') : stamp.format(row.createdAt);
       item.append(group('span', '', element('span', 'queue-item-name', row.guest), element('span', 'small', detail)),
-        badge(statusLabels[row.status], statusTone(row.status)));
+        registrationBadge(row));
       list.append(group('li', '', item));
     }
     return [list];
@@ -348,7 +349,8 @@ function comparison(entry, profile) {
       field('Email', profile.emails.join(' · ')), field('Phone', profile.phones.map(phoneText).join(' · ')));
     if (profile.givenName) details.append(field('Given name', profile.givenName));
     if (profile.nickname) details.append(field('Nickname', profile.nickname));
-    if (!linkable(profile)) details.append(field('Eligibility', profile.child ? 'Child profile' : 'Inactive profile'));
+    if (!linkable(profile) || entry.reactivated)
+      details.append(field('Profile status', profile.child ? 'Child profile' : profile.status === 'inactive' ? 'Inactive' : 'Active'));
     cards.push(group('div', '', element('h4', '', entry.personId ? 'Linked profile' : 'Directory profile'), details));
   }
   const heading = element('h3', '', profile ? 'Compare contact details' : 'Submitted contact details');
@@ -358,11 +360,16 @@ function comparison(entry, profile) {
   if (profile && entry.status === 'review') {
     const guest = name(submitted);
     const match = name(profile);
-    const link = button('Link to ' + match, () => confirmChange({action: 'link', id: entry.id, personId: profile.id},
-      'Link this registration?', 'Connect ' + guest + '’s visit to ' + match +
-        '. Any new email or phone will be queued for separate approval.', 'Link registration',
-      'Registration linked to ' + match + '.'),
-    {variant: 'primary link-profile', key: 'link:' + profile.id, disabled: !state.online || !linkable(profile)});
+    const restore = profile.status === 'inactive' && profile.child === false;
+    const introduction = restore ? 'Make ' + match + ' active in the fictional directory and link this visit from ' + guest :
+      'Connect ' + guest + '’s visit to ' + match;
+    const link = button(restore ? 'Reactivate and link ' + match : 'Link to ' + match, () => confirmChange(
+      {action: restore ? 'reactivate' : 'link', id: entry.id, personId: profile.id},
+      restore ? 'Reactivate this profile?' : 'Link this registration?',
+      introduction + '. Any new email or phone will be queued for separate approval.',
+      restore ? 'Reactivate and link' : 'Link registration',
+      restore ? match + ' reactivated and linked.' : 'Registration linked to ' + match + '.'),
+    {variant: 'primary link-profile', key: 'link:' + profile.id, disabled: !state.online || (!restore && !linkable(profile))});
     section.append(group('div', 'actions review-actions', link));
   }
   return section;
@@ -434,13 +441,13 @@ function renderRecord(entry) {
   const {id, createdAt, contact, status, personId, reason, minutes, qualified, visits, devices, email, sms, updates} = entry;
   const matched = matchingProfiles(entry);
   const profile = profiles.get(personId || (status === 'review' ? comparedId || matched[0]?.profile.id : undefined));
-  update('#registration-summary', {id, createdAt, contact, status, reason}, () => {
+  update('#registration-summary', {id, createdAt, contact, status, reason, reactivated: entry.reactivated}, () => {
     const heading = element('h2', '', name(contact));
     heading.id = 'selected-title';
     heading.tabIndex = -1;
     const submitted = element('p', 'small', 'Submitted ' + stamp.format(createdAt));
     return [
-      group('div', 'record-heading', group('div', '', heading, submitted), badge(statusLabels[status], statusTone(status))),
+      group('div', 'record-heading', group('div', '', heading, submitted), registrationBadge(entry)),
       element('p', '', reason),
     ];
   });
@@ -464,7 +471,7 @@ function renderRecord(entry) {
   update('#registration-actions', {id, status, contact, creationBlocked, online: state.online}, () => {
     if (personId && ['matched','new'].includes(status)) {
       const reopen = button('Return to review', () => confirmChange({action:'reopen',id},
-        'Review this link again?', 'Remove this profile link and its pending suggestions. Keep the visit for review. Existing directory records and approved edits stay in place.',
+        'Review this link again?', 'Remove this profile link and its pending suggestions. Keep the visit for review. Profiles, reactivations and approved edits stay in place.',
         'Return to review', 'Profile link removed. The registration is in Needs review.'),
       {variant:'outline',key:'reopen',disabled:!state.online});
       return [group('section','detail-section',reopen)];

@@ -5,6 +5,7 @@ import {homeSession} from './home-session.mjs';
 const channels = ['email','phone'];
 const hasContact = (person,field,value) => person[field+'s'].includes(value);
 const eligible = person => person?.status === 'active' && person.child === false;
+const canReactivate = person => person?.status === 'inactive' && person.child === false;
 const creationBlocked = decision => decision.status === 'pending' ||
   decision.candidates.some(c=>c.name && (c.email || c.phone));
 const sameShape = (input,...keys) => Object.keys(input).sort().join(',') ===
@@ -37,6 +38,16 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
     profiles.push({id:personId,firstName,lastName,emails:[email],phones:[phone],status:'active',child:false});
     Object.assign(row,{personId,status:'new',reason:'Created a new fictional profile.',updates:[],candidates:[]});
   }
+  // This changes only the in-memory directory. A visit cannot authorize a
+  // contact edit. The caller records the outcome with the registration.
+  function reactivate(row,person,byStaff) {
+    if (!canReactivate(person)) throw Error('Expected an inactive adult.');
+    person.status = 'active';
+    row.reactivated = true;
+    row.reason = 'Reactivated '+person.firstName+' '+person.lastName+
+      (byStaff?' and linked this visit by staff request.':' automatically and linked this visit.')+
+      (row.updates.length?' Review the proposed contact changes separately.':'');
+  }
   function processRegistration(row) {
     if (!online) return;
     const decision = decideRegistration(row.contact,profiles);
@@ -45,7 +56,11 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
         row.status = 'review';
         row.reason = 'Another unresolved registration shares these details.';
       } else create(row);
-    } else Object.assign(row,decision);
+    } else {
+      const {reactivate:restore,...result} = decision;
+      Object.assign(row,result);
+      if (restore) reactivate(row,getProfile(row.personId),false);
+    }
   }
   function register({device,contact,choices}) {
     const normalized = fictionalContact(contact);
@@ -112,7 +127,7 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
     if (!row) return reject('Registration unavailable.');
     if (action === 'reopen' && sameShape(input,'id') && ['matched','new'].includes(row.status)) {
       const previous = row.personId;
-      Object.assign(row,{status:'review',personId:null,reason:'Staff requested another review of the profile link.',updates:[]});
+      Object.assign(row,{status:'review',personId:null,reactivated:false,reason:'Staff requested another review of the profile link.',updates:[]});
       record(row,'Removed the link to '+previous+' and returned the visit to review.');
       return {};
     }
@@ -122,13 +137,16 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
         record(row,row.reason);
         return {};
       }
-      if (action === 'link' && sameShape(input,'id','personId')) {
+      if (['link','reactivate'].includes(action) && sameShape(input,'id','personId')) {
         const person = getProfile(personId);
-        if (!eligible(person)) return reject('Choose an active adult profile.');
-        // Linking is never permission to change a profile.
+        const restore = action === 'reactivate';
+        if (restore ? !canReactivate(person) : !eligible(person))
+          return reject(restore?'Choose an inactive adult profile.':'Choose an active adult profile.');
+        // A plain link cannot change status. Neither action changes contacts.
         Object.assign(row,{status:'matched',personId,reason:'Linked by staff.',
           updates:channels.filter(key=>!hasContact(person,key,row.contact[key]))});
-        record(row,'Linked to '+person.firstName+' '+person.lastName+' ('+personId+').');
+        if (restore) reactivate(row,person,true);
+        record(row,restore ? row.reason : 'Linked to '+person.firstName+' '+person.lastName+' ('+personId+').');
         return {};
       }
       if (action === 'create' && sameShape(input,'id')) {

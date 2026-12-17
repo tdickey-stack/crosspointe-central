@@ -1,5 +1,7 @@
 # Central Connect · Home test for Mac and Windows
 
+For the [saved returning-phone walkthrough](REGISTRATION.md#saved-returning-phone-walkthrough), open **Preview-Returns.command** on the Mac. Test reconnects, simulated pass expiry, new private addresses, review decisions and daily attendance across restarts. This preview saves only built-in fictional examples locally. Run one preview at a time.
+
 For the **fictional registration and matching preview**, start [Preview-Registration.command](REGISTRATION.md). It includes a guest form and a private staff review dashboard. No home controller or Planning Center credentials are needed.
 
 For the **custom captive portal**, start with the [Mac preview and supervised Hogwarts test](HOTSPOT.md). Use **Check-Hotspot.command** to check automatic display without credentials or a Wi-Fi grant. **Home-Hotspot.command** is the separate one-phone authorization test. The desktop reader instructions below are separate.

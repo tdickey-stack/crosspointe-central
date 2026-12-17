@@ -5,12 +5,16 @@ const modal = $('#confirm');
 const stamp = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
 });
+const attendanceDay = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric',
+});
 const statusLabels = {
   matched: 'Matched', new: 'Profile created', review: 'Needs review',
   pending: 'Pending processing', dismissed: 'Dismissed',
 };
 const contactLabels = {email: 'Email', phone: 'Phone'};
 const phoneText = value => value?.replace(/^(\d{3})(\d{3})(\d{4})$/, '($1) $2-$3');
+const offlineActions = new Set(['directory', 'minimum', 'reset', 'disconnect', 'expire', 'forget']);
 
 let session, expiryTimer, state, pending;
 let refreshController;
@@ -87,7 +91,9 @@ function lock(message = '') {
   $('#login-error').textContent = message;
   $('#code').value = '';
   $('#profile-query').value = '';
-  for (const selector of ['#queue', '#registration-summary', '#visit-stats', '#registration-fields', '#profile-results', '#registration-actions', '#history']) {
+  delete $('#attendance-minimum').dataset.applied;
+  for (const selector of ['#queue', '#registration-summary', '#visit-stats', '#connection-stats',
+    '#connection-actions', '#registration-fields', '#profile-results', '#registration-actions', '#history']) {
     const node = $(selector);
     rendered.delete(node);
     node.replaceChildren();
@@ -187,7 +193,7 @@ setInterval(() => {
 }, 5000);
 
 function confirmChange(change, title, impact, label, success) {
-  if (changing || modal.open || (change.action !== 'directory' && !state.online)) return;
+  if (changing || modal.open || (!state.online && !offlineActions.has(change.action))) return;
   cancelRefresh();
   pending = {change: {...change, revision: state.revision}, success};
   $('#confirm-title').textContent = title;
@@ -209,9 +215,11 @@ $('#apply').addEventListener('click', async () => {
     const next = await request('change', change);
     if (sid !== session) return;
     modal.close();
+    if (change.action === 'reset') delete $('#attendance-minimum').dataset.applied;
     setState(next);
     notice(success);
-    if (document.activeElement === document.body) ($('#selected-title') || $('#queue-title')).focus({preventScroll: true});
+    if (change.action === 'minimum') $('#attendance-minimum').focus({preventScroll: true});
+    else if (document.activeElement === document.body) ($('#selected-title') || $('#queue-title')).focus({preventScroll: true});
   } catch (error) {
     if (sid !== session) return;
     modal.close();
@@ -237,6 +245,26 @@ $('#directory-toggle').addEventListener('click', () => {
     online ? 'Pending registrations will automatically retry against the fictional directory.' :
       'New registrations will wait for processing. Profile links, creation, and contact updates will pause.',
     label, online ? 'Directory resumed. Pending registrations were retried.' : 'Directory outage simulated.');
+});
+
+$('#attendance-minimum').addEventListener('change', event => {
+  $('#apply-minimum').disabled = event.target.value === event.target.dataset.applied;
+});
+
+$('#attendance-settings').addEventListener('submit', event => {
+  event.preventDefault();
+  const minutes = Number($('#attendance-minimum').value);
+  if (state?.saved !== true || minutes === state.minimumMinutes) return;
+  confirmChange({action: 'minimum', minutes}, 'Change the attendance minimum?',
+    'Recalculate attendance using ' + minutes + ' uninterrupted simulated minutes.',
+    'Change minimum', 'Attendance minimum updated to ' + minutes + ' simulated minutes.');
+});
+
+$('#reset-preview').addEventListener('click', () => {
+  if (state?.saved !== true) return;
+  confirmChange({action: 'reset'}, 'Reset saved preview?',
+    'Permanently clear saved fictional registrations, device links, visit history, and directory changes.',
+    'Reset saved preview', 'Saved preview reset.');
 });
 
 function setView(next, id) {
@@ -267,8 +295,28 @@ function renderDirectory() {
   $('#directory-toggle').textContent = state.online ? 'Simulate outage' : 'Resume directory';
   $('#directory-note').textContent = state.online ? 'Matching and profile changes are available.' : 'Processing retries when the directory resumes.';
   $('.guest-link').hidden = state.guestUrl === null;
-  $('#attendance-note').textContent = state.guestUrl === null ? '20 minutes qualify for attendance.' :
-    '20 simulated minutes qualify for attendance. Each second represents one minute.';
+  $('#attendance-note').textContent = state.saved === true ?
+    state.minimumMinutes + ' uninterrupted simulated minutes qualify for attendance.' :
+    state.guestUrl === null ? '20 minutes qualify for attendance.' :
+      '20 simulated minutes qualify for attendance. Each second represents one minute.';
+}
+
+function renderSavedPreview() {
+  const saved = state.saved === true;
+  $('#saved-preview').hidden = !saved;
+  $('#confirmed-caption').textContent = saved ? 'Unique profiles qualified today' : 'Unique profiles with a qualifying visit';
+  $('#unresolved-caption').textContent = saved ? 'Today’s qualifying registrations awaiting a profile' : 'Qualifying registrations awaiting a profile';
+  if (!saved) return;
+  const day = $('#preview-day');
+  day.dateTime = state.day;
+  day.textContent = attendanceDay.format(new Date(state.day));
+  const minimum = $('#attendance-minimum');
+  const applied = String(state.minimumMinutes);
+  if (minimum.dataset.applied !== applied) {
+    minimum.value = applied;
+    minimum.dataset.applied = applied;
+  }
+  $('#apply-minimum').disabled = minimum.value === applied;
 }
 
 function render() {
@@ -278,6 +326,7 @@ function render() {
   $('#review-count').textContent = needs.length;
   $('#updates-count').textContent = updates.length;
   renderDirectory();
+  renderSavedPreview();
   for (const item of document.querySelectorAll('[data-view]')) {
     if (item.dataset.view === view) item.setAttribute('aria-current', 'page');
     else item.removeAttribute('aria-current');
@@ -434,6 +483,48 @@ function contactUpdates(entry) {
   return section;
 }
 
+function renderConnection(id, connection) {
+  $('#device-connection').hidden = !connection;
+  if (!connection) return;
+  const {status, currentMinutes, passRemaining, previousDays, returns, lastSeen} = connection;
+  const [label, tone, instruction] = {
+    connected: ['Connected', 'good', 'Disconnect the phone to test a return. A pass lasts 60 simulated minutes.'],
+    away: ['Away', '', 'In the same browser, choose Reconnect in the guest preview. A new private address requires registration.'],
+    expired: ['Pass expired', 'warn', 'In the same browser, choose Reconnect in the guest preview for a fresh pass. A new private address requires registration.'],
+    forgotten: ['Forgotten', '', 'This phone must register again to connect.'],
+  }[status];
+  $('#connection-status').className = ('badge ' + tone).trim();
+  $('#connection-status').textContent = label;
+  $('#reconnect-note').textContent = instruction;
+  $('#connection-actions').hidden = status === 'forgotten';
+  update('#connection-stats', {currentMinutes, passRemaining, previousDays, returns, lastSeen}, () => [
+    field('Current connection', currentMinutes + ' min'),
+    field('Pass remaining', passRemaining + ' min'),
+    field('Prior qualifying days', String(previousDays)),
+    field('Reconnects', String(returns)),
+    field('Last seen', Number.isFinite(lastSeen) ? stamp.format(lastSeen) : ''),
+  ]);
+  update('#connection-actions', {id, status}, () => {
+    const controls = [];
+    if (status === 'connected') controls.push(button('Disconnect phone', () => confirmChange(
+      {action: 'disconnect', id}, 'Disconnect this simulated phone?',
+      'End the current visit. The guest can reconnect in the same browser.',
+      'Disconnect phone', 'Simulated phone disconnected.'),
+    {variant: 'outline', key: 'connection:disconnect:' + id}));
+    if (status === 'connected' || status === 'away') controls.push(button('Expire pass', () => confirmChange(
+      {action: 'expire', id}, 'Expire this simulated pass?',
+      'End the current pass. The guest can reconnect in the same browser for a fresh 60-minute pass.',
+      'Expire pass', 'Simulated pass expired.'),
+    {variant: 'outline', key: 'connection:expire:' + id}));
+    if (status !== 'forgotten') controls.push(button('Forget phone', () => confirmChange(
+      {action: 'forget', id}, 'Forget this simulated phone?',
+      'End the pass and remove saved recognition for this phone. Previous visits stay in the preview.',
+      'Forget phone', 'Simulated phone forgotten.'),
+    {key: 'connection:forget:' + id}));
+    return controls;
+  });
+}
+
 function renderRecord(entry) {
   $('#record').hidden = !entry;
   $('#no-selection').hidden = Boolean(entry);
@@ -451,14 +542,16 @@ function renderRecord(entry) {
       element('p', '', reason),
     ];
   });
+  const saved = state.saved === true;
   const simulated = state.guestUrl !== null;
-  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, simulated}, () => {
+  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, saved, simulated}, () => {
     const contacts = [email && 'Email', sms && 'Text message'].filter(Boolean);
-    const duration = simulated ? minutes + ' / 20 min' : minutes + ' min';
+    const duration = simulated && !saved ? minutes + ' / 20 min' : minutes + ' min';
     const attendance = duration + (qualified ? ' · Qualifies' : '');
-    return [field('Longest visit', attendance), field('Visits', String(visits)),
+    return [field(saved ? 'Longest visit today' : 'Longest visit', attendance), field(saved ? 'Connections' : 'Visits', String(visits)),
       field('Devices', String(devices)), field('Contact preferences', contacts.join(', ') || 'None selected')];
   });
+  renderConnection(id, saved ? entry.connection : undefined);
   update('#registration-fields', {id, contact, status, personId, profile, matched, updates, revision: state.revision}, () => {
     const fields = [comparison(entry, profile)];
     if (status === 'review') fields.push(rankedCandidates(matched, profile?.id));

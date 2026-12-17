@@ -49,3 +49,6 @@ footer{color:#626268;text-align:center;font-size:12px;margin:13px auto 0;max-wid
 #terms summary{margin-top:7px;color:var(--accent-ink);font-weight:600;cursor:pointer}
 @media(max-width:359px){.names{display:block}}
 .example select{display:block;max-width:100%;width:100%;margin:4px 0 13px;padding:9px 8px;border:1px solid #e3b6af;border-radius:10px;background:var(--accent-tint);font:500 16px system-ui;color:inherit;min-height:44px}
+.return-options{margin-top:22px;font-size:14px;line-height:1.5}
+.return-options summary{font-weight:600;color:var(--accent-ink);cursor:pointer}
+.contact input[readonly]{background:#f6f6f7;color:#35353a;cursor:default}

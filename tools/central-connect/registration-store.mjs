@@ -1,6 +1,7 @@
 import {decideRegistration} from './registration-match.mjs';
 import {fictionalContact, sampleProfiles} from './registration-samples.mjs';
 import {homeSession} from './home-session.mjs';
+import {dayOf,describePhone,deviceKey,knownExample,minimums,movePhone,newPhone,observePhone,statusOf,validateSavedPreview} from './return-visits.mjs';
 
 const channels = ['email','phone'];
 const hasContact = (person,field,value) => person[field+'s'].includes(value);
@@ -14,12 +15,45 @@ const sameShape = (input,...keys) => Object.keys(input).sort().join(',') ===
 // All decisions, inserts and staff actions are synchronous in a single process.
 // There is no await between checking for an existing person and inserting one.
 // A real directory will need a separate durable reservation and retry strategy.
-export function createRegistrationStore({now=Date.now,simulated=true}={}) {
-  const profiles = sampleProfiles();
-  const rows = [];
+export function createRegistrationStore({now=Date.now,simulated=true,storage}={}) {
+  const saved = storage!==undefined;
+  if (saved && simulated!==true) throw Error('Saved previews require simulated Wi-Fi');
+  const initial = saved ? storage.read() : null;
+  validateSavedPreview(initial);
+  const profiles = initial?.profiles ?? sampleProfiles();
+  const rows = initial?.rows ?? [];
   const devices = new Map();
-  const history = [];
-  let revision = 0, online = true, sequence = 0;
+  const history = initial?.history ?? [];
+  let revision = initial?.revision ?? 0, online = initial?.online ?? true, sequence = initial?.sequence ?? 0;
+  let minimumMinutes = initial?.minimumMinutes ?? 20, failed = false;
+  for (const row of rows) {
+    const phone = row.phoneState;
+    phone.started = null; // A stopped or crashed process observes no visits.
+    if (phone.digest) devices.set(phone.digest,{row});
+  }
+  function check() {
+    if (failed) throw Error('Restart the saved preview');
+  }
+  function persist() {
+    if (!saved) return;
+    check();
+    try {
+      storage.write({schema:1,profiles,rows,history,revision,online,sequence,minimumMinutes});
+    } catch (error) {
+      // Never show an uncommitted decision or retry a stale snapshot.
+      failed = true;
+      throw error;
+    }
+  }
+  function tick(at=now()) {
+    check();
+    if (!saved) return;
+    let changed=false;
+    for (const {row} of devices.values()) {
+      if (observePhone(row.phoneState,at)) changed=true;
+    }
+    if (changed) persist();
+  }
   const record = (row,action) => {
     revision++;
     history.unshift({at:now(),registrationId:row?.id ?? null,action});
@@ -63,12 +97,15 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
     }
   }
   function register({device,contact,choices}) {
+    check();
     const normalized = fictionalContact(contact);
     if (!normalized || typeof device !== 'string' || !device || choices?.visits !== true ||
         typeof choices.email !== 'boolean' || typeof choices.sms !== 'boolean') throw Error('Invalid fictional registration');
     // A server-issued device token identifies a single admission, never a
     // submitted person ID. A duplicate delivery cannot change the first choice.
-    if (devices.has(device)) return devices.get(device).row.id;
+    if (saved && !knownExample(normalized)) throw Error('Select a listed example');
+    const key=saved ? deviceKey(device) : device;
+    if (devices.has(key)) return devices.get(key).row.id;
     if (sequence >= 250) throw Error('Restart the preview');
     const row = {
       id:'R-'+String(++sequence).padStart(3,'0'),createdAt:now(),contact:normalized,
@@ -76,18 +113,23 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
       status:'pending',personId:null,candidates:[],updates:[],
       reason:'Waiting for the fictional directory.',minutes:0,qualified:false,visits:1,devices:1,
     };
+    if (saved) row.phoneState=newPhone(key,row.createdAt);
     processRegistration(row);
     rows.unshift(row);
-    devices.set(device,{row,observe:homeSession()});
+    devices.set(key,saved ? {row} : {row,observe:homeSession()});
     record(row, row.reason);
+    persist();
     return row.id;
   }
   function withdraw(device) {
-    const entry = devices.get(device);
+    check();
+    const key=saved ? deviceKey(device) : device;
+    const entry = devices.get(key);
     if (!entry) return;
-    devices.delete(device);
+    devices.delete(key);
     rows.splice(rows.indexOf(entry.row),1);
     record(entry.row,'Device withdrawn. Local visit data cleared.');
+    persist();
   }
   // Keep the visit on the registration even while the profile is unresolved.
   // Resolution changes just the attribution, never the start time.
@@ -104,11 +146,58 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
     }
   }
 
+  function transition(row,action,at) {
+    const key=row.phoneState.digest;
+    const message=movePhone(row.phoneState,action,at);
+    if (!message) return {error:'The simulated phone changed. Refresh the preview.'};
+    if (action==='forget') devices.delete(key);
+    record(row,message);
+    return {};
+  }
+  function connection(device) {
+    check();
+    const entry=devices.get(deviceKey(device));
+    return entry ? statusOf(entry.row.phoneState,now()) : null;
+  }
+  function phoneAction(device,action) {
+    const at=now();
+    tick(at);
+    const entry=devices.get(deviceKey(device));
+    if (!entry || !['reconnect','disconnect','expire','forget'].includes(action)) return false;
+    if (transition(entry.row,action,at).error) return false;
+    persist();
+    return true;
+  }
   function change(input) {
+    const at=now();
+    tick(at);
+    const result=decide(input,at);
+    if (!result.error) persist();
+    return result;
+  }
+  function decide(input,at) {
     const reject = error => ({error});
     if (!input || typeof input !== 'object' || Array.isArray(input)) return reject('Invalid action.');
     if (input.revision !== revision) return {error:'The preview changed. Refresh before deciding.',stale:true};
     const {action,id,personId,field} = input;
+    if (saved && action==='minimum' && sameShape(input,'minutes') && minimums.includes(input.minutes)) {
+      minimumMinutes=input.minutes;
+      record(null,'Set the minimum visit to '+minimumMinutes+' simulated minutes.');
+      return {};
+    }
+    if (saved && action==='reset' && sameShape(input)) {
+      devices.clear();
+      profiles.splice(0,profiles.length,...sampleProfiles());
+      rows.length=history.length=sequence=0;
+      online=true;
+      minimumMinutes=20;
+      revision++;
+      return {};
+    }
+    if (saved && ['disconnect','expire','forget'].includes(action) && sameShape(input,'id')) {
+      const entry=rows.find(row=>row.id===id && row.status!=='dismissed');
+      return entry ? transition(entry,action,at) : reject('Registration unavailable.');
+    }
     if (action === 'directory' && sameShape(input,'online') && typeof input.online === 'boolean') {
       if (input.online === online) return reject('The directory is already in that state.');
       online = input.online;
@@ -133,6 +222,10 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
     }
     if (row.status === 'review') {
       if (action === 'dismiss' && sameShape(input,'id')) {
+        if (saved) {
+          devices.delete(row.phoneState.digest);
+          movePhone(row.phoneState,'forget',at);
+        }
         Object.assign(row,{status:'dismissed',reason:'Dismissed by staff.',devices:0,visits:0,minutes:0,qualified:false,candidates:[]});
         record(row,row.reason);
         return {};
@@ -181,13 +274,18 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
   }
 
   function snapshot() {
+    const at=now();
+    if (saved) tick(at);
     const confirmed = new Set();
     let unresolved = 0;
     const registrations = rows.map(row=>{
       const result = {...row};
       // Local preview only: every submitted fictional device stays for a
       // simulated 20 minutes. This clock is never used for a real guest pass.
-      if (simulated && row.status !== 'dismissed') {
+      if (saved) {
+        delete result.phoneState;
+        if (row.status!=='dismissed') Object.assign(result,describePhone(row.phoneState,at,minimumMinutes));
+      } else if (simulated && row.status !== 'dismissed') {
         result.minutes = Math.max(0,Math.min(20,Math.floor((now()-row.createdAt)/1000)));
         result.qualified = result.minutes >= 20;
       }
@@ -202,7 +300,9 @@ export function createRegistrationStore({now=Date.now,simulated=true}={}) {
       }
       return result;
     });
-    return structuredClone({revision,online,profiles,registrations,history,totals:{confirmed:confirmed.size,unresolved}});
+    return structuredClone({revision,online,profiles,registrations,history,totals:{confirmed:confirmed.size,unresolved},
+      ...(saved && {saved,day:dayOf(at),minimumMinutes})});
   }
-  return {register,withdraw,observe,change,snapshot,simulated,available:()=>sequence<250};
+  return {register,withdraw,observe,change,snapshot,simulated,available:()=>sequence<250,
+    ...(saved && {saved,connection,phoneAction,tick})};
 }

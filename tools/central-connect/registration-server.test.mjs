@@ -5,8 +5,7 @@ import {samples,sampleProfiles} from './registration-samples.mjs';
 import {registrationAdmin,registrationGuests,listenLocal} from './registration-server.mjs';
 
 const code = '3124567890';
-async function fixture(t) {
-  const store = createRegistrationStore();
+async function fixture(t,store=createRegistrationStore()) {
   async function open(server) {
     await listenLocal(server,0);
     t.after(()=>new Promise(resolve=>{
@@ -40,6 +39,59 @@ async function fixture(t) {
   });
   return {guest,staff,form,submit,post,api,store};
 }
+
+test('a saved phone survives a browser and server restart without exposing a profile or auto-counting page loads',async t=>{
+  let data=null;
+  const storage={read:()=>structuredClone(data),write:value=>{data=structuredClone(value);}};
+  const first=await fixture(t,createRegistrationStore({storage}));
+  let form=await first.form();
+  const rejected=await first.submit(form,'Full match',{firstName:'Other'});
+  assert.equal(rejected.status,422);
+  assert.equal(data,null);
+  form=await first.form(form.cookie);
+  const registered=await first.submit(form,'Full match');
+  assert.equal(registered.status,303);
+  const header=registered.headers.get('set-cookie');
+  assert.match(header,/HttpOnly; SameSite=Strict; Max-Age=2592000/);
+  const cookie=header.split(';')[0];
+  assert.notEqual(cookie,form.cookie);
+  assert.equal((await first.submit(form,'New guest')).status,403);
+  assert.ok(!JSON.stringify(data).includes(cookie.split('=')[1]));
+  const connected=await first.form(cookie);
+  const status=async server=>(await fetch(server.guest+'/status',{headers:{cookie}})).text();
+  assert.equal(await status(first),'connected');
+  assert.ok(connected.html.includes('End simulated pass'));
+  assert.ok(!connected.html.includes('Jordan'));
+  const second=await fixture(t,createRegistrationStore({storage}));
+  assert.equal(await status(second),'reload');
+  assert.equal((await second.post(connected,'/reconnect')).status,403);
+  const restored=await second.form(cookie);
+  assert.ok(restored.html.includes('Welcome back'));
+  assert.ok(!restored.html.includes('Jordan'));
+  assert.equal(second.store.snapshot().registrations[0].connection.status,'away');
+  assert.equal((await second.post(restored,'/reconnect',{},'https://example.com')).status,403);
+  assert.equal((await second.post(restored,'/reconnect')).status,303);
+  assert.equal((await second.post(restored,'/reconnect')).status,403);
+  assert.equal((await second.post(await second.form(cookie),'/expire')).status,303);
+  assert.equal(await status(second),'expired');
+  const expired=await second.form(cookie);
+  assert.ok(expired.html.includes('pass has expired'));
+  assert.equal((await second.post(expired,'/reconnect')).status,303);
+  const state=second.store.snapshot();
+  assert.equal(state.registrations.length,1);
+  assert.equal(state.registrations[0].connection.returns,2);
+  assert.equal((await second.post(await second.form(cookie),'/rotate')).status,303);
+  assert.equal(await status(second),'reload');
+  assert.equal(second.store.snapshot().registrations[0].connection.status,'forgotten');
+  assert.ok((await second.form(cookie)).html.includes('Choose a sample'));
+  const fresh=await second.form();
+  const replacement=await second.submit(fresh,'Full match');
+  const freshCookie=replacement.headers.get('set-cookie').split(';')[0];
+  assert.notEqual(freshCookie,cookie);
+  assert.equal((await second.post(await second.form(freshCookie),'/unlink')).status,303);
+  assert.ok((await second.form(freshCookie)).html.includes('Choose a sample'));
+  assert.equal(second.store.snapshot().registrations.length,1);
+});
 
 test('guest endpoint rejects unreserved details, stale forms, forged identity, missing consent and cross-site requests',async t=>{
   const {guest,form,submit,store}=await fixture(t);

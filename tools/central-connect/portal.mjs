@@ -18,7 +18,7 @@ const redirect = (res, location = '/') => res.writeHead(303, {Location: location
 const fail = (res, code = 400) => res.writeHead(code, {'Content-Type':'text/plain; charset=utf-8'})
   .end('This request has expired or is unavailable. Reopen the guest Wi-Fi page.');
 
-async function formData(req) {
+export async function formData(req) {
   if (req.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded') throw Error();
   let body = '';
   for await (const chunk of req) {
@@ -38,7 +38,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
   const homeHttps = verifyPilotCode !== undefined;
   const selfPilot = self && homeHttps;
   const secureSample = sample && homeHttps;
-  if (preview !== undefined && (!preview || sample || self || registration !== undefined ||
+  if (preview !== undefined && (!preview || preview.saved || sample || self || registration !== undefined ||
       preview.simulated !== demo || typeof preview.register !== 'function' ||
       (demo ? hotspot || address.hostname !== '127.0.0.1' || gateway.peer !== '127.0.0.1' : !homeHttps)))
     throw Error('Invalid registration preview');

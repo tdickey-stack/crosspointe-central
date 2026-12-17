@@ -42,12 +42,12 @@
         <article class="metric">
           <h2>Confirmed attendance</h2>
           <b id="confirmed">0</b>
-          <p>Unique profiles with a qualifying visit</p>
+          <p id="confirmed-caption">Unique profiles with a qualifying visit</p>
         </article>
         <article class="metric">
           <h2>Unresolved attendance</h2>
           <b id="unresolved">0</b>
-          <p>Qualifying registrations awaiting a profile</p>
+          <p id="unresolved-caption">Qualifying registrations awaiting a profile</p>
         </article>
         <article class="metric directory-card">
           <div>
@@ -58,6 +58,26 @@
           <p class="directory-note" id="directory-note"></p>
         </article>
       </div>
+      <section id="saved-preview" class="panel saved-preview" aria-labelledby="saved-title" hidden>
+        <div>
+          <h2 id="saved-title">Saved preview</h2>
+          <p><time id="preview-day"></time> · Chicago time</p>
+          <p>Fictional visits are saved locally. Each second represents one simulated minute.</p>
+        </div>
+        <div class="actions saved-settings">
+          <form id="attendance-settings" class="attendance-settings">
+            <label for="attendance-minimum">Attendance minimum</label>
+            <select id="attendance-minimum">
+              <option value="10">10 minutes</option>
+              <option value="20" selected>20 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="45">45 minutes</option>
+            </select>
+            <button class="outline" id="apply-minimum" type="submit" disabled>Apply</button>
+          </form>
+          <button class="text" id="reset-preview" type="button">Reset saved preview</button>
+        </div>
+      </section>
       <div class="workbar">
         <nav class="review-nav" aria-label="Registration views">
           <button type="button" data-view="review">Needs review <span id="review-count"></span></button>
@@ -81,6 +101,15 @@
           <div id="record" hidden>
             <div id="registration-summary"></div>
             <dl id="visit-stats" class="visit-grid"></dl>
+            <section id="device-connection" class="detail-section" aria-labelledby="connection-title" hidden>
+              <div class="connection-heading">
+                <h3 id="connection-title">Simulated phone</h3>
+                <span class="badge" id="connection-status"></span>
+              </div>
+              <p id="reconnect-note"></p>
+              <dl id="connection-stats" class="visit-grid connection-stats"></dl>
+              <div id="connection-actions" class="actions review-actions"></div>
+            </section>
             <div id="registration-fields"></div>
             <div id="directory-search" class="detail-section" hidden>
               <h3>Find another profile</h3>

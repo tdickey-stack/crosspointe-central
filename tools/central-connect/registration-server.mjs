@@ -3,6 +3,7 @@ import {createServer} from 'node:http';
 import {randomUUID} from 'node:crypto';
 import {authenticatedAdmin} from './truenas/admin-api.mjs';
 import {createPortal} from './portal.mjs';
+import {returnGuestHandler} from './returns-guest.mjs';
 
 const host = '127.0.0.1';
 export const guestPort = 43728;
@@ -59,6 +60,7 @@ export function registrationAdmin({store,code,now=Date.now}) {
 
 export function registrationGuests({store,now=Date.now}) {
   if (!store?.simulated) throw Error('Use the simulated directory');
+  if (store.saved) return server(returnGuestHandler(store,now));
   const sessions = new Map();
   return server(async(req,res)=>{
     const entry = req.method === 'GET' && req.url === '/';

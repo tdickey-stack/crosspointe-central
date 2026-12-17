@@ -1,5 +1,24 @@
 # Central Connect · Guest registration preview
 
+Choose one Mac launcher at a time. **Preview-Returns.command** saves fictional data across restarts and simulates a returning phone. **Preview-Registration.command** clears everything on exit and allows custom fictional input. Neither uses a controller, a live directory or any messaging service. The separate HTTPS test at the end of this guide requires approval.
+
+## Saved returning-phone walkthrough
+
+1. Double-click **Preview-Returns.command**. Sign in to [staff review](http://127.0.0.1:43729/admin) with the ten-digit code in that Terminal window. Open the [guest preview](http://127.0.0.1:43728/) in the same browser. Each browser profile represents a different phone.
+2. Select **Sam Brooks · Missing phone** and agree to connect. Saved mode accepts only the 18 built-in examples. The staff dashboard shows Sam in **Contact updates**. Approve or decline the proposed number. Check **All registrations** for the visit and phone status. The staff page refreshes every five seconds.
+3. Wait 20 seconds for one qualified profile. One real second represents one simulated minute. Try **Disconnect phone** in staff review. Within a few seconds the guest page offers **Reconnect**. A reconnect during the same pass keeps the original expiry. Two separate ten-minute connections never add up to a qualifying twenty-minute visit.
+4. Choose **Expire pass**, or let the 60-second simulation run out. On the guest page choose **Reconnect**. The phone gets a fresh simulated pass on the same registration. Connections and reconnects increase, while one person still counts once for that Chicago day.
+5. Stop with Control+C, relaunch **Preview-Returns.command** and open the same guest URL in the same browser. Use the new staff code to sign in again. The phone, fictional contact decisions, attendance minimum, pending reviews and directory state survive. Reconnecting is explicit. Time while the app is off never counts. Leaving the guest tab alone or closing it simulates a phone still connected until the pass expires.
+6. Use **Use a new private address** to retire the current simulated identifier. The next registration starts from a blank form. Choose the same profile and let it qualify. The old and new devices can each have a visit, but the confirmed total for that profile remains one. To simulate two concurrent devices, use a second browser profile.
+
+**Attendance minimum** recalculates saved visits at 10, 20, 30 or 45 minutes. The app retains the longest uninterrupted stretch per phone per Chicago day. Midnight starts a new day. A gap of more than five real seconds between simulator observations stops the current stretch at its last known reading. **Confirmed attendance** counts distinct linked profiles today. **Unresolved attendance** counts qualifying registrations awaiting a profile. Moving a registration to review removes its attribution until staff resolve it.
+
+**Forget phone** removes recognition while retaining earlier visit history. **Stop visit counting** on the guest page removes the current registration, link and its visits. Directory edits and activity history remain until **Reset saved preview** restores the fictional directory, clears the saved preview and resets the minimum to 20. The launcher stops after one hour, or immediately with Control+C. Reset when finished. At most 250 registrations are accepted between resets.
+
+The saved preview uses a private local SQLite file at `~/Library/Application Support/CrossPointe Central Connect/fictional-returns/returns.sqlite`. Only a digest of a random browser token is stored there. The browser cookie lasts up to 30 days. Clearing it requires a new registration and leaves earlier records on the Mac until reset. The cookie only models a phone in this preview. No real Wi-Fi identifiers are collected. This exercise cannot establish recognition by UniFi after a real pass expires or a private address changes.
+
+## Temporary registration walkthrough
+
 Use **Preview-Registration.command** on the Mac with Node.js 24 or newer. No Planning Center account, guest verification, network changes or live integration keys are needed. All profiles, contacts and visits are fictional. Both pages run on this Mac. Keep Terminal open.
 
 1. Open [Registration review](http://127.0.0.1:43729/admin). Enter the ten-digit staff code printed in Terminal. This code is only for staff and expires with the process. A sign-in lasts 30 minutes. A new sign-in replaces the previous one.

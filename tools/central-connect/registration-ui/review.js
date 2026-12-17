@@ -54,6 +54,8 @@ let comparedId;
 let profiles = new Map();
 const rendered = new WeakMap();
 const isHomeReturns = () => state?.saved === true && state.homeReturns === true;
+const isAccelerated = () => isHomeReturns() && state.accelerated === true;
+const attendanceUnit = () => isAccelerated() ? 'test minutes' : isHomeReturns() ? 'minutes' : 'simulated minutes';
 
 function element(tag, className = '', value) {
   const node = document.createElement(tag);
@@ -286,7 +288,7 @@ $('#attendance-settings').addEventListener('submit', event => {
   event.preventDefault();
   const minutes = Number($('#attendance-minimum').value);
   if (state?.saved !== true || minutes === state.minimumMinutes) return;
-  const unit = isHomeReturns() ? 'minutes' : 'simulated minutes';
+  const unit = attendanceUnit();
   confirmChange({action: 'minimum', minutes}, 'Change the attendance minimum?',
     'Recalculate attendance using ' + minutes + ' uninterrupted ' + unit + '.',
     'Change minimum', 'Attendance minimum updated to ' + minutes + ' ' + unit + '.');
@@ -336,9 +338,9 @@ function renderDirectory() {
   $('#directory-note').textContent = state.online ? 'Matching and profile changes are available.' :
     home ? 'Fictional profile processing is unavailable.' : 'Processing retries when the directory resumes.';
   $('.guest-link').hidden = home || state.guestUrl === null;
-  $('#attendance-note').textContent = home ?
-    state.minimumMinutes + ' uninterrupted minutes confirmed by the controller qualify for attendance.' : state.saved === true ?
-    state.minimumMinutes + ' uninterrupted simulated minutes qualify for attendance.' :
+  $('#attendance-note').textContent = state.saved === true ?
+    state.minimumMinutes + ' uninterrupted ' + attendanceUnit() +
+      (home ? ' confirmed by the controller' : '') + ' qualify for attendance.' :
     state.guestUrl === null ? '20 minutes qualify for attendance.' :
       '20 simulated minutes qualify for attendance. Each second represents one minute.';
 }
@@ -346,20 +348,26 @@ function renderDirectory() {
 function renderSavedPreview() {
   const saved = state.saved === true;
   const home = isHomeReturns();
+  const accelerated = isAccelerated();
   $('#preview-tag').textContent = home ? 'Home test' : 'Fictional preview';
   $('#saved-preview').hidden = !saved;
   $('#confirmed-caption').textContent = saved ? 'Unique profiles qualified today' : 'Unique profiles with a qualifying visit';
   $('#unresolved-caption').textContent = saved ? 'Today’s qualifying registrations awaiting a profile' : 'Qualifying registrations awaiting a profile';
   if (!saved) return;
-  $('#saved-title').textContent = home ? 'Hogwarts home test' : 'Saved preview';
-  $('#saved-description').textContent = home ?
-    'Central Connect checks UniFi every minute. A restart or missed check resets the current connection timer.' :
-    'Fictional visits are saved locally. Each second represents one simulated minute.';
+  $('#saved-title').textContent = accelerated ? 'Accelerated Hogwarts test' : home ? 'Hogwarts home test' : 'Saved preview';
+  $('#saved-description').textContent = accelerated ?
+    'Central Connect checks UniFi every 6 seconds. Wi-Fi passes last 5 real minutes. Attendance runs at 10× speed.' :
+    home ? 'Central Connect checks UniFi every minute. A restart or missed check resets the current connection timer.' :
+      'Fictional visits are saved locally. Each second represents one simulated minute.';
   $('#reset-preview').textContent = home ? 'Reset home test' : 'Reset saved preview';
   const day = $('#preview-day');
   day.dateTime = state.day;
   day.textContent = attendanceDay.format(new Date(state.day));
   const minimum = $('#attendance-minimum');
+  for (const option of minimum.options) {
+    const label = option.value + (accelerated ? ' test minutes' : ' minutes');
+    if (option.textContent !== label) option.textContent = label;
+  }
   const applied = String(state.minimumMinutes);
   if (minimum.dataset.applied !== applied) {
     minimum.value = applied;
@@ -536,6 +544,7 @@ function renderConnection(id, connection) {
   $('#device-connection').hidden = !connection;
   if (!connection) return;
   const home = isHomeReturns();
+  const accelerated = isAccelerated();
   const {status, currentMinutes, passRemaining, previousDays, returns, lastSeen} = connection;
   const {label, tone = '', preview, home: homeNote} = connectionStatuses[status] ?? connectionStatuses.unknown;
   $('#connection-title').textContent = home ? 'Test phone' : 'Simulated phone';
@@ -543,9 +552,11 @@ function renderConnection(id, connection) {
   $('#connection-status').textContent = label;
   $('#reconnect-note').textContent = home ? homeNote : preview;
   $('#connection-actions').hidden = status === 'forgotten';
-  update('#connection-stats', {currentMinutes, passRemaining, previousDays, returns, lastSeen, home}, () => [
-    field(home ? 'Current confirmed time' : 'Current connection', Number.isFinite(currentMinutes) ? currentMinutes + ' min' : ''),
-    field(home ? 'Estimated pass time left' : 'Pass remaining', Number.isFinite(passRemaining) ? passRemaining + ' min' : ''),
+  update('#connection-stats', {currentMinutes, passRemaining, previousDays, returns, lastSeen, home, accelerated}, () => [
+    field(home ? 'Current confirmed time' : 'Current connection',
+      Number.isFinite(currentMinutes) ? currentMinutes + (accelerated ? ' test min' : ' min') : ''),
+    field(home ? 'Estimated pass time left' : 'Pass remaining',
+      Number.isFinite(passRemaining) ? passRemaining + (accelerated ? ' real min' : ' min') : ''),
     field('Prior qualifying days', String(previousDays)),
     field('Reconnects', String(returns)),
     field(home ? 'Last seen by controller' : 'Last seen', Number.isFinite(lastSeen) ? stamp.format(lastSeen) : ''),
@@ -591,10 +602,11 @@ function renderRecord(entry) {
   });
   const saved = state.saved === true;
   const home = isHomeReturns();
+  const accelerated = isAccelerated();
   const simulated = state.guestUrl !== null;
-  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, saved, home, simulated}, () => {
+  update('#visit-stats', {minutes, qualified, visits, devices, email, sms, saved, home, simulated, accelerated}, () => {
     const contacts = [email && 'Email', sms && 'Text message'].filter(Boolean);
-    const duration = simulated && !saved ? minutes + ' / 20 min' : minutes + ' min';
+    const duration = simulated && !saved ? minutes + ' / 20 min' : minutes + (accelerated ? ' test min' : ' min');
     const attendance = duration + (qualified ? ' · Qualifies' : '');
     const longest = home ? 'Longest confirmed visit today' : saved ? 'Longest visit today' : 'Longest visit';
     return [field(longest, attendance), field(saved ? 'Connections' : 'Visits', String(visits)),

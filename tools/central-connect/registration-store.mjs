@@ -16,8 +16,9 @@ const sameShape = (input,...keys) => Object.keys(input).sort().join(',') ===
 // All decisions, inserts and staff actions are synchronous in a single process.
 // There is no await between checking for an existing person and inserting one.
 // A real directory will need a separate durable reservation and retry strategy.
-export function createRegistrationStore({now=Date.now,simulated=true,storage,homeStorage}={}) {
+export function createRegistrationStore({now=Date.now,simulated=true,storage,homeStorage,accelerated=false}={}) {
   const homeReturns=homeStorage!==undefined;
+  if (typeof accelerated!=='boolean' || (accelerated && !homeReturns)) throw Error('Invalid test clock');
   if (homeReturns && (simulated!==false || storage!==undefined || typeof homeStorage?.identify!=='function'))
     throw Error('Invalid Hogwarts storage');
   const saved = storage!==undefined;
@@ -45,7 +46,7 @@ export function createRegistrationStore({now=Date.now,simulated=true,storage,hom
     check();
     try {
       db.write({schema:1,profiles,rows,history,revision,online,sequence,minimumMinutes,
-        ...(homeReturns && {attempts:home.attempts()})});
+        ...(homeReturns && {attempts:home.attempts(),accelerated})});
     } catch (error) {
       // Never show an uncommitted decision or retry a stale snapshot.
       failed = true;
@@ -193,7 +194,7 @@ export function createRegistrationStore({now=Date.now,simulated=true,storage,hom
     const {action,id,personId,field} = input;
     if (durable && action==='minimum' && sameShape(input,'minutes') && minimums.includes(input.minutes)) {
       minimumMinutes=input.minutes;
-      record(null,'Set the minimum visit to '+minimumMinutes+(homeReturns?' minutes.':' simulated minutes.'));
+      record(null,'Set the minimum visit to '+minimumMinutes+(accelerated?' test minutes.':homeReturns?' minutes.':' simulated minutes.'));
       return {};
     }
     if (durable && action==='reset' && sameShape(input)) {
@@ -299,7 +300,7 @@ export function createRegistrationStore({now=Date.now,simulated=true,storage,hom
       if (durable) {
         delete result.phoneState;
         if (row.status!=='dismissed') Object.assign(result,homeReturns ?
-          describeHogwarts(row.phoneState,devices.get(row.phoneState.digest),at,minimumMinutes) :
+          describeHogwarts(row.phoneState,devices.get(row.phoneState.digest),at,minimumMinutes,accelerated) :
           describePhone(row.phoneState,at,minimumMinutes));
       } else if (simulated && row.status !== 'dismissed') {
         result.minutes = Math.max(0,Math.min(20,Math.floor((now()-row.createdAt)/1000)));
@@ -317,13 +318,13 @@ export function createRegistrationStore({now=Date.now,simulated=true,storage,hom
       return result;
     });
     return structuredClone({revision,online,profiles,registrations,history,totals:{confirmed:confirmed.size,unresolved},
-      ...(durable && {saved:true,day:dayOf(at),minimumMinutes}),...(homeReturns && {homeReturns})});
+      ...(durable && {saved:true,day:dayOf(at),minimumMinutes}),...(homeReturns && {homeReturns,accelerated})});
   }
   const available=()=>sequence<250;
-  const home=homeReturns ? hogwartsVisits({initial,storage:db,devices,now,check,available,register,withdraw,record,persist}) : null;
+  const home=homeReturns ? hogwartsVisits({initial,storage:db,devices,now,check,available,register,withdraw,record,persist,accelerated}) : null;
   if (homeReturns) {
     if (home.prune()) persist();
-    return {homeReturns,saved:true,simulated,change,snapshot,available,prepare:home.prepare,poll:home.poll};
+    return {homeReturns,accelerated,saved:true,simulated,change,snapshot,available,prepare:home.prepare,poll:home.poll};
   }
   return {register,withdraw,observe,change,snapshot,simulated,available,
     ...(saved && {saved,connection,phoneAction,tick})};

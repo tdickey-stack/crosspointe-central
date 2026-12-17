@@ -1,6 +1,6 @@
 # Trusted HTTPS for the Hogwarts pilot
 
-This supervised Mac test combines the iPhone and Android captive sign-in windows with real 60-minute home guest passes. The fictional modes and the certificate check run without Planning Center. Only **Start-HTTPS-Self.command** reads People. Only **Start-HTTPS-Returns.command** saves device links and visits between HTTPS runs. No mode publishes metrics or sends messages.
+This supervised Mac test combines the iPhone and Android captive sign-in windows with real home guest passes. The fictional modes and the certificate check run without Planning Center. Only **Start-HTTPS-Self.command** reads People. The Returns and Accelerated launchers save device links and visits in separate private stores. No mode publishes metrics or sends messages.
 
 ## Certificate and private address
 
@@ -18,6 +18,8 @@ cd "$HOME/Library/Application Support/CrossPointe Central Connect/home-https" ||
 5. In the packaged folder, use `node run-home-https.mjs --check` for ten minutes of trusted-LAN certificate testing with no UniFi key or grant path. From trusted Wi-Fi, visit [the check page](https://wifi-home.crosspointe.tv:43880/check). Expect “CrossPointe · HTTPS ready” without an exception or installed root. Stop that process before the next step.
 
 ## Choose a supervised window
+
+- **Start-HTTPS-Accelerated.command** runs the [accelerated iPhone check](REGISTRATION.md#accelerated-iphone-check). One confirmed device can receive a five-minute pass per launch. Attendance runs at 10× speed. All other launchers retain their original 60-minute pass duration.
 
 - **Start-HTTPS-Returns.command** is the [returning guest pilot](REGISTRATION.md#returning-guests-on-hogwarts). It uses the shared code, the private Mac dashboard on port 43729 and the built-in fictional samples. It remembers a verified Hogwarts device across launches and can resume read-only checks of a previously granted pass. Get approval before each window. A new launch does not extend a pass.
 

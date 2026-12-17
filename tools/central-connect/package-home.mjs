@@ -15,7 +15,8 @@ for (const name of ['admin.html','review.css','review.js']) {
 await copyFile(new URL('truenas/ui/admin.css',import.meta.url),resolve(folder,'registration-ui/admin.css'));
 for (const file of ['Start-HTTPS-Self.command', 'Start-HTTPS-Guests.command', 'Start-HTTPS.command', 'HTTPS.md', 'Check-Hotspot.command', 'Home-Hotspot.command', 'Preview-Hotspot.command', 'sample-page.css', 'HOTSPOT.md',
   'Start-Mac.command', 'Start-Windows.cmd', 'README.md',
-  'Preview-Registration.command','Preview-Returns.command','Start-HTTPS-Registration.command','Start-HTTPS-Returns.command','REGISTRATION.md',
+  'Preview-Registration.command','Preview-Returns.command','Start-HTTPS-Registration.command','Start-HTTPS-Returns.command',
+  'Start-HTTPS-Accelerated.command','REGISTRATION.md',
   'Match-My-Profile.command', 'Match-My-Profile.cmd',
   'Guest-Portal.command', 'Preview.command', 'Guest-Portal.cmd', 'portal.css', 'PORTAL.md',
   'home-session.mjs', 'home-reader.mjs', 'run-home.mjs', 'start-home.mjs']) {

@@ -67,6 +67,14 @@ The six-digit Mac code on the phone is the temporary shared home network safegua
 
 The original fictional group and one-phone HTTPS launchers and the read-only self-test remain separate. The new preview has no switch to create or edit real PCO records.
 
+## Accelerated iPhone check
+
+**Start-HTTPS-Accelerated.command** runs the [supervised Hogwarts procedure](#returning-guests-on-hogwarts) below with one real five-minute pass per launch. Use a fresh launch and code for the return. Confirm actual expiry in Sorting Hat before rejoining. Keep credentials in the hidden Mac prompt and use only the built-in fictional samples. This launcher keeps the Mac awake while running.
+
+The accelerated clock uses real UniFi readings every six seconds. Twenty uninterrupted test minutes take about two minutes on the clock. A gap over ten seconds breaks the streak. Portal codes, controller pass limits, staff sessions and grant retry protection stay on real time. This checks the qualification logic. A separate full-length run is needed to establish 20 minutes of physical presence.
+
+The private database and key are in the separate `accelerated-hogwarts` folder beside `fictional-hogwarts`. The same deletion and privacy controls apply. Accelerated and regular visits cannot mix. Restore the original network settings, stop the launcher and check both ports after the test.
+
 ## Returning guests on Hogwarts
 
 **Start-HTTPS-Returns.command** runs the supervised home pilot with real 60-minute passes and a private fictional directory. Use Node.js 24 or newer. The previous one-hour tests and the local browser preview cannot pre-enroll a phone in this pilot. The first visit needs a fictional registration.

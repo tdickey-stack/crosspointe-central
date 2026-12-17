@@ -76,12 +76,13 @@ export function consoleRequest(settings, {path, method, body}) {
   let payload;
   if (method !== 'GET') {
     const prefix = '/proxy/network/integration/v1/sites/' + settings.site + '/clients/';
+    const timeLimitMinutes=settings.accelerated===true ? 5 : 60;
     if (method !== 'POST' || !path.startsWith(prefix) ||
         !/^[a-zA-Z0-9-]+\/actions$/.test(path.slice(prefix.length)) ||
-        body?.action !== 'AUTHORIZE_GUEST_ACCESS' || body.timeLimitMinutes !== 60) {
+        body?.action !== 'AUTHORIZE_GUEST_ACCESS' || body.timeLimitMinutes !== timeLimitMinutes) {
       throw Error('Invalid guest request');
     }
-    payload = JSON.stringify({action: 'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes: 60});
+    payload = JSON.stringify({action: 'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes});
   }
   const {ip, key} = settings;
   return new Promise((resolve, reject) => {

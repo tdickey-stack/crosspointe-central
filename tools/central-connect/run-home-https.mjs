@@ -18,7 +18,8 @@ import {accessCode} from './truenas/admin-api.mjs';
 const base = join(homedir(),'Library','Application Support','CrossPointe Central Connect','home-https');
 const file = join(base,'acme','certificates',homeName);
 const check = process.argv[2] === '--check';
-const returns = process.argv[2] === '--returns';
+const accelerated = process.argv[2] === '--fast-returns';
+const returns = process.argv[2] === '--returns' || accelerated;
 const registrationPilot = process.argv[2] === '--registration' || returns;
 const multipleGuests = process.argv[2] === '--guests' || registrationPilot;
 const selfPilot = process.argv[2] === '--self';
@@ -47,7 +48,8 @@ function reason(error) {
   return 'Check local settings, trusted certificates and permissions.';
 }
 async function login(ask,settings) {
-  console.log(multipleGuests ? 'Hogwarts only. Any verified guest with the shared test code can receive a 60-minute pass.' :
+  console.log(accelerated ? 'Hogwarts only. One 5-minute pass per launch. Attendance runs at 10× speed. Fictional profiles only.' :
+    multipleGuests ? 'Hogwarts only. Any verified guest with the shared test code can receive a 60-minute pass.' :
     'Hogwarts only. The operator code permits one 60-minute pass for a verified guest.');
   for (let i=0;i<3;i++) {
     const key = (await ask('Home UniFi integration key (hidden): ',true)).trim();
@@ -74,7 +76,7 @@ try {
     step = 'Sorting Hat site lookup';
     const cert = new X509Certificate(readFileSync(consoleCert));
     const {settings,selfMatch} = await withTerminal(async ask => {
-      const settings = await login(ask,{ip,cert});
+      const settings = await login(ask,{ip,cert,accelerated});
       if (!selfPilot) return {settings};
       step = 'Planning Center self-test';
       console.log('Use your own CrossPointe personal access token. This test only reads People.');
@@ -87,14 +89,14 @@ try {
     if (returns) {
       step = 'private Hogwarts test storage';
       const {openHogwartsStorage}=await import('./hogwarts-identity.mjs');
-      const folder=join(base,'fictional-hogwarts');
+      const folder=join(base,accelerated?'accelerated-hogwarts':'fictional-hogwarts');
       mkdirSync(folder,{mode:0o700,recursive:true});
       storage=openHogwartsStorage(folder,{site:settings.site,ap:canonicalMac(ap)});
     }
-    if (registrationPilot) preview = createRegistrationStore({simulated:false,homeStorage:storage});
+    if (registrationPilot) preview = createRegistrationStore({simulated:false,homeStorage:storage,accelerated});
     step = 'home guest session';
     const expires = Date.now() + 600000;
-    verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,identify:storage?.identify,request:options => {
+    verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,accelerated,identify:storage?.identify,request:options => {
       if (options.method === 'POST' && Date.now() >= expires) throw Error();
       return consoleRequest(settings,options);
     }});
@@ -116,7 +118,7 @@ try {
     const staffCode = preview && accessCode();
     board = preview ? registrationAdmin({store:preview,code:staffCode}) : createServer(flow.handleOperator);
     await listenLocal(board,preview ? adminPort : 43727);
-    console.log(multipleGuests ? 'Shared Mac test code (expires in 10 minutes):' :
+    console.log(multipleGuests && !accelerated ? 'Shared Mac test code (expires in 10 minutes):' :
       'Mac test code (one use, expires in 10 minutes):',code);
     console.log('Five incorrect entries close sign-in for everyone until restart.');
     if (selfPilot) {
@@ -125,7 +127,8 @@ try {
     } else console.log('Awaiting UniFi redirect. Fictional guests only.');
     console.log('Restore Diagon Alley before stopping.');
     if (preview) {
-      if (returns) console.log('Hogwarts recognition is on. Fictional profiles and visits stay on this Mac until reset. Time is real.');
+      if (accelerated) console.log('Accelerated Hogwarts test. Six seconds per test minute. Test data stays separate on this Mac until reset.');
+      else if (returns) console.log('Hogwarts recognition is on. Fictional profiles and visits stay on this Mac until reset. Time is real.');
       console.log('Local review   http://127.0.0.1:'+adminPort+'/admin');
       console.log('Private staff code (Mac only)    '+staffCode);
     } else if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
@@ -136,7 +139,7 @@ try {
       process.exitCode=1;
       stop();
     });
-    poll = setInterval(observe,60000);
+    poll = setInterval(observe,accelerated?6000:60000);
     if (returns) observe();
   }
   end = setTimeout(stop,check ? 600000 : 3600000);

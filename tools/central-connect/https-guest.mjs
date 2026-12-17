@@ -15,8 +15,9 @@ const guestIp = peer => isIPv4(peer) && peer.startsWith('192.168.5.') &&
 // The caller owns HTTPS/origin validation, operator approval, session expiry,
 // cookie/CSRF handling and checking the admitted socket peer on EVERY request.
 // This verifier never consumes forwarded-address headers or logs identifiers.
-export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multipleGuests = false, identify} = {}) {
+export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multipleGuests = false, identify, accelerated=false} = {}) {
   const apMac = canonicalMac(ap);
+  if (typeof accelerated!=='boolean' || (accelerated && !identify)) throw failure('invalid-settings');
   if (identify!==undefined && (!multipleGuests || typeof identify!=='function')) throw failure('invalid-settings');
   if (typeof multipleGuests !== 'boolean' || !safeId(site) || site === 'auto' || !apMac || typeof request !== 'function') {
     throw failure('invalid-settings');
@@ -27,7 +28,7 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
   // In the supervised group window the launch can serve different connections.
   // A DHCP change alone must not allow a second attempt for the same join.
   const attempts = new Set();
-  const attemptKey = row => multipleGuests ? JSON.stringify([row.id,row.mac,row.connectedAt]) : 'launch';
+  const attemptKey = row => multipleGuests && !accelerated ? JSON.stringify([row.id,row.mac,row.connectedAt]) : 'launch';
   let closed = false;
   let queue = Promise.resolve();
   function inOrder(operation) {
@@ -141,7 +142,7 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
         // Claim before writing. An uncertain POST remains consumed.
         attempts.add(key);
         await call({method:'POST', path:clients + '/' + current.id + '/actions',
-          body:{action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:60}});
+          body:{action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:accelerated?5:60}});
         // Wait briefly for a delayed status change on this exact connection.
         // Neither an identity change nor a failed read can trigger a repeat POST.
         let confirmed = await refresh(record);
@@ -167,7 +168,7 @@ export function createHttpsGuestVerifier({site, ap, request, wait = sleep, multi
       }),
     });
   }
-  return {multipleGuests, ...(identify && {resume:(digest,id)=>monitor(digest,id)}),
+  return {multipleGuests, accelerated, ...(identify && {resume:(digest,id)=>monitor(digest,id)}),
     close() { closed = true; }, admit: input => inOrder(async () => {
     const candidate = redirect(input);
     const current = await read(candidate);

@@ -1,17 +1,22 @@
 import {describePhone,observePhone} from './return-visits.mjs';
 
-const minute=60000, hour=60*minute, gap=90000;
+const minute=60000, hour=60*minute;
+const timing=accelerated=>accelerated ? {unit:6000,gap:10000,duration:5*minute} :
+  {unit:minute,gap:90000,duration:hour};
 const validDigest=value=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
 
 // Only confirmed controller reads move the clock. A fresh process has no
 // evidence for the time between its first reading and the last one on disk.
-export function describeHogwarts(phone,entry,now,minimum) {
+export function describeHogwarts(phone,entry,now,minimum,accelerated) {
+  const {unit,gap}=timing(accelerated);
   const status=!phone.digest?'forgotten':now>=phone.passUntil?'expired':
     entry?.observed===undefined || now<entry.observed || now-entry.observed>gap?'unknown':entry.status;
-  return describePhone(phone,now,minimum,minute,status);
+  return describePhone(phone,now,minimum,unit,status,minute);
 }
 
-export function hogwartsVisits({storage,initial,devices,now,check,available,register,withdraw,record,persist}) {
+export function hogwartsVisits({storage,initial,devices,now,check,available,register,withdraw,record,persist,accelerated}) {
+  const {unit,gap,duration}=timing(accelerated);
+  if (initial && (initial.accelerated??false)!==accelerated) throw Error('Different attendance clock');
   if (initial && (!initial.online || initial.rows.some(row=>row.noticeVersion!==3) ||
     !Array.isArray(initial.attempts) || initial.attempts.some(item=>
     !validDigest(item?.digest) || !Number.isSafeInteger(item.until)))) throw Error('Invalid home data');
@@ -58,8 +63,8 @@ export function hogwartsVisits({storage,initial,devices,now,check,available,regi
     }
     function confirm(contact,choices) {
       check();
-      const at=now(),passUntil=reservedAt+hour;
-      if (linked || !valid() || attempts.get(digest)!==passUntil || at<reservedAt || at>=passUntil) return false;
+      const at=now(),passUntil=reservedAt+duration;
+      if (linked || !valid() || attempts.get(digest)!==reservedAt+hour || at<reservedAt || at>=passUntil) return false;
       const phone={digest,started:at,lastSeen:at,passUntil,
         client:storage.sealClient(clientId,digest,passUntil),returns:0,longest:{}};
       attempts.delete(digest);
@@ -108,7 +113,7 @@ export function hogwartsVisits({storage,initial,devices,now,check,available,regi
           record(entry.row,'Recognized this phone again on its existing Hogwarts pass.');
         }
         if (rejoined || gapExceeded || phone.started===null) phone.started=phone.lastSeen=at;
-        else observePhone(phone,at,minute,gap);
+        else observePhone(phone,at,unit,gap);
         entry.status='connected';
       } else {
         phone.started=null;

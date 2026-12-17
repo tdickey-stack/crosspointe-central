@@ -25,6 +25,7 @@ const settling = new Set(['not-connected','peer-ip-missing','peer-ip-mismatch','
 // for the short window. The default mode consumes it on the first accepted form.
 export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep, multipleGuests=false, selfMatch, preview}) {
   const selfPilot = selfMatch !== undefined;
+  if (Boolean(preview?.accelerated)!==Boolean(verifier?.accelerated)) throw Error('Test clock mismatch');
   if (Boolean(preview?.homeReturns)!==(typeof verifier?.resume==='function')) throw Error('Invalid recognition settings');
   if (preview !== undefined && (selfPilot || !multipleGuests || preview?.simulated !== false))
     throw Error('Invalid registration preview settings');
@@ -37,7 +38,7 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
   let failuresLeft = 5, selected, latest, pending = 0, grantedCount = 0, lastCheck = 'waiting';
   let closed = false;
   const withinWindow = () => !closed && now() < started + 600000;
-  const open = () => withinWindow() && (multipleGuests || !selected) && failuresLeft > 0;
+  const open = () => withinWindow() && ((multipleGuests && !preview?.accelerated) || !selected) && failuresLeft > 0;
   const recordFailure = error => {
     lastCheck = failures.has(error?.code) ? error.code : 'verification-failed';
   };

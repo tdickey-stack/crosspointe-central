@@ -23,20 +23,20 @@ function guest(index, address = index + 10) {
     access:{type:'GUEST', authorized:false}};
 }
 
-function fixture({uncertain = false, selfMatch, preview, homeStorage, start=Date.now(),onRequest} = {}) {
+function fixture({uncertain = false, selfMatch, preview, homeStorage, accelerated=false, start=Date.now(),onRequest} = {}) {
   const first = guest(1);
   const second = guest(2);
   const clients = new Map([[first.id, first], [second.id, second]]);
   const writes = [];
   let time = start;
-  if (homeStorage) preview=createRegistrationStore({now:()=>time,simulated:false,homeStorage});
+  if (homeStorage) preview=createRegistrationStore({now:()=>time,simulated:false,homeStorage,accelerated});
   async function request({method, path, body}) {
     onRequest?.({method,path});
     if (method === 'POST') {
       const row = clients.get(path.split('/').at(-2));
       assert.ok(row, 'Authorization reached an unknown client');
       assert.equal(path, base + '/clients/' + row.id + '/actions');
-      assert.deepEqual(body, {action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:60});
+      assert.deepEqual(body, {action:'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes:accelerated?5:60});
       writes.push(row.id);
       if (uncertain && row === first) throw Error('mock transport failed after sending');
       row.access.authorized = true;
@@ -55,7 +55,7 @@ function fixture({uncertain = false, selfMatch, preview, homeStorage, start=Date
   }
   const wait = async () => {};
   const multipleGuests = selfMatch === undefined;
-  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait,identify:homeStorage?.identify});
+  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait,identify:homeStorage?.identify,accelerated});
   const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests, selfMatch, preview, now:() => time, wait});
 
   async function send(url, {ip, cookie, body, operator = false, encrypted = !operator, headers = {}} = {}) {
@@ -787,4 +787,56 @@ test('guest response does not wait for People and withdrawal, shutdown or expiry
     await settle();
     assert.equal((await f.reading()).linked,false);
   }
+});
+
+test('accelerated Hogwarts credits only continuous readings and retains a real five-minute pass',async t=>{
+  const f=homeKit(t)(0,{accelerated:true});
+  const another=await f.admit(f.second);
+  await f.enroll();
+  assert.equal((await submitFictional(f,f.second,another,'Full match')).statusCode,422);
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(f.state().accelerated,true);
+  assert.equal(f.state().registrations[0].connection.passRemaining,5);
+  for (let i=0;i<19;i++) {f.advance(6000);await f.flow.tick();}
+  assert.equal(f.state().totals.confirmed,0);
+  f.advance(6000);await f.flow.tick();
+  assert.equal(f.state().totals.confirmed,1);
+  assert.equal(f.state().registrations[0].minutes,20);
+  assert.equal(f.state().registrations[0].connection.passRemaining,3);
+  f.advance(10001);await f.flow.tick();
+  assert.equal(f.state().registrations[0].connection.currentMinutes,0);
+  for (let i=0;i<5;i++) {f.advance(6000);await f.flow.tick();}
+  assert.equal(f.state().registrations[0].connection.currentMinutes,5);
+  assert.equal(f.state().registrations[0].minutes,20);
+});
+
+test('accelerated Hogwarts retains recognition across expiry and restart without crediting downtime',async t=>{
+  const start=homeKit(t);
+  let f=start(0,{accelerated:true});
+  await f.enroll(f.first,'Full match',{sms:'yes'});
+  for (let i=0;i<10;i++) {f.advance(6000);await f.flow.tick();}
+  f=start(5,{accelerated:true});
+  assert.equal(f.state().registrations[0].connection.status,'expired');
+  assert.equal(f.state().registrations[0].minutes,10);
+  const s=await f.admit(f.first);
+  assert.equal((await f.reconnect(f.first,s)).statusCode,303);
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(f.state().registrations.length,1);
+  assert.equal(f.state().registrations[0].sms,true);
+  assert.equal(f.state().registrations[0].connection.passRemaining,5);
+  for (let i=0;i<20;i++) {f.advance(6000);await f.flow.tick();}
+  assert.equal(f.state().totals.confirmed,1);
+});
+
+test('accelerated and regular Hogwarts adapters cannot be mixed',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'hogwarts-mode-'));
+  const db=openHogwartsStorage(dir,{site:'home',ap});
+  t.after(()=>{db.close();rmSync(dir,{recursive:true,force:true});});
+  const accelerated=createRegistrationStore({homeStorage:db,simulated:false,accelerated:true});
+  const regular=createHttpsGuestVerifier({site:'home',ap,request:async()=>{},multipleGuests:true,identify:db.identify});
+  assert.throws(()=>homeHttpsFlow({verifier:regular,code,multipleGuests:true,preview:accelerated}));
+  assert.throws(()=>createRegistrationStore({accelerated:true}));
+  accelerated.change({action:'reset',revision:0});
+  assert.throws(()=>createRegistrationStore({homeStorage:db,simulated:false}));
+  regular.close();
 });

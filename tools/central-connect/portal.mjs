@@ -66,7 +66,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
   const phone=homeReturns ? preview.prepare(gateway.recognition) : null;
   const returning=phone?.returning===true;
   const render = sample || selfPilot || preview ? state => samplePage({...state, simulated:demo, createdSample,
-    secureSample, multipleGuests, selfPilot, homeReturns,returning,registrationPreview:Boolean(preview)}) : page;
+    secureSample, multipleGuests, selfPilot, homeReturns,returning,accelerated:preview?.accelerated,registrationPreview:Boolean(preview)}) : page;
   const register = preview ? null : self ? selfMatch : hotspot && !sample ? registration : createPreviewRegistration();
   const expires = now() + 3600000;
   const salt = random();

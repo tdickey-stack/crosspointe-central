@@ -90,13 +90,13 @@ export function movePhone(phone,action,at) {
   }
 }
 
-export function describePhone(phone,at,minimum,unit=minute,status=statusOf(phone,at)) {
+export function describePhone(phone,at,minimum,unit=minute,status=statusOf(phone,at),passUnit=unit) {
   const day=dayOf(at);
   const minutes=phone.longest[day]??0;
   return {minutes,qualified:minutes>=minimum,visits:phone.returns+1,devices:phone.digest?1:0,
     connection:{status,lastSeen:phone.lastSeen,returns:phone.returns,
       currentMinutes:status==='connected'?Math.floor((phone.lastSeen-phone.started)/unit):0,
-      passRemaining:phone.digest?Math.max(0,Math.ceil((phone.passUntil-at)/unit)):0,
+      passRemaining:phone.digest?Math.max(0,Math.ceil((phone.passUntil-at)/passUnit)):0,
       previousDays:Object.entries(phone.longest).filter(([key,length])=>key<day && length>=minimum).length}};
 }
 

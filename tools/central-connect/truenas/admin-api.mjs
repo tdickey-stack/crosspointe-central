@@ -6,7 +6,7 @@ export function accessCode() {
 }
 
 // One active in-memory session. The NAS also requires a paired client certificate.
-export function adminAPI({code, nas, store, about, check, now = Date.now}) {
+export function authenticatedAdmin({code, nas, now = Date.now}, handleState) {
   if (!nas && (!/^\d{10}$/.test(code) || typeof code !== 'string')) throw Error('Admin code required');
   let session;
   let expires = 0;
@@ -62,6 +62,12 @@ export function adminAPI({code, nas, store, about, check, now = Date.now}) {
       session = undefined;
       return reply({signedOut:true});
     }
+    return handleState({read,input,reply,error});
+  };
+}
+
+export function adminAPI({code, nas, store, about, check, now = Date.now}) {
+  return authenticatedAdmin({code,nas,now},({read,input,reply,error})=>{
     try {
       check();
       if (!read) {
@@ -76,5 +82,5 @@ export function adminAPI({code, nas, store, about, check, now = Date.now}) {
       const {week} = store.report(state.minimumMinutes,false);
       return reply({...about,...(nas ? {actor:nas.actor} : {}),...state,week,storage:'ready'});
     } catch { return error(503,'Storage unavailable. Reload to check the saved state.'); }
-  };
+  });
 }

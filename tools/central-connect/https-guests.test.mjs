@@ -4,6 +4,8 @@ import {Readable} from 'node:stream';
 import {homeHttpsFlow, origin} from './home-https.mjs';
 import {createHttpsGuestVerifier} from './https-guest.mjs';
 import {createSelfMatch} from './pco-self.mjs';
+import {createRegistrationStore} from './registration-store.mjs';
+import {samples} from './registration-samples.mjs';
 import {setImmediate as settle} from 'node:timers/promises';
 
 const code = '618273';
@@ -17,7 +19,7 @@ function guest(index, address = index + 10) {
     access:{type:'GUEST', authorized:false}};
 }
 
-function fixture({uncertain = false, selfMatch} = {}) {
+function fixture({uncertain = false, selfMatch, preview} = {}) {
   const first = guest(1);
   const second = guest(2);
   const clients = new Map([[first.id, first], [second.id, second]]);
@@ -48,7 +50,7 @@ function fixture({uncertain = false, selfMatch} = {}) {
   const wait = async () => {};
   const multipleGuests = selfMatch === undefined;
   const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait});
-  const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests, selfMatch, now:() => time, wait});
+  const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests, selfMatch, preview, now:() => time, wait});
 
   async function send(url, {ip, cookie, body, operator = false, encrypted = !operator, headers = {}} = {}) {
     const method = body === undefined ? 'GET' : 'POST';
@@ -84,6 +86,61 @@ function fixture({uncertain = false, selfMatch} = {}) {
   return {first, second, clients, writes, reading, count, entry, form, admit, submit, send, flow,
     advance:milliseconds => { time += milliseconds; }};
 }
+
+function submitFictional(f,row,{csrf,cookie},label,extra={}) {
+  const {firstName,lastName,email,phone}=samples.find(item=>item.label===label);
+  return f.send('/connect',{ip:row.ipAddress,cookie,body:new URLSearchParams({
+    csrf,pilotCode:code,firstName,lastName,email,phone,adult:'yes',attendance:'agree-v2',...extra})});
+}
+
+test('supervised registration requires a verified connection, reserved data and the shared home code',async()=>{
+  const preview=createRegistrationStore({simulated:false});
+  assert.throws(()=>fixture({preview:createRegistrationStore()}));
+  assert.throws(()=>fixture({preview,selfMatch:async()=>{}}));
+  const f=fixture({preview});
+  const {first,second}=f;
+  const a=await f.admit(first),b=await f.admit(second);
+  assert.equal((await submitFictional(f,second,a,'Full match')).statusCode,403);
+  assert.equal((await submitFictional(f,first,a,'Full match',{pilotCode:''})).statusCode,422);
+  assert.equal((await submitFictional(f,first,await f.form(first,a.cookie),'Full match',{phone:'6155550200'})).statusCode,422);
+  assert.deepEqual(f.writes,[]);
+  assert.equal(preview.snapshot().registrations.length,0);
+  const responses=await Promise.all([
+    submitFictional(f,first,await f.form(first,a.cookie),'Different email',{updates:'yes'}),
+    submitFictional(f,second,b,'Shared family email',{sms:'yes'}),
+  ]);
+  assert.deepEqual(responses.map(r=>r.statusCode),[303,303]);
+  assert.equal(await f.count(),2);
+  assert.deepEqual(f.writes.slice().sort(),[first.id,second.id]);
+  for(const [row,session] of [[first,a],[second,b]]) {
+    const result=await f.send('/',{ip:row.ipAddress,cookie:session.cookie});
+    assert.ok(result.body.includes('You’re connected!'));
+    assert.ok(!/Jordan|John Smith|@example|needs review|suggested/i.test(result.body.split('<body>')[1]));
+  }
+  const {registrations}=preview.snapshot();
+  assert.deepEqual(registrations.find(r=>r.email && !r.sms)?.updates,['email']);
+  assert.equal(registrations.find(r=>!r.email && r.sms)?.status,'review');
+  await f.flow.tick(); // Same timestamp as the post-grant observation.
+  for(let i=0;i<20;i++) { f.advance(60000); await f.flow.tick(); }
+  assert.deepEqual(preview.snapshot().totals,{confirmed:1,unresolved:1});
+  const latest=await f.form(second,b.cookie);
+  const withdrawn=await f.send('/unlink',{ip:second.ipAddress,cookie:latest.cookie,body:new URLSearchParams({csrf:latest.csrf})});
+  assert.equal(withdrawn.statusCode,303);
+  assert.deepEqual(preview.snapshot().totals,{confirmed:1,unresolved:0});
+});
+
+test('an unconfirmed controller grant cannot create a profile or visit through registration',async()=>{
+  const preview=createRegistrationStore({simulated:false});
+  const f=fixture({preview,uncertain:true});
+  const before=preview.snapshot();
+  const session=await f.admit(f.first);
+  await submitFictional(f,f.first,session,'New guest');
+  await submitFictional(f,f.first,session,'New guest');
+  await f.flow.tick();
+  assert.deepEqual(f.writes,[f.first.id]);
+  assert.equal(await f.count(),0);
+  assert.deepEqual(preview.snapshot(),before);
+});
 
 test('one approval code grants two verified connections independently in parallel', async () => {
   const {first, second, admit, submit, count, writes} = fixture();

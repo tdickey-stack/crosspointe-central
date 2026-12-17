@@ -1,5 +1,7 @@
 # Central Connect · Home test for Mac and Windows
 
+For the **fictional registration and matching preview**, start [Preview-Registration.command](REGISTRATION.md). It includes a guest form and a private staff review dashboard. No home controller or Planning Center credentials are needed.
+
 For the **custom captive portal**, start with the [Mac preview and supervised Hogwarts test](HOTSPOT.md). Use **Check-Hotspot.command** to check automatic display without credentials or a Wi-Fi grant. **Home-Hotspot.command** is the separate one-phone authorization test. The desktop reader instructions below are separate.
 
 For the supervised automatic HTTPS sign-in using your own People profile, open **Start-HTTPS-Self.command** and follow the [read-only self-test](HTTPS.md#read-only-self-test). **Start-HTTPS-Guests.command** keeps the separate fictional group test. The older **Match-My-Profile.command** uses a [desktop form](PORTAL.md).

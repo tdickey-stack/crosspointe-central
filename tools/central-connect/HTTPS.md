@@ -1,6 +1,6 @@
 # Trusted HTTPS for the Hogwarts pilot
 
-This supervised Mac test combines the iPhone and Android captive sign-in windows with real 60-minute home guest passes. The two fictional modes and the certificate check run without Planning Center. Only **Start-HTTPS-Self.command** reads People. All links and counts stay in memory. No mode publishes metrics or sends messages.
+This supervised Mac test combines the iPhone and Android captive sign-in windows with real 60-minute home guest passes. The fictional modes and the certificate check run without Planning Center. Only **Start-HTTPS-Self.command** reads People. All links and counts stay in memory. No mode publishes metrics or sends messages.
 
 ## Certificate and private address
 
@@ -18,6 +18,8 @@ cd "$HOME/Library/Application Support/CrossPointe Central Connect/home-https" ||
 5. In the packaged folder, use `node run-home-https.mjs --check` for ten minutes of trusted-LAN certificate testing with no UniFi key or grant path. From trusted Wi-Fi, visit [the check page](https://wifi-home.crosspointe.tv:43880/check). Expect “CrossPointe · HTTPS ready” without an exception or installed root. Stop that process before the next step.
 
 ## Choose a supervised window
+
+- **Start-HTTPS-Registration.command** is the [fictional registration and staff review pilot](REGISTRATION.md#separate-supervised-https-test). It uses the group safeguards and the separate local review page on port 43729. For testing with no real Wi-Fi changes, open **Preview-Registration.command** instead.
 
 - **Start-HTTPS-Self.command** is for one supervised test with the operator’s own adult profile. Use the [self-test steps](#read-only-self-test) below. A verified Hogwarts connection and one-use code are required. No phone address is configured in advance.
 - **Start-HTTPS-Guests.command** is the preferred home launcher for changing addresses or several test devices. Any eligible Hogwarts client can open a fresh form. Each verified connection may submit with the shared six-digit Mac test code during the ten-minute window. Every successful submission issues a real one-hour pass. Confirm the group scope with the operator before enabling it. The local status field `grantedCount` counts confirmed passes during this run. The loopback-only `linkedProfiles.match` and `linkedProfiles.new` counts report current sample links for returning and new profiles. For a two-device check, choose Jordan on the iPhone and Alex on Android, submit both and expect two confirmed grants and one of each link. The remaining profile and visit fields describe the latest accepted submission. They are not attendance totals.

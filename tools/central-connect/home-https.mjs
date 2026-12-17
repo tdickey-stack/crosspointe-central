@@ -23,8 +23,10 @@ const settling = new Set(['not-connected','peer-ip-missing','peer-ip-mismatch','
 // No proxy or forwarding headers. The controller verifies the current connection
 // on each entry and again at grant time. The code belongs to the operator, shared
 // for the short window. The default mode consumes it on the first accepted form.
-export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep, multipleGuests=false, selfMatch}) {
+export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sleep, multipleGuests=false, selfMatch, preview}) {
   const selfPilot = selfMatch !== undefined;
+  if (preview !== undefined && (selfPilot || !multipleGuests || preview?.simulated !== false))
+    throw Error('Invalid registration preview settings');
   if (selfPilot && (typeof selfMatch !== 'function' || multipleGuests)) throw Error('Invalid self-test settings');
   if (typeof multipleGuests !== 'boolean' || multipleGuests !== (verifier?.multipleGuests ?? false))
     throw Error('Guest window settings do not match');
@@ -56,7 +58,7 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
         } catch (error) { recordFailure(error); throw error; }
       },
     };
-    session.portal = createPortal({origin, sample:!selfPilot, selfMatch, device:admission.connection, gateway, now, multipleGuests,
+    session.portal = createPortal({origin, sample:!selfPilot && !preview, selfMatch, preview, device:admission.connection, gateway, now, multipleGuests,
       verifyPilotCode(input) {
         if (!open() || !current() || session.claimed) return false;
         if (typeof input !== 'string' || !/^[0-9]{6}$/.test(input) ||
@@ -92,7 +94,7 @@ export function homeHttpsFlow({verifier, code, now=Date.now, dashboard, wait=sle
   function unavailable(res) {
     res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'none'; form-action 'none'");
     return res.writeHead(403,{'Content-Type':'text/html; charset=utf-8'}).end(samplePage({
-      displayOnly:true, selfPilot, choices:{}, message:'This test could not verify a new connection. Check the Mac before trying again.'}));
+      displayOnly:true, selfPilot, registrationPreview:Boolean(preview), choices:{}, message:'This test could not verify a new connection. Check the Mac before trying again.'}));
   }
   async function handleGuest(req,res) {
     res.setHeader('Cache-Control','no-store');

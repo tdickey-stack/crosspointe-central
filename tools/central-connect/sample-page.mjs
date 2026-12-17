@@ -1,4 +1,6 @@
 import {existsSync, readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {samples} from './registration-samples.mjs';
 
 function asset(name, folder) {
   const local = new URL(name, import.meta.url);
@@ -8,8 +10,7 @@ const logo = asset('crosspointe-full-white.png', 'studio-assets');
 const font = asset('montserrat-v31-latin.woff2', 'fonts/reporting');
 const css = readFileSync(new URL('sample-page.css', import.meta.url), 'utf8');
 
-// The fictional mode only accepts a fixed selection. Contact fields are
-// reserved for the separate supervised self-test after unlocking over TLS.
+// The original one-phone and group modes only accept a fixed selection.
 const profiles = new Map([
   ['returning', {firstName:'Jordan', lastName:'Taylor', email:'jordan@example.com', phone:'615-555-0101'}],
   ['new', {firstName:'Alex', lastName:'Rivera', email:'alex@example.com', phone:'615-555-0103'}],
@@ -28,32 +29,49 @@ const codeField = `<label class="pilot">Mac test code
     <input name="pilotCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 digits" autocomplete="off">
   </label>`;
 
-function selfForm({step, token, check, choices, displayOnly}) {
+// This picker contains fixed test data, never directory search results.
+const fillExample = `const picker=document.querySelector('#example');
+picker.addEventListener('change',()=>{
+  const values=picker.selectedOptions[0].dataset;
+  for (const key of ['firstName','lastName','email','phone']) {
+    picker.form.elements[key].value=values[key] || '';
+  }
+});`;
+export const examplePolicy = "; script-src 'sha256-"+createHash('sha256').update(fillExample).digest('base64')+"'";
+const examplePicker = `<label class="contact example">Fictional guest
+  <select id="example"><option value="">Choose a sample</option>
+  ${samples.map(s=>`<option data-first-name="${s.firstName}" data-last-name="${s.lastName}" data-email="${s.email}" data-phone="${s.phone}">${s.firstName} ${s.lastName} · ${s.label}</option>`).join('')}
+  </select></label><script>${fillExample}</script>`;
+
+function contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated}) {
   if (displayOnly || step === 'failed') return '';
   if (step === 'code') return `<p>This test is for the person running Central Connect on the Mac. Enter the code shown in Terminal to continue.</p>
     <form method="post" action="/unlock" autocomplete="off">${token}${codeField}<button>Continue</button></form>`;
-  if (step === 'connected') return `<p>You can close this window.</p>
+  if (step === 'connected') return `<p>${simulated?'This test used simulated Wi-Fi. Your connection hasn’t changed.':'You can close this window.'}</p>
+    ${simulated ? `<form method="post" action="/again">${token}<button>Try another guest</button></form>` : ''}
     ${choices.visits ? `<form method="post" action="/unlink">${token}<button class="secondary">Stop visit counting</button></form>` : ''}`;
   const field = (name,label,type,limit) => `<label class="contact">${label}
     <input type="${type}" name="${name}" maxlength="${limit}" required autocomplete="off"></label>`;
-  return `<p>Enter your own details as they appear in Planning Center. We’ll check them using read-only access.</p>
+  return `<p>${registrationPreview?'Use fictional details only. Choose a sample or use an @example.com email and a phone like 615-555-0123.':'Enter your own details as they appear in Planning Center. We’ll check them using read-only access.'}</p>
     <form method="post" action="/connect" autocomplete="off">${token}
+    ${registrationPreview?examplePicker:''}
     <div class="names">${field('firstName','First name','text',100)}${field('lastName','Last name','text',100)}</div>
     ${field('email','Email address','email',254)}
     ${field('phone','US phone number','tel',35)}
+    ${registrationPreview && !simulated?codeField:''}
     ${check('adult','I’m 18 or older and using my own device.',true)}
     <fieldset class="optional"><legend>Stay in touch <span>Optional · test only</span></legend>
     ${check('updates','Email me occasional church news.')}
     ${check('sms','Text me occasional church updates.')}
     </fieldset>
     <div id="terms"><strong>Attendance reporting</strong>
-    <p>By connecting, you agree that CrossPointe may link this device to your profile and count Wi-Fi visits on the Mac during this one-hour test.</p>
+    <p>By connecting, you agree that CrossPointe may link ${simulated?'a simulated phone':'this device'} to ${registrationPreview?'a fictional profile':'your profile'} and count Wi-Fi visits on the Mac during this one-hour test.</p>
     <details><summary>How we use your information</summary>
-    <p>We check for a unique match to the operator’s profile. The Mac keeps the device link, visit times and choices in memory until the test ends. Stop visit counting here or stop the test on the Mac to remove the link. UniFi and Planning Center keep their own logs.</p></details></div>
+    <p>${registrationPreview?'We check your sample details against a temporary fictional directory. Only the local reviewer can see the result. No information goes to Planning Center.':'We check for a unique match to the operator’s profile.'} The Mac keeps the device link, visit times and choices in memory until the test ends. Stop visit counting here or stop the test on the Mac to remove the link. ${registrationPreview?(simulated?'':'UniFi keeps its own logs.'):'UniFi and Planning Center keep their own logs.'}</p></details></div>
     <button name="attendance" value="agree-v2" aria-describedby="terms">Agree and connect</button></form>`;
 }
 
-export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests, selfPilot}) {
+export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests, selfPilot,registrationPreview}) {
   const connected = step === 'connected';
   const token = `<input type="hidden" name="csrf" value="${csrf}">`;
   const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
@@ -72,7 +90,7 @@ export function samplePage({step, csrf, choices, message, linked, simulated, dis
     <div class="tag">${selfPilot?'Home test · My profile':displayOnly?'Display only · Hogwarts':simulated?'Mac preview · Simulated Wi-Fi':multipleGuests?'Home test · Hogwarts':'Home test · One phone'}</div>
     <h1>${connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
     ${message?'<p role="alert">'+message+'</p>':''}
-    ${selfPilot ? selfForm({step, token, check, choices, displayOnly}) : connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
+    ${selfPilot || registrationPreview ? contactForm({step, token, check, choices, displayOnly, registrationPreview, simulated}) : connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
        ${linked?`<form method="post" action="/unlink">${token}<button class="secondary">Remove test link</button></form>`:''}
        ${simulated?`<form method="post" action="/again">${token}<button>Try another guest</button></form>`:''}`:`
     ${displayOnly?'<p>This check shows how the branded page opens on guest Wi-Fi.</p>':''}

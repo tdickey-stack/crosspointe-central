@@ -2,9 +2,10 @@ import {randomBytes, createHmac} from 'node:crypto';
 import {normalizeContact} from './guest-match.mjs';
 import {createPreviewRegistration} from './guest-registration.mjs';
 import {homeSession} from './home-session.mjs';
-import {sampleContact, samplePage} from './sample-page.mjs';
+import {examplePolicy, sampleContact, samplePage} from './sample-page.mjs';
 import {privateIP} from './home-reader.mjs';
 import {page} from './portal-page.mjs';
+import {fictionalContact} from './registration-samples.mjs';
 
 const random = () => randomBytes(32).toString('base64url');
 
@@ -29,7 +30,7 @@ async function formData(req) {
 
 // One verified connection per portal instance. A redirect or browser cannot supply a
 // participant ID. The device binding comes exclusively from the server settings.
-export function createPortal({origin, demo = false, sample = false, device, registration, selfMatch, gateway, dashboard,
+export function createPortal({origin, demo = false, sample = false, device, registration, selfMatch, gateway, dashboard, preview,
   verifyPilotCode, multipleGuests = false, now = Date.now}) {
   const hotspot = Boolean(gateway.admit);
   const address = new URL(origin);
@@ -37,7 +38,11 @@ export function createPortal({origin, demo = false, sample = false, device, regi
   const homeHttps = verifyPilotCode !== undefined;
   const selfPilot = self && homeHttps;
   const secureSample = sample && homeHttps;
-  if (homeHttps && (typeof verifyPilotCode !== 'function' || demo || !hotspot || !(sample || self) ||
+  if (preview !== undefined && (!preview || sample || self || registration !== undefined ||
+      preview.simulated !== demo || typeof preview.register !== 'function' ||
+      (demo ? hotspot || address.hostname !== '127.0.0.1' || gateway.peer !== '127.0.0.1' : !homeHttps)))
+    throw Error('Invalid registration preview');
+  if (homeHttps && (typeof verifyPilotCode !== 'function' || demo || !hotspot || !(sample || self || preview) ||
       origin !== 'https://wifi-home.crosspointe.tv:43880' || !privateIP(gateway.peer))) {
     throw Error('Invalid home HTTPS configuration');
   }
@@ -51,17 +56,18 @@ export function createPortal({origin, demo = false, sample = false, device, regi
   if ((self && (typeof selfMatch !== 'function' || demo || (hotspot && !selfPilot) || registration !== undefined)) ||
       address.origin !== origin || !device ||
       (sample && (!hotspot || self || registration !== undefined)) ||
-      (hotspot && !sample && !selfPilot && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
+      (hotspot && !sample && !selfPilot && !preview && (demo || address.protocol !== 'https:' || typeof registration !== 'function')) ||
       (!hotspot && address.hostname !== '127.0.0.1')) throw Error('Invalid portal configuration');
   let createdSample = false;
-  const render = sample || selfPilot ? state => samplePage({...state, simulated:demo, createdSample, secureSample, multipleGuests, selfPilot}) : page;
-  const register = self ? selfMatch : hotspot && !sample ? registration : createPreviewRegistration();
+  const render = sample || selfPilot || preview ? state => samplePage({...state, simulated:demo, createdSample,
+    secureSample, multipleGuests, selfPilot, registrationPreview:Boolean(preview)}) : page;
+  const register = preview ? null : self ? selfMatch : hotspot && !sample ? registration : createPreviewRegistration();
   const expires = now() + 3600000;
   const salt = random();
   const token = value => createHmac('sha256', salt).update(value).digest('base64url');
   const deviceToken = token(device);
-  const cookie = homeHttps ? '__Host-cc_home' : sample ? 'cc_sample' : hotspot ? '__Host-cc_portal' : self ? 'cc_self_match' : 'cc_guest_form';
-  let session, binding, observe, reading, sequence = 0;
+  const cookie = homeHttps ? '__Host-cc_home' : preview ? 'cc_registration' : sample ? 'cc_sample' : hotspot ? '__Host-cc_portal' : self ? 'cc_self_match' : 'cc_guest_form';
+  let session, binding, observe, reading, previewDevice, sequence = 0;
 
   function setSessionCookie(res) {
     res.setHeader('Set-Cookie', cookie + '=' + session.id +
@@ -82,6 +88,14 @@ export function createPortal({origin, demo = false, sample = false, device, regi
 
   // A link starts its own clock. No previous observations are imported.
   async function tick() {
+    if (preview && !demo && previewDevice) {
+      const current = previewDevice;
+      let status;
+      try { status = await gateway.status(); } catch { status = 'unknown'; }
+      const at = now();
+      if (current === previewDevice && at < expires) preview.observe(current,status,at);
+      return;
+    }
     const active = binding;
     if (!active || now() >= expires) return;
     let state;
@@ -130,13 +144,14 @@ export function createPortal({origin, demo = false, sample = false, device, regi
     const get = req.method === 'GET';
 
     if (!get && (req.method !== 'POST' || req.headers.origin !== origin)) return fail(res, 403);
-    if (!hotspot && get && ['/scoreboard','/reading'].includes(path)) {
+    if (!hotspot && !preview && get && ['/scoreboard','/reading'].includes(path)) {
       if (path === '/scoreboard') return res.writeHead(200, {'Content-Type':'text/html; charset=utf-8'}).end(dashboard);
       return res.writeHead(200, {'Content-Type':'application/json'}).end(JSON.stringify({
         simulated: demo, result: reading || null, portal: true, linked: Boolean(binding),
       }));
     }
-    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'");
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; frame-ancestors 'none'; form-action 'self'" +
+      (preview ? examplePolicy : ''));
     const sid = req.headers.cookie?.split(/;\s*/).find(value => value.startsWith(cookie + '='))?.slice(cookie.length + 1);
     if (sample && demo && get && path === '/' && (!session || sid !== session.id)) {
       return redirect(res, gateway.previewEntry);
@@ -197,44 +212,60 @@ export function createPortal({origin, demo = false, sample = false, device, regi
       }
       if (path === '/again' && (!hotspot || (sample && demo)) && s.step === 'connected') {
         clear();
+        previewDevice = undefined;
         s.step = 'welcome';
         s.choices = {};
         s.outcome = undefined;
         return redirect(res);
       }
       if (path === '/unlink' && s.step === 'connected' && s.choices.visits) {
+        if (preview) {
+          preview.withdraw(previewDevice);
+          previewDevice = undefined;
+        }
         clear();
         s.choices.visits = false;
         if (selfPilot) s.outcome = 'removed';
-        s.message = selfPilot ? 'Visit counting is off for this test.' : 'Device link removed. Visit counting has stopped.';
+        s.message = selfPilot || preview ? 'Visit counting is off for this test.' : 'Device link removed. Visit counting has stopped.';
         return redirect(res);
       }
       if (path !== '/connect' || s.step !== 'welcome') return fail(res,403);
-      if (selfPilot) {
-        if (!gateway.withinWindow() || !gateway.current()) return fail(res,410);
+      if (preview && !preview.available()) return fail(res,503);
+      const requireCode = secureSample || (preview && homeHttps);
+      const code = requireCode && single(input,'pilotCode');
+      if (requireCode) input.delete('pilotCode');
+      if (selfPilot || preview) {
+        if (homeHttps && (!gateway.withinWindow() || !gateway.current())) return fail(res,410);
         if (!only(input,selfFields) || ['updates','sms'].some(key => input.has(key) && input.get(key) !== 'yes')) return fail(res);
       }
       const checked = key => single(input,key) === 'yes';
-      const code = secureSample && single(input,'pilotCode');
-      if (secureSample) input.delete('pilotCode');
       const fields = sample ? sampleContact(input) : Object.fromEntries(contactKeys.map(key=>[key,single(input,key)]));
-      const contact = normalizeContact(fields);
+      const contact = preview ? fictionalContact(fields) : normalizeContact(fields);
       const choices = {email:checked('updates'),sms:checked('sms'),visits:single(input,'attendance') === 'agree-v2'};
       if (!contact || !checked('adult') || !choices.visits) {
-        const html = render({...s,demo,hotspot,self,fields:selfPilot ? undefined : fields,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:checked('adult')},
-          message:sample ? 'Choose a sample guest, confirm this is your device and use the agreement button.' : !choices.visits ? 'Review the attendance notice and use the agreement button to continue.' : 'Enter your first and last name, email and 10-digit US phone number. Confirm you’re an adult using your own device.'});
+        const html = render({...s,demo,hotspot,self,fields:selfPilot || preview ? undefined : fields,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:checked('adult')},
+          message:preview ? 'Choose a fictional example, confirm you’re an adult using your own device and agree to the attendance notice.' :
+            sample ? 'Choose a sample guest, confirm this is your device and use the agreement button.' : !choices.visits ? 'Review the attendance notice and use the agreement button to continue.' : 'Enter your first and last name, email and 10-digit US phone number. Confirm you’re an adult using your own device.'});
         return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
       }
-      if (secureSample && !verifyPilotCode(code)) {
+      if (requireCode && !verifyPilotCode(code)) {
         const html = render({...s,choices:{...choices,sample:single(input,'sample'),updates:choices.email,adult:true},
           message:'Check the six-digit code on the Mac. If it expired, restart the home test.'});
         return res.writeHead(422, {'Content-Type':'text/html; charset=utf-8'}).end(html);
       }
-      const active = () => s === session && now() < expires && (!selfPilot || (gateway.current() && choices.visits));
+      const active = () => s === session && now() < expires && (!(selfPilot || (preview && homeHttps)) || (gateway.current() && choices.visits));
       if (!active() || !await gateway.grant()) throw Error();
       if (!active()) return fail(res,410);
       s.step = 'connected';
       s.choices = choices;
+      if (preview) {
+        // One simulated admission per submission. The next demo guest gets
+        // a new token without erasing the previous guest's attendance.
+        previewDevice = demo ? random() : deviceToken;
+        preview.register({device:previewDevice,contact,choices});
+        if (!demo) await tick();
+        return redirect(res);
+      }
       s.outcome = self ? 'unavailable' : 'review';
       // Guest success, response time and withdrawal controls are independent
       // of People results. The captive sheet may close as Wi-Fi comes online.
@@ -246,7 +277,7 @@ export function createPortal({origin, demo = false, sample = false, device, regi
       } else await registerAndLink(s, contact, choices, active);
       return redirect(res);
     } catch {
-      if (selfPilot && s.step !== 'connected') {
+      if ((selfPilot || preview) && s.step !== 'connected') {
         s.step = 'failed';
         s.message = 'We couldn’t confirm Wi-Fi access. Check the Mac and UniFi before trying again.';
       } else if (s.step !== 'connected') s.message = 'We couldn’t confirm the Wi-Fi connection. Reconnect your phone and try again.';

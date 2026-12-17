@@ -10,11 +10,15 @@ import {homeHttpsFlow,origin,homeName} from './home-https.mjs';
 import {createHttpsGuestVerifier} from './https-guest.mjs';
 import {startGuestTls} from './guest-tls.mjs';
 import {createSelfMatch} from './pco-self.mjs';
+import {createRegistrationStore} from './registration-store.mjs';
+import {registrationAdmin,listenLocal,adminPort} from './registration-server.mjs';
+import {accessCode} from './truenas/admin-api.mjs';
 
 const base = join(homedir(),'Library','Application Support','CrossPointe Central Connect','home-https');
 const file = join(base,'acme','certificates',homeName);
 const check = process.argv[2] === '--check';
-const multipleGuests = process.argv[2] === '--guests';
+const registrationPilot = process.argv[2] === '--registration';
+const multipleGuests = process.argv[2] === '--guests' || registrationPilot;
 const selfPilot = process.argv[2] === '--self';
 let board, server, poll, end, verifier, flow;
 function stop() {
@@ -60,7 +64,7 @@ try {
   if (!privateIP(host) || !host.startsWith('192.168.25.') || ip !== '192.168.25.1' || host === ip ||
       !networkInterfaces()[ethernet]?.some(row => !row.internal && row.address === host) ||
       (await lookup(homeName,{family:4})).address !== host) throw Error();
-  let code;
+  let code, preview;
   if (!check) {
     step = 'Sorting Hat site lookup';
     const cert = new X509Certificate(readFileSync(consoleCert));
@@ -82,7 +86,9 @@ try {
       return consoleRequest(settings,options);
     }});
     code = String(randomInt(100000,1000000));
-    flow = homeHttpsFlow({verifier,code,multipleGuests,selfMatch,dashboard:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
+    if (registrationPilot) preview = createRegistrationStore({simulated:false});
+    flow = homeHttpsFlow({verifier,code,multipleGuests,selfMatch,preview,
+      dashboard:preview?undefined:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
   }
   step = 'public certificate and wired HTTPS';
   const handle = check ? (req,res) => {
@@ -95,11 +101,9 @@ try {
   console.log('Verified HTTPS at',origin+'/check');
   if (flow) {
     step = 'local dashboard';
-    board = createServer(flow.handleOperator);
-    await new Promise((resolve,reject) => {
-      board.once('error',reject);
-      board.listen(43727,'127.0.0.1',resolve);
-    });
+    const staffCode = preview && accessCode();
+    board = preview ? registrationAdmin({store:preview,code:staffCode}) : createServer(flow.handleOperator);
+    await listenLocal(board,preview ? adminPort : 43727);
     console.log(multipleGuests ? 'Shared Mac test code (expires in 10 minutes):' :
       'Mac test code (one use, expires in 10 minutes):',code);
     console.log('Five incorrect entries close sign-in for everyone until restart.');
@@ -108,7 +112,10 @@ try {
       console.log('A valid submission can grant Wi-Fi even if no profile is linked. Check the result on this Mac.');
     } else console.log('Awaiting UniFi redirect. Fictional guests only.');
     console.log('Restore Diagon Alley before stopping.');
-    if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
+    if (preview) {
+      console.log('Local review   http://127.0.0.1:'+adminPort+'/admin');
+      console.log('Private staff code (Mac only)    '+staffCode);
+    } else if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
     else console.log('Local Scoreboard http://127.0.0.1:43727/scoreboard');
     poll = setInterval(flow.tick,60000);
   }

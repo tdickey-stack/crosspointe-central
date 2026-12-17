@@ -1,6 +1,6 @@
 # Central Connect home checkpoint · December 17, 2026
 
-Resume in the local `codex/central-connect` worktree. Use the [trusted home HTTPS guide](../tools/central-connect/HTTPS.md). Keep all testing on the home UDM Pro. Fictional guest testing remains separate from the operator-only read-only People self-test. Keep the church network, production reporting, real profile changes and messaging out of the pilot.
+Resume in the local `codex/central-connect` worktree. Start with the [fictional registration walkthrough](../tools/central-connect/REGISTRATION.md) on the Mac. For an approved physical test use the [trusted home HTTPS guide](../tools/central-connect/HTTPS.md) and the home UDM Pro only. Fictional guest testing remains separate from the operator-only read-only People self-test. Keep the church network, production reporting, real profile changes and messaging out of the pilot.
 
 ## What worked
 
@@ -84,6 +84,18 @@ The local suite passed 150 tests, including grant concurrency, cancellation and 
 
 Only the Mac sees the lookup outcome. The self-test checks exact owner details and other candidates visible to the token. It cannot verify contact ownership for general guests or rule out hidden duplicates. The confirmed Wi-Fi grant is independent of match success. No profile creation, edits, subscriptions, messages, durable links, production attendance or Reporting writes occurred.
 
+## Fictional guest registration and staff review · December 17, 2026
+
+**Installed on the Mac and tested locally.** Double-click `Preview-Registration.command` in `~/Applications/Central Connect HTTPS`. Sign in to [staff review](http://127.0.0.1:43729/admin) using the ten-digit staff code from that Terminal window. Open the [guest preview](http://127.0.0.1:43728/) and use one of 16 fictional examples. Both listeners are loopback only. Stop with Control+C or wait for the one-hour timeout. The directory, visits, audit trail and decisions live in memory for that run only.
+
+- Guests enter first and last name, email and US phone, confirm adult/device eligibility and agree to attendance tracking. Email and SMS choices remain optional and independent. No guest identity challenge, login or contact verification is requested. The guest receives the same completion page for every successful outcome.
+- A unique active adult with a matching full name and at least one matching contact links automatically. Saved names, nicknames and secondary contacts count. Ambiguous matches, shared contacts, conflicting names, possible typos, inferred nicknames, inactive records and child profiles require staff review. A clean lookup with no plausible candidate creates a fictional profile. Overlapping unresolved submissions and pending contact changes guard against duplicates. A simulated directory outage queues registrations for retry in submission order.
+- Staff can compare ranked suggestions, search other profiles, link, create, dismiss or return a link to review. Every missing or different contact on an existing profile needs an independent approval. Approval adds only the reviewed value and preserves existing contacts. Staff see a warning if another profile already lists that contact. The guest lookup is an inference and does not establish identity.
+- A provisional registration keeps the device and time while staff decide. Twenty seconds represent twenty minutes in the Mac preview. The staff totals distinguish unresolved qualifying registrations from unique qualifying profiles. Resolving a visit keeps its original start time. Multiple qualifying phones linked to one profile count once.
+- All 196 Central Connect and TrueNAS tests passed. Packaged Chromium checks exercised guest and staff workflows at phone, tablet and desktop sizes, including the shared-family warning, approvals, correction of a link, simulated outages and attendance. Mock controller tests covered concurrent phones, an unconfirmed grant, 20 real-time minute intervals and withdrawal. No new home network window, Planning Center access, messages or live deployment were used for this milestone.
+
 ## Next home step
 
-Plan contact ownership verification, conservative duplicate handling and a review path for ambiguous or partial matches before enabling real guest creation. Keep creation disabled. Obtain fresh approval for another home window. Keep private addressing and independent live guest verification. Persistent recognition after authorization expiry or private-address changes, physical 20-minute qualification, multiple-device attendance, production reporting and live TrueNAS deployment remain unverified.
+Try the [fictional walkthrough](../tools/central-connect/REGISTRATION.md) first. Obtain fresh approval before using `Start-HTTPS-Registration.command` for a physical Hogwarts test. That separate launcher uses the real controller, fictional directory, a temporary shared Mac code for the home network, and real-time observations. Recheck active passes, wired connection, DNS, certificate, controller, portal and network policies beforehand. Never clear a pass without separate approval. Preserve private addressing and independent guest verification, then restore the original settings and close both listeners.
+
+The new registration workflow has not yet run on a physical phone. Keep real People creation and updates disabled. Persistent recognition after expiry or address rotation, physical 20-minute qualification, durable review storage, production reporting and live TrueNAS deployment remain unverified.

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Registration review · Central Connect</title>
+  <link rel="stylesheet" href="/admin.css">
+  <link rel="stylesheet" href="/review.css">
+  <script src="/review.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap bar">
+      <span class="logo"><img src="/crosspointe.png" alt="CrossPointe"></span>
+      <strong class="brand">Central Connect</strong>
+      <span class="tag">Fictional preview</span>
+      <button class="top-action" id="logout" type="button" hidden>Sign out</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="login" class="panel login" aria-labelledby="login-title">
+      <p class="eyebrow">Staff access</p>
+      <h1 id="login-title">Registration review</h1>
+      <p>Enter the 10-digit code printed in the Terminal window running this preview.</p>
+      <form id="sign-in">
+        <label for="code">Admin code</label>
+        <input id="code" type="password" inputmode="numeric" autocomplete="off" pattern="[0-9]{10}" required maxlength="10">
+        <button class="primary">Sign in</button>
+      </form>
+      <p id="login-error" role="alert"></p>
+      <p class="small">Use fictional contact details in this preview.</p>
+    </section>
+    <section id="workspace" aria-labelledby="workspace-title" hidden>
+      <div class="heading">
+        <div>
+          <h1 id="workspace-title">Registration review</h1>
+          <p class="heading-caption">Review guest sign-ins and see how they count toward attendance.</p>
+        </div>
+        <a class="outline guest-link" href="http://127.0.0.1:43728/" target="_blank" rel="noopener noreferrer">Open fictional guest preview <span aria-hidden="true">↗</span></a>
+      </div>
+      <div class="metrics review-metrics">
+        <article class="metric">
+          <h2>Confirmed attendance</h2>
+          <b id="confirmed">0</b>
+          <p>Unique profiles with a qualifying visit</p>
+        </article>
+        <article class="metric">
+          <h2>Unresolved attendance</h2>
+          <b id="unresolved">0</b>
+          <p>Qualifying registrations awaiting a profile</p>
+        </article>
+        <article class="metric directory-card">
+          <div>
+            <h2>Fictional directory</h2>
+            <p class="badge" id="directory-status"></p>
+          </div>
+          <button class="outline" id="directory-toggle" type="button"></button>
+          <p class="directory-note" id="directory-note"></p>
+        </article>
+      </div>
+      <div class="workbar">
+        <nav class="review-nav" aria-label="Registration views">
+          <button type="button" data-view="review">Needs review <span id="review-count"></span></button>
+          <button type="button" data-view="updates">Contact updates <span id="updates-count"></span></button>
+          <button type="button" data-view="all">All registrations</button>
+          <button type="button" data-view="history">Activity</button>
+        </nav>
+        <button class="outline refresh" id="refresh" type="button">Refresh</button>
+      </div>
+      <p id="feedback" role="status" hidden></p>
+      <div id="registration-view" class="review-layout">
+        <section class="panel queue-panel" aria-labelledby="queue-title">
+          <div class="queue-heading">
+            <h2 id="queue-title" tabindex="-1"></h2>
+            <p id="queue-subtitle"></p>
+          </div>
+          <div id="queue"></div>
+        </section>
+        <section class="panel detail-panel" id="detail" aria-label="Selected registration">
+          <p class="empty" id="no-selection">Choose a registration to view its details.</p>
+          <div id="record" hidden>
+            <div id="registration-summary"></div>
+            <dl id="visit-stats" class="visit-grid"></dl>
+            <div id="registration-fields"></div>
+            <div id="directory-search" class="detail-section" hidden>
+              <h3>Find another profile</h3>
+              <label class="visually-hidden" for="profile-query">Search fictional profiles</label>
+              <input id="profile-query" type="search" placeholder="Name, email, or phone" autocomplete="off">
+              <div id="profile-results"></div>
+            </div>
+            <div id="registration-actions"></div>
+          </div>
+        </section>
+      </div>
+      <section class="panel history-panel" id="history-view" aria-labelledby="history-title" hidden>
+        <h2 id="history-title">Recent activity</h2>
+        <div id="history"></div>
+      </section>
+      <footer><span id="attendance-note"></span><span>Fictional data</span></footer>
+    </section>
+    <noscript>Enable JavaScript to open the registration review dashboard.</noscript>
+  </main>
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-impact">
+    <h2 id="confirm-title"></h2>
+    <p id="confirm-impact"></p>
+    <div class="actions">
+      <button type="button" class="outline" id="cancel" autofocus>Cancel</button>
+      <button type="button" class="primary" id="apply">Confirm</button>
+    </div>
+  </dialog>
+</body>
+</html>

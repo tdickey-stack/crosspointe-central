@@ -72,7 +72,7 @@ export function homeHotspot({host, settings, ap, dashboard, demo=false, request,
     if (req.url === '/scoreboard')
       return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(dashboard);
     if (req.url === '/reading') {
-      const reading = portal.sampleReading();
+      const reading = portal.operatorReading();
       if (reading && lastCheck) reading.lastCheck = lastCheck;
       return res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(reading));
     }

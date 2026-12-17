@@ -8,8 +8,8 @@ const logo = asset('crosspointe-full-white.png', 'studio-assets');
 const font = asset('montserrat-v31-latin.woff2', 'fonts/reporting');
 const css = readFileSync(new URL('sample-page.css', import.meta.url), 'utf8');
 
-// Only a fixed selection travels over the test connection. No contact fields,
-// autofill, lookup service, messages or redirects to a third-party destination.
+// The fictional mode only accepts a fixed selection. Contact fields are
+// reserved for the separate supervised self-test after unlocking over TLS.
 const profiles = new Map([
   ['returning', {firstName:'Jordan', lastName:'Taylor', email:'jordan@example.com', phone:'615-555-0101'}],
   ['new', {firstName:'Alex', lastName:'Rivera', email:'alex@example.com', phone:'615-555-0103'}],
@@ -24,7 +24,36 @@ export function sampleContact(input) {
   return profiles.get(input.get('sample'));
 }
 
-export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests}) {
+const codeField = `<label class="pilot">Mac test code
+    <input name="pilotCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 digits" autocomplete="off">
+  </label>`;
+
+function selfForm({step, token, check, choices, displayOnly}) {
+  if (displayOnly || step === 'failed') return '';
+  if (step === 'code') return `<p>This test is for the person running Central Connect on the Mac. Enter the code shown in Terminal to continue.</p>
+    <form method="post" action="/unlock" autocomplete="off">${token}${codeField}<button>Continue</button></form>`;
+  if (step === 'connected') return `<p>You can close this window.</p>
+    ${choices.visits ? `<form method="post" action="/unlink">${token}<button class="secondary">Stop visit counting</button></form>` : ''}`;
+  const field = (name,label,type,limit) => `<label class="contact">${label}
+    <input type="${type}" name="${name}" maxlength="${limit}" required autocomplete="off"></label>`;
+  return `<p>Enter your own details as they appear in Planning Center. We’ll check them using read-only access.</p>
+    <form method="post" action="/connect" autocomplete="off">${token}
+    <div class="names">${field('firstName','First name','text',100)}${field('lastName','Last name','text',100)}</div>
+    ${field('email','Email address','email',254)}
+    ${field('phone','US phone number','tel',35)}
+    ${check('adult','I’m 18 or older and using my own device.',true)}
+    <fieldset class="optional"><legend>Stay in touch <span>Optional · test only</span></legend>
+    ${check('updates','Email me occasional church news.')}
+    ${check('sms','Text me occasional church updates.')}
+    </fieldset>
+    <div id="terms"><strong>Attendance reporting</strong>
+    <p>By connecting, you agree that CrossPointe may link this device to your profile and count Wi-Fi visits on the Mac during this one-hour test.</p>
+    <details><summary>How we use your information</summary>
+    <p>We check for a unique match to the operator’s profile. The Mac keeps the device link, visit times and choices in memory until the test ends. Stop visit counting here or stop the test on the Mac to remove the link. UniFi and Planning Center keep their own logs.</p></details></div>
+    <button name="attendance" value="agree-v2" aria-describedby="terms">Agree and connect</button></form>`;
+}
+
+export function samplePage({step, csrf, choices, message, linked, simulated, displayOnly, createdSample, secureSample, multipleGuests, selfPilot}) {
   const connected = step === 'connected';
   const token = `<input type="hidden" name="csrf" value="${csrf}">`;
   const check = (name, label, required = false) => `<label class="check"><input type="checkbox" name="${name}" value="yes" ${required?'required':''} ${choices[name]?'checked':''}><span>${label}</span></label>`;
@@ -40,19 +69,17 @@ export function samplePage({step, csrf, choices, message, linked, simulated, dis
     <header><div class="brand"><img alt="CrossPointe Church with a Heart" src="data:image/png;base64,${logo}"></div>
     <div class="wifi"><svg aria-hidden="true" viewBox="0 0 24 20" width="21" height="18" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"><path d="M2 6Q12 -2 22 6M5.5 10Q12 4.5 18.5 10M9 14Q12 11.5 15 14"/><circle cx="12" cy="18" r=".65"/></svg>Guest Wi-Fi</div></header>
     <section>
-    <div class="tag">${displayOnly?'Display only · Hogwarts':simulated?'Mac preview · Simulated Wi-Fi':multipleGuests?'Home test · Hogwarts':'Home test · One phone'}</div>
+    <div class="tag">${selfPilot?'Home test · My profile':displayOnly?'Display only · Hogwarts':simulated?'Mac preview · Simulated Wi-Fi':multipleGuests?'Home test · Hogwarts':'Home test · One phone'}</div>
     <h1>${connected?(simulated?'Test complete':'You’re connected!'):'Welcome to CrossPointe'}</h1>
     ${message?'<p role="alert">'+message+'</p>':''}
-    ${connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
+    ${selfPilot ? selfForm({step, token, check, choices, displayOnly}) : connected?`<p>${simulated?'The simulated connection worked. Your Wi-Fi hasn’t changed.':'Enjoy your visit. You can close this window.'}</p>
        ${linked?`<form method="post" action="/unlink">${token}<button class="secondary">Remove test link</button></form>`:''}
        ${simulated?`<form method="post" action="/again">${token}<button>Try another guest</button></form>`:''}`:`
     ${displayOnly?'<p>This check shows how the branded page opens on guest Wi-Fi.</p>':''}
     ${displayOnly?'<fieldset disabled>':`<form method="post" action="/connect" autocomplete="off">${token}`}
     <fieldset><legend>Choose a fictional guest</legend>
     ${profilesMarkup}</fieldset>
-    ${secureSample?`<label class="pilot">Mac test code
-      <input name="pilotCode" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required placeholder="6 digits" autocomplete="off">
-    </label>`:''}
+    ${secureSample?codeField:''}
     ${check('adult','I’m 18 or older and using my own device.',true)}
     <fieldset class="optional"><legend>Stay in touch <span>Optional</span></legend>
     ${check('updates','Email me occasional church news.')}
@@ -62,6 +89,6 @@ export function samplePage({step, csrf, choices, message, linked, simulated, dis
       <p>${displayOnly?'Device linking and visit counting are disabled for this display check.':`By connecting, you agree to link ${simulated?'a simulated phone':'this phone'} to the sample profile and count Wi-Fi visits locally during this one-hour test.`}</p></div>
     <button name="attendance" value="agree-v2" aria-describedby="terms"${displayOnly?' disabled':''}>${displayOnly?'Connect disabled':simulated?'Agree and test connection':'Agree and connect'}</button>
     ${displayOnly?'</fieldset>':'</form>'}`}
-    <footer>Sample profiles only. No messages or Planning Center changes.</footer>
+    <footer>${selfPilot?'No profile changes, subscriptions or messages.':'Sample profiles only. No messages or Planning Center changes.'}</footer>
     </section></main></body></html>`;
 }

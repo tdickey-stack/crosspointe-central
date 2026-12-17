@@ -6,7 +6,7 @@ const creds = {appId: 'test-app', secret: 'test-secret'};
 const contact = {firstName: 'Leah', lastName: 'Test', email: 'leah+test@example.com', phone: '4055550138'};
 const org = {data: {type: 'Organization', id: '2453'}};
 const paths = {org: '/people/v2', me: '/people/v2/me', people: '/people/v2/people'};
-const respond = (data, status = 200) => ({status, ok: status === 200, json: async () => data});
+const respond = (data, status = 200) => Response.json(data, {status});
 
 function profile(id = '55', {
   status = 'active',
@@ -148,7 +148,10 @@ test('classifies sanitized setup errors without allowing write or redirect reque
     [async url => respond(new URL(url).pathname === paths.org ? org : profile('55', {child: true})), 'profile'],
     [async url => respond(new URL(url).pathname === paths.org ? org : profile('55', {status: 'inactive'})), 'profile'],
     [async url => respond(new URL(url).pathname === paths.org ? org : {...profile(), included: []}), 'profile'],
-    [async () => ({...respond(org), redirected: true}), 'unavailable'],
+    [async () => Object.defineProperty(respond(org),'redirected',{value:true}), 'unavailable'],
+    [async () => respond({},429), 'unavailable'],
+    [async () => respond({},503), 'unavailable'],
+    [async () => new Response('not valid JSON'), 'unavailable'],
     [async () => { throw new Error('secret or address can leak here'); }, 'unavailable'],
   ]) {
     await assert.rejects(createSelfMatch({...creds, transport}), error => {
@@ -158,4 +161,14 @@ test('classifies sanitized setup errors without allowing write or redirect reque
       return true;
     });
   }
+});
+
+test('cancels oversized streamed People responses without exposing the body', async () => {
+  let cancelled = false;
+  const transport = async () => new Response(new ReadableStream({
+    pull(controller) { controller.enqueue(new Uint8Array(600000)); },
+    cancel() { cancelled = true; },
+  }));
+  await assert.rejects(createSelfMatch({...creds,transport}), {code:'unavailable'});
+  assert.equal(cancelled,true);
 });

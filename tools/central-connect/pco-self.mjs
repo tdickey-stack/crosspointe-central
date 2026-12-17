@@ -8,6 +8,7 @@ const ORG_ID = '2453';
 const SELF_PATH = '/people/v2/me?include=emails,phone_numbers';
 const DIRECTORY_PATH = /^\/people\/v2\/people(?:\?.+|\/[a-z0-9_-]+\?include=emails,phone_numbers)$/i;
 const REQUEST_WINDOW_MS = 30_000;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 const ERRORS = {
   auth: 'Planning Center credentials were rejected or missing',
   org: 'Planning Center organization could not be verified',
@@ -51,7 +52,16 @@ export async function createSelfMatch({appId, secret, transport = fetch} = {}) {
     if (!response.ok) throw failure('unavailable');
     let document;
     try {
-      document = await response.json();
+      // Bound the decoded response even when there is no Content-Length.
+      // Exiting the stream early also cancels the remaining download.
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (signal.aborted || size > MAX_RESPONSE_BYTES) throw failure('unavailable');
+        chunks.push(chunk);
+      }
+      document = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
     } catch {
       throw failure('unavailable');
     }

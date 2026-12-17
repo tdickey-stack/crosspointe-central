@@ -1,7 +1,7 @@
 const name = value => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= 100 && /^[\p{L}\p{M}][\p{L}\p{M}\p{N} .’'\-]*$/u.test(value.trim()) ? value.trim() : null;
 const emailValue = value => typeof value === 'string' && value.trim().length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim()) ? value.trim().toLowerCase() : null;
 const phoneValue = value => {
-  if (typeof value !== 'string' || !/^[+\d().\s-]+$/.test(value)) return null;
+  if (typeof value !== 'string' || !/^(?:\+?1[ .-]?)?(?:\(\d{3}\)|\d{3})[ .-]?\d{3}[ .-]?\d{4}$/.test(value.trim())) return null;
   let digits = value.replace(/\D/g, '');
   if (digits.length === 11 && digits.startsWith('1')) digits = digits.slice(1);
   return digits.length === 10 ? digits : null;

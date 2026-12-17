@@ -9,9 +9,18 @@ const labels = {connected: 'Phone connected', away: 'Phone not reported on Wi-Fi
 async function refresh() {
   try {
     const response = await fetch('/reading', {cache: 'no-store', signal: AbortSignal.timeout(4000)});
-    const {simulated, result, portal, linked, stage, outcome, email, sms, lastCheck} = await response.json();
+    const {simulated, result, portal, linked, stage, outcome, email, sms, lastCheck, selfPilot, windowExpired} = await response.json();
     if (stage) {
       const sample = {match:'Existing sample matched', new:'New sample created', review:'Sample needs review'};
+      const self = {
+        checking:'Checking your profile…',
+        match:'Your profile matched. Device linked for this test.',
+        mismatch:'Details did not match the token owner.',
+        review:'Another visible profile shares these details. Review needed.',
+        phone:'Profile matched. Could not reconfirm the phone.',
+        unavailable:'People lookup incomplete. No link created.',
+        removed:'Visit counting stopped.',
+      };
       const checks = {
         'missing-session':'Phone reached the Mac without a valid guest session. Rejoin guest Wi-Fi.',
         'checking-redirect':'Phone reached the Mac. Checking the guest redirect…',
@@ -20,14 +29,18 @@ async function refresh() {
       };
       const status = {
         waiting:checks[lastCheck] || 'Waiting for the guest redirect.',
-        welcome:lastCheck === 'page-opened' || simulated ? 'Guest form opened. Waiting for submission.' : checks[lastCheck],
+        code:lastCheck === 'code-locked' ? 'Code locked. Restart the test.' : 'Waiting for the Mac code on your phone.',
+        welcome:selfPilot || lastCheck === 'page-opened' || simulated ? 'Guest form opened. Waiting for submission.' : checks[lastCheck],
         checking:'Checking guest access…', failed:'Access unconfirmed. Check UniFi before retrying.',
         connected:(simulated?'Simulated access':'Guest access confirmed') + ' · ' +
-          (sample[outcome] || 'Link unavailable') + ' · Email ' + (email?'on':'off') + ' · Texts ' + (sms?'on':'off') +
+          ((selfPilot ? self : sample)[outcome] || 'Link unavailable') + ' · Email ' + (email?'on':'off') + ' · Texts ' + (sms?'on':'off') +
           ' (test only)',
       };
-      document.querySelector('#environment').textContent = simulated ? 'FICTIONAL GUEST · SIMULATED WI-FI' : 'FICTIONAL GUEST · HOME WI-FI';
-      document.querySelector('.note').textContent = status[stage];
+      document.querySelector('#environment').textContent = selfPilot ? 'MY PROFILE · READ-ONLY PEOPLE · HOME WI-FI' :
+        simulated ? 'FICTIONAL GUEST · SIMULATED WI-FI' : 'FICTIONAL GUEST · HOME WI-FI';
+      document.querySelector('.note').textContent = windowExpired && ['waiting','code','welcome'].includes(stage)
+        ? 'The ten-minute sign-in window ended. Restart for a new test.'
+        : status[stage] || 'Waiting for the guest form to open.';
       reading.classList.toggle('warn', stage === 'failed');
       if (!linked) {
         reading.textContent = 'No active test link. Visit counting is off.';

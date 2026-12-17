@@ -1,6 +1,6 @@
 # Central Connect · Test your own CrossPointe profile
 
-The [custom captive portal pilot](HOTSPOT.md) has its own Mac preview and one-phone launcher. It uses fixed fictional profiles. The following instructions cover the separate desktop tools.
+The [trusted HTTPS self-test](HTTPS.md#read-only-self-test) uses the automatic phone portal and the operator’s own People profile. The [HTTP hotspot pilot](HOTSPOT.md) uses fixed fictional profiles. The following instructions cover the separate desktop tools.
 
 This is a one-hour, one-phone test on a computer you control. The form opens on that computer. It uses the phone you select in Terminal. It cannot change Wi-Fi settings, send messages or create or edit profiles.
 

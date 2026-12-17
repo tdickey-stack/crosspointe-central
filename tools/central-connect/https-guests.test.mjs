@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {homeHttpsFlow, origin} from './home-https.mjs';
 import {createHttpsGuestVerifier} from './https-guest.mjs';
+import {createSelfMatch} from './pco-self.mjs';
+import {setImmediate as settle} from 'node:timers/promises';
 
 const code = '618273';
 const base = '/proxy/network/integration/v1/sites/home';
@@ -15,7 +17,7 @@ function guest(index, address = index + 10) {
     access:{type:'GUEST', authorized:false}};
 }
 
-function fixture({uncertain = false} = {}) {
+function fixture({uncertain = false, selfMatch} = {}) {
   const first = guest(1);
   const second = guest(2);
   const clients = new Map([[first.id, first], [second.id, second]]);
@@ -44,15 +46,16 @@ function fixture({uncertain = false} = {}) {
     return structuredClone(clients.get(path.split('/').at(-1)));
   }
   const wait = async () => {};
-  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests:true, wait});
-  const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests:true, now:() => time, wait});
+  const multipleGuests = selfMatch === undefined;
+  const verifier = createHttpsGuestVerifier({site:'home', ap, request, multipleGuests, wait});
+  const flow = homeHttpsFlow({verifier, code, dashboard:'local dashboard', multipleGuests, selfMatch, now:() => time, wait});
 
-  async function send(url, {ip, cookie, body, operator = false} = {}) {
+  async function send(url, {ip, cookie, body, operator = false, encrypted = !operator, headers = {}} = {}) {
     const method = body === undefined ? 'GET' : 'POST';
     const req = Readable.from(body === undefined ? [] : [body.toString()]);
-    Object.assign(req, {url, method, socket:{remoteAddress:operator ? '127.0.0.1' : ip, encrypted:!operator},
+    Object.assign(req, {url, method, socket:{remoteAddress:operator ? '127.0.0.1' : ip, encrypted},
       headers:{host:operator ? dashboardHost : new URL(origin).host, cookie,
-        ...(method === 'POST' && {origin, 'content-type':'application/x-www-form-urlencoded'})}});
+        ...(method === 'POST' && {origin, 'content-type':'application/x-www-form-urlencoded'}), ...headers}});
     const res = {headers:{}, setHeader(name, value) { this.headers[name.toLowerCase()] = value; },
       writeHead(status, extra = {}) {
         this.statusCode = status;
@@ -78,7 +81,7 @@ function fixture({uncertain = false} = {}) {
     body:new URLSearchParams({csrf, pilotCode:code, sample, adult:'yes', attendance:'agree-v2'})});
   const reading = async () => JSON.parse((await send('/reading', {operator:true})).body);
   const count = async () => (await reading()).grantedCount;
-  return {first, second, clients, writes, reading, count, entry, form, admit, submit,
+  return {first, second, clients, writes, reading, count, entry, form, admit, submit, send, flow,
     advance:milliseconds => { time += milliseconds; }};
 }
 
@@ -185,5 +188,205 @@ test('parallel returning and new guests report independent link totals without d
   assert.deepEqual(status.linkedProfiles,{match:1,new:1});
   for (const value of [first.ipAddress,second.ipAddress,first.macAddress,second.macAddress,code,'Jordan','Alex']) {
     assert.ok(!JSON.stringify(status).includes(value));
+  }
+});
+
+const contact = {firstName:'Riley',lastName:'Example',email:'riley@example.com',phone:'(405) 555-0146'};
+const agreed = {...contact, adult:'yes', attendance:'agree-v2'};
+const match = {kind:'match',personId:'private-person'};
+const noPrivateData = /private-person|4055550146|riley|private-error|secret-key|192\.168\.5\.|02:00:00:00/i;
+
+function selfTest(selfMatch, options = {}) {
+  const f = fixture({selfMatch,...options});
+  const ip = f.first.ipAddress;
+  const view = cookie => f.send('/',{ip,cookie});
+  const post = (path,session,fields,extra = {}) => f.send(path,{ip,cookie:session.cookie,
+    body:new URLSearchParams({csrf:session.csrf,...fields}),...extra});
+  async function unlock() {
+    const gate = await f.admit(f.first);
+    const response = await post('/unlock',gate,{pilotCode:code});
+    assert.equal(response.statusCode,303);
+    const cookie = response.headers['set-cookie'].split(';')[0];
+    assert.notEqual(cookie,gate.cookie);
+    assert.match(response.headers['set-cookie'],/^__Host-cc_home=.*HttpOnly.*SameSite=Lax.*Secure/);
+    assert.equal((await view(gate.cookie)).statusCode,403);
+    return f.form(f.first,cookie);
+  }
+  return {...f,ip,view,post,unlock};
+}
+
+test('only one supervised TLS session can unlock the real fields, with no profile lookup or grant yet',async()=>{
+  let calls = 0;
+  const f = selfTest(async()=>{calls++;return match;});
+  const gate = await f.admit(f.first);
+  assert.deepEqual(await f.admit(f.first),gate);
+  const page = await f.view(gate.cookie);
+  assert.match(page.body,/name="pilotCode"/);
+  assert.doesNotMatch(page.body,/name="(?:sample|firstName|email|phone)"|Jordan|Alex Rivera/);
+  const other = await f.admit(f.second);
+  assert.equal((await f.post('/connect',gate,agreed)).statusCode,403);
+  const form = await f.unlock();
+  assert.equal((await f.post('/unlock',other,{pilotCode:code},{ip:f.second.ipAddress})).statusCode,403);
+  assert.equal((await f.entry(f.first)).statusCode,403);
+  const response = await f.view(form.cookie);
+  assert.equal(response.headers['cache-control'],'no-store');
+  assert.match(response.headers['content-security-policy'],/form-action 'self'/);
+  for (const key of ['firstName','lastName','email','phone','adult','attendance','updates','sms'])
+    assert.ok(response.body.includes('name="'+key+'"'));
+  assert.doesNotMatch(response.body,/name="(?:sample|pilotCode)"| checked|Jordan Taylor|Alex Rivera|\/reading|\/scoreboard/);
+  for (const extra of [{ip:f.second.ipAddress},{encrypted:false},{headers:{origin:'https://other.test'}},
+    {headers:{host:'other.test'}},{cookie:gate.cookie}]) {
+    assert.equal((await f.post('/connect',form,agreed,extra)).statusCode,403);
+  }
+  assert.equal((await f.post('/connect',form,{...agreed,csrf:'forged'})).statusCode,403);
+  assert.equal(calls,0);
+  assert.equal(f.writes.length,0);
+  assert.throws(()=>homeHttpsFlow({code,multipleGuests:true,verifier:{multipleGuests:true,admit(){}},selfMatch:async()=>match}));
+});
+
+test('self-test rejects lockout, expired codes and expired unlocked forms',async()=>{
+  for (const state of ['locked','expired','unlocked']) {
+    let calls = 0;
+    const f = selfTest(async()=>{calls++;return match;});
+    const session = state === 'unlocked' ? await f.unlock() : await f.admit(f.first);
+    if (state === 'locked') {
+      for (let i=0;i<5;i++) {
+        const gate = await f.form(f.first,session.cookie);
+        const denied = await f.post('/unlock',gate,{pilotCode:'111111'});
+        assert.doesNotMatch(denied.body,/name="email"|111111|618273/);
+      }
+      assert.equal((await f.reading()).lastCheck,'code-locked');
+    } else f.advance(600000);
+    if (state === 'locked') session.csrf = (await f.form(f.first,session.cookie)).csrf;
+    const denied = state === 'unlocked' ? await f.post('/connect',session,agreed) :
+      await f.post('/unlock',session,{pilotCode:code});
+    assert.ok(denied.statusCode >= 400);
+    assert.equal(calls,0);
+    assert.equal(f.writes.length,0);
+  }
+});
+
+test('invalid, extra, duplicate and fictional fields cannot grant Wi-Fi or reach People',async()=>{
+  let calls = 0;
+  const f = selfTest(async()=>{calls++;return match;});
+  const {cookie} = await f.unlock();
+  for (const invalid of [{adult:''},{attendance:'agree-v1'},{email:'invalid'},{firstName:''},{phone:'+4461551234'},
+    {sample:'new'},{personId:'private-person'},{updates:'maybe'},{pilotCode:code}]) {
+    const response = await f.post('/connect',await f.form(f.first,cookie),{...agreed,...invalid});
+    assert.ok(response.statusCode >= 400);
+    assert.doesNotMatch(response.body,noPrivateData);
+  }
+  const {csrf} = await f.form(f.first,cookie);
+  const body = new URLSearchParams({...agreed,csrf});
+  body.append('email',contact.email);
+  assert.equal((await f.send('/connect',{ip:f.ip,cookie,body})).statusCode,400);
+  assert.equal(calls,0);
+  assert.equal(f.writes.length,0);
+});
+
+test('verified UniFi grant, GET-only owner and duplicate checks, temporary device link and local readings',async()=>{
+  const calls = [];
+  const email = {type:'Email',id:'e1'}, phone = {type:'PhoneNumber',id:'p1'};
+  const owner = {type:'Person',id:match.personId,attributes:{first_name:contact.firstName,last_name:contact.lastName,
+    status:'active',child:false},relationships:{emails:{data:[email]},phone_numbers:{data:[phone]}}};
+  const profile = {data:owner,included:[{...email,attributes:{address:contact.email}},
+    {...phone,attributes:{number:'4055550146',e164:'+14055550146'}}]};
+  const transport = async (url,options) => {
+    calls.push([new URL(url),options.method,options.redirect]);
+    const {pathname,searchParams} = new URL(url);
+    if (pathname === '/people/v2') return Response.json({data:{type:'Organization',id:'2453'}});
+    if (pathname === '/people/v2/me' || pathname === '/people/v2/people/private-person') return Response.json(profile);
+    if (pathname !== '/people/v2/people') throw Error('unknown request');
+    const data = searchParams.get('where[status]') === 'active' ? [owner] : [];
+    return Response.json({data,meta:{count:data.length,total_count:data.length}});
+  };
+  const selfMatch = await createSelfMatch({appId:'test-app',secret:'secret-key',transport});
+  const f = selfTest(selfMatch);
+  const form = await f.unlock();
+  assert.equal(calls.length,2);
+  const [a,b] = await Promise.all([f.post('/connect',form,{...agreed,sms:'yes'}),f.post('/connect',form,agreed)]);
+  assert.equal(a.statusCode,303);
+  assert.equal(b.statusCode,409);
+  await settle();
+  assert.equal(calls.length,12);
+  assert.ok(calls.every(([url,method,redirect])=>url.origin === 'https://api.planningcenteronline.com' && method === 'GET' && redirect === 'error'));
+  assert.deepEqual(f.writes,[f.first.id]);
+  const status = await f.reading();
+  assert.equal(status.grantedCount,1);
+  assert.equal(status.selfPilot,true);
+  assert.equal(status.outcome,'match');
+  assert.equal(status.linked,true);
+  assert.equal(status.sms,true);
+  assert.equal(status.email,false);
+  assert.equal(status.result.status,'connected');
+  assert.doesNotMatch(JSON.stringify(status),noPrivateData);
+  assert.equal((await f.send('/reading',{ip:f.ip,cookie:form.cookie})).statusCode,404);
+  assert.equal((await f.post('/connect',form,agreed)).statusCode,403);
+  await f.post('/unlink',await f.form(f.first,form.cookie),{});
+  assert.equal((await f.reading()).linked,false);
+  assert.equal((await f.reading()).result,null);
+  assert.equal(calls.length,12);
+});
+
+test('match, ambiguous, mismatch, new, outage and failed phone check give identical guest pages and withdrawal',async()=>{
+  const pages = new Set();
+  for (const kind of ['match','mismatch','review','new','unavailable','offline','phone']) {
+    const f = selfTest(async()=>{
+      if (kind === 'offline') throw Error('private-error');
+      if (kind === 'phone') { f.first.connectedAt = '2026-12-15T13:01:00Z'; return match; }
+      return {...match,kind};
+    });
+    const form = await f.unlock();
+    const response = await f.post('/connect',form,{...agreed,updates:'yes'});
+    assert.equal(response.statusCode,303);
+    await settle();
+    const status = await f.reading();
+    assert.equal(status.linked,kind === 'match');
+    assert.equal(status.outcome,['new','offline'].includes(kind)?'unavailable':kind);
+    assert.equal(status.email,true);
+    assert.equal(status.sms,false);
+    assert.doesNotMatch(JSON.stringify(status),noPrivateData);
+    assert.deepEqual(f.writes,[f.first.id]);
+    const {body} = await f.view(form.cookie);
+    assert.doesNotMatch(body,noPrivateData);
+    assert.match(body,/You’re connected!/);
+    assert.match(body,/Stop visit counting/);
+    pages.add(body.replace(/name="csrf" value="[^"]+"/,''));
+  }
+  assert.equal(pages.size,1);
+});
+
+test('connection changes or uncertain grants prevent People requests and repeated grant attempts',async()=>{
+  for (const uncertain of [true,false]) {
+    let calls = 0;
+    const f = selfTest(async()=>{calls++;return match;},{uncertain});
+    const form = await f.unlock();
+    if (!uncertain) f.first.ipAddress = '192.168.5.70';
+    await f.post('/connect',form,agreed);
+    await f.post('/connect',form,agreed);
+    assert.equal(calls,0);
+    assert.equal(f.writes.length,uncertain?1:0);
+    assert.equal((await f.reading()).stage,'failed');
+    assert.doesNotMatch((await f.view(form.cookie)).body,/name="email"/);
+  }
+});
+
+test('guest response does not wait for People and withdrawal, shutdown or expiry prevents a late link',async()=>{
+  for (const reason of ['withdraw','close','expire']) {
+    const gate = Promise.withResolvers();
+    let active;
+    const f = selfTest(input=>{active = input.active;return gate.promise;});
+    const form = await f.unlock();
+    const res = await f.post('/connect',form,agreed);
+    assert.equal(res.statusCode,303);
+    assert.equal((await f.reading()).outcome,'checking');
+    assert.equal(active(),true);
+    if (reason === 'withdraw') await f.post('/unlink',await f.form(f.first,form.cookie),{});
+    if (reason === 'close') f.flow.close();
+    if (reason === 'expire') f.advance(3600000);
+    assert.equal(active(),false);
+    gate.resolve(match);
+    await settle();
+    assert.equal((await f.reading()).linked,false);
   }
 });

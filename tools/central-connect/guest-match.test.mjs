@@ -6,6 +6,7 @@ const contact = normalizeContact(input);
 const person = {id:'1', firstName:'Anne-Marie', lastName:'O’Neil', emails:['a@example.com'], phones:['6155551234'], status:'active', child:false};
 test('normalizes realistic names and US contact details', () => {
  assert.deepEqual(contact, {firstName:'Anne-Marie',lastName:'O’Neil',email:'a@example.com',phone:'6155551234'});
+ for (const phone of ['+4461551234','++16155551234','615+5551234','6155551234+']) assert.equal(normalizeContact({...input,phone}),null);
  for (const value of [{...input, phone:'123'}, {...input,email:'bad'}, {...input,firstName:''}]) assert.equal(normalizeContact(value), null);
 });
 test('matches only unique full active adult contact', () => {

@@ -9,13 +9,16 @@ import {withTerminal} from './start-home.mjs';
 import {homeHttpsFlow,origin,homeName} from './home-https.mjs';
 import {createHttpsGuestVerifier} from './https-guest.mjs';
 import {startGuestTls} from './guest-tls.mjs';
+import {createSelfMatch} from './pco-self.mjs';
 
 const base = join(homedir(),'Library','Application Support','CrossPointe Central Connect','home-https');
 const file = join(base,'acme','certificates',homeName);
 const check = process.argv[2] === '--check';
 const multipleGuests = process.argv[2] === '--guests';
-let board, server, poll, end, verifier;
+const selfPilot = process.argv[2] === '--self';
+let board, server, poll, end, verifier, flow;
 function stop() {
+  flow?.close();
   verifier?.close();
   clearTimeout(end);
   clearInterval(poll);
@@ -25,6 +28,10 @@ function stop() {
   }
 }
 function reason(error) {
+  if (error?.code === 'auth') return 'Check the Planning Center personal token and People permissions.';
+  if (error?.code === 'org') return 'Use a token for CrossPointe Church.';
+  if (error?.code === 'profile') return 'Could not confirm an active adult profile for this token.';
+  if (error?.code === 'unavailable') return 'Check your internet connection and People read access.';
   if (/^HTTP_\d{3}$/.test(error?.code)) return 'Home console HTTP ' + error.code.slice(5) + '. Check the Network integration key and permissions.';
   if (['EADDRINUSE','EACCES','EADDRNOTAVAIL','ENOENT','ECONNREFUSED','ABORT_ERR','ENOTFOUND',
       'CERT_HAS_EXPIRED','UNABLE_TO_VERIFY_LEAF_SIGNATURE','ERR_TLS_CERT_ALTNAME_INVALID'].includes(error?.code)) return error.code;
@@ -45,24 +52,37 @@ async function login(ask,settings) {
     }
   }
 }
-let step = 'wired address and DNS';
+let step = 'launcher selection';
 try {
+  if (process.argv.length > 3 || (process.argv.length === 3 && !check && !multipleGuests && !selfPilot)) throw Error();
+  step = 'wired address and DNS';
   const {host,ap,ip,consoleCert,ethernet} = JSON.parse(readFileSync(join(base,'home.json'),'utf8'));
   if (!privateIP(host) || !host.startsWith('192.168.25.') || ip !== '192.168.25.1' || host === ip ||
       !networkInterfaces()[ethernet]?.some(row => !row.internal && row.address === host) ||
       (await lookup(homeName,{family:4})).address !== host) throw Error();
-  let flow, code;
+  let code;
   if (!check) {
     step = 'Sorting Hat site lookup';
     const cert = new X509Certificate(readFileSync(consoleCert));
-    const settings = await withTerminal(ask => login(ask,{ip,cert}));
+    const {settings,selfMatch} = await withTerminal(async ask => {
+      const settings = await login(ask,{ip,cert});
+      if (!selfPilot) return {settings};
+      step = 'Planning Center self-test';
+      console.log('Use your own CrossPointe personal access token. This test only reads People.');
+      console.log('Duplicate checks cover only the profiles this account can see.');
+      const appId = (await ask('PCO token Application ID (hidden): ',true)).trim();
+      const secret = (await ask('PCO token Secret (hidden): ',true)).trim();
+      const selfMatch = await createSelfMatch({appId,secret});
+      return {settings,selfMatch};
+    });
+    step = 'home guest session';
     const expires = Date.now() + 600000;
     verifier = createHttpsGuestVerifier({site:settings.site,ap,multipleGuests,request:options => {
       if (options.method === 'POST' && Date.now() >= expires) throw Error();
       return consoleRequest(settings,options);
     }});
     code = String(randomInt(100000,1000000));
-    flow = homeHttpsFlow({verifier,code,multipleGuests,dashboard:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
+    flow = homeHttpsFlow({verifier,code,multipleGuests,selfMatch,dashboard:readFileSync(new URL('home-bundle.html',import.meta.url),'utf8')});
   }
   step = 'public certificate and wired HTTPS';
   const handle = check ? (req,res) => {
@@ -83,7 +103,11 @@ try {
     console.log(multipleGuests ? 'Shared Mac test code (expires in 10 minutes):' :
       'Mac test code (one use, expires in 10 minutes):',code);
     console.log('Five incorrect entries close sign-in for everyone until restart.');
-    console.log('Awaiting UniFi redirect. Fictional guests only. Restore Diagon Alley before stopping.');
+    if (selfPilot) {
+      console.log('Self-test ready. Keep the code private. Enter it on your own phone, then submit your details within ten minutes.');
+      console.log('A valid submission can grant Wi-Fi even if no profile is linked. Check the result on this Mac.');
+    } else console.log('Awaiting UniFi redirect. Fictional guests only.');
+    console.log('Restore Diagon Alley before stopping.');
     if (multipleGuests) console.log('Guest pass count and last submission at http://127.0.0.1:43727/reading');
     else console.log('Local Scoreboard http://127.0.0.1:43727/scoreboard');
     poll = setInterval(flow.tick,60000);

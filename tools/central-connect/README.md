@@ -2,7 +2,7 @@
 
 For the **custom captive portal**, start with the [Mac preview and supervised Hogwarts test](HOTSPOT.md). Use **Check-Hotspot.command** to check automatic display without credentials or a Wi-Fi grant. **Home-Hotspot.command** is the separate one-phone authorization test. The desktop reader instructions below are separate.
 
-For the read-only personal profile test, open **Match-My-Profile.command** and follow [the setup guide](PORTAL.md).
+For the supervised automatic HTTPS sign-in using your own People profile, open **Start-HTTPS-Self.command** and follow the [read-only self-test](HTTPS.md#read-only-self-test). **Start-HTTPS-Guests.command** keeps the separate fictional group test. The older **Match-My-Profile.command** uses a [desktop form](PORTAL.md).
 
 Run this on demand on a computer on your trusted home LAN. Put only your own phone on the **home guest Wi-Fi**. Leave guest isolation on. The computer needs access to the UDM Pro. The phone needs no access to the computer or console.
 

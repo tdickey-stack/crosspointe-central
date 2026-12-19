@@ -2,6 +2,7 @@ import React, {useId, useState} from 'react';
 import {Dialog, dateText} from './dashboard-charts.jsx';
 import {fictionalContact} from './registration-samples.mjs';
 import {minimums} from './dashboard-model.mjs';
+import {DashboardSaveError} from './dashboard-storage.mjs';
 import './dashboard-guest.css';
 
 const blank = {firstName: '', lastName: '', email: '', phone: ''};
@@ -18,6 +19,7 @@ function RegistrationFields({examples, onRegister, onConnected, minimum, date}) 
   const [example, setExample] = useState('');
   const [contact, setContact] = useState(blank);
   const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
 
   function fill(value) {
     setExample(value);
@@ -36,8 +38,9 @@ function RegistrationFields({examples, onRegister, onConnected, minimum, date}) 
     setErrors(previous => ({...previous, [name]: undefined, submit: undefined}));
   }
 
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
+    if (saving) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const next = {};
@@ -55,20 +58,22 @@ function RegistrationFields({examples, onRegister, onConnected, minimum, date}) 
       return;
     }
     try {
-      onRegister({
+      setSaving(true);
+      await onRegister({
         contact: normalized,
         choices: {visits: true, email: data.has('emailUpdates'), sms: data.has('sms')},
         adult: true,
         minutes: Number(data.get('minutes')),
       });
       onConnected();
-    } catch {
-      setErrors({submit: 'We couldn’t complete this simulation. Please try again.'});
+    } catch (error) {
+      setSaving(false);
+      setErrors({submit: error instanceof DashboardSaveError ? error.message : 'We couldn’t complete this simulation. Please try again.'});
     }
   }
 
   return <form className="guest-registration" autoComplete="off" noValidate onSubmit={submit}>
-    <p className="guest-intro">Try the guest Wi-Fi form with fictional details. This offline demo uses a sample directory and sends no messages.</p>
+    <p className="guest-intro">Use fictional details only. This offline demo saves registrations in this browser and sends no messages.</p>
     <label className="guest-field">Sample guest
       <select value={example} onChange={event => fill(event.target.value)}>
         <option value="">Enter fictional details</option>
@@ -121,7 +126,8 @@ function RegistrationFields({examples, onRegister, onConnected, minimum, date}) 
       <label className="guest-check"><input name="sms" type="checkbox"/><span>Text me occasional church updates.</span></label>
     </fieldset>
     {errors.submit && <div className="guest-error" role="alert">{errors.submit}</div>}
-    <div className="guest-actions"><button className="control primary" type="submit">Agree and connect</button></div>
+    <div className="guest-actions"><button className="control primary" type="submit" disabled={saving}>
+      {saving ? 'Saving…' : 'Agree and connect'}</button></div>
   </form>;
 }
 

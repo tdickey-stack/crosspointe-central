@@ -23,7 +23,7 @@ Stop if any other user is affected, scope is unclear or the grant cannot be conf
 
 Can the existing guest network recognize an enrolled adult's phone on a return visit without another sign-in, with the phone's normal privacy settings? Test this before building a captive portal. A portal adds an enrollment step and can affect everyone who needs internet access. It cannot establish how long an enrolled phone stayed or whether the same person carried it back.
 
-The weekly offline pilot contains a calculation, sample dashboard and proposed Reporting observations. It has no network collector, authentication, storage, PCO lookup or publishing path. It uses fictional adults and runs locally. Nothing in this directory is served by Firebase Hosting.
+The original one-week offline pilot contains a calculation, sample dashboard and proposed Reporting observations. It has no network collector, authentication, storage, PCO lookup or publishing path. The separate [52-week fictional dashboard](../tools/central-connect/README.md#offline-attendance-dashboard) saves registrations, review decisions and attendance locally in the browser. Both exercises use fictional adults and run locally. Nothing in this directory is served by Firebase Hosting.
 
 Run from the checkout with the project's dependencies installed. Open the resulting HTML file directly.
 

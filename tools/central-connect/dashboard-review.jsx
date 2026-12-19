@@ -131,7 +131,7 @@ function Detail({row, data, minimum, ask, showPerson, forgotten, back}) {
           (shared.length ? ' Contact details are shared with ' + shared.join(', ') + '.' : ' Check the suggested records first.'))}>
           Create profile</button>
         <button className="link" onClick={() => ask({action: 'dismiss'}, 'Dismiss registration',
-          'Exclude this registration and device from attendance and review. This cannot be undone during this preview.')}>Dismiss</button>
+          'Exclude this registration and device from attendance and review. This decision is saved and cannot be undone individually.')}>Dismiss</button>
       </div>
     </>}
     {linked && data.online && row.updates.map(field =>
@@ -148,7 +148,7 @@ function Detail({row, data, minimum, ask, showPerson, forgotten, back}) {
 function Activity({data, select}) {
   return <section className="panel reg-log">
     <h2>Registration activity</h2>
-    <p className="caption">Latest decisions first · Fictional session only</p>
+    <p className="caption">Latest decisions first · Saved in this browser</p>
     {data.history.map(({registrationId, action}, i) => {
       const row = data.registrations.find(r => r.id === registrationId);
       return <div key={data.history.length - i}>
@@ -193,9 +193,10 @@ export function Registrations({preview, data, refresh, date, minimum, forgotten,
     if (input.action !== 'directory') change.id = row.id;
     setPending({change, title, message});
   }
-  function confirm() {
+  async function confirm() {
     const {change, title} = pending;
-    const result = change.action === 'withdraw' ? preview.withdraw(change.id, change.revision) : preview.change(change);
+    setPending({...pending, saving: true});
+    const result = await (change.action === 'withdraw' ? preview.withdraw(change.id, change.revision) : preview.change(change));
     const next = refresh();
     setPending(null);
     if (result.error) {
@@ -217,7 +218,6 @@ export function Registrations({preview, data, refresh, date, minimum, forgotten,
   function finish() {
     closeForm();
     if (created.current) {
-      refresh();
       navigate('all', created.current);
       created.current = null;
     }
@@ -269,9 +269,13 @@ export function Registrations({preview, data, refresh, date, minimum, forgotten,
     {pending && <Dialog title={pending.title + '?'} close={() => setPending(null)}>
       <p>{pending.message}</p>
       <div className="actions"><button className="control" onClick={() => setPending(null)}>Cancel</button>
-        <button className="control primary" onClick={confirm}>{pending.title}</button></div>
+        <button className="control primary" disabled={pending.saving} onClick={confirm}>{pending.title}</button></div>
     </Dialog>}
     {registering && <GuestForm examples={examples} minimum={minimum} date={date} close={finish}
-      onRegister={input => {created.current = preview.register(input, date); return created.current;}}/>}
+      onRegister={async input => {
+        created.current = await preview.register(input, date);
+        refresh();
+        return created.current;
+      }}/>}
   </>;
 }

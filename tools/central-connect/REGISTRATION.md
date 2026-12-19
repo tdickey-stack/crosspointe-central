@@ -2,7 +2,9 @@
 
 ## In the offline dashboard
 
-Open **Central Connect Dashboard.html** from the Mac’s Central Connect HTTPS folder. Select **Registrations**. The fictional Planning Center directory, review queue, People, attendance reports and Scoreboard share the same in-memory data. This is a staff demonstration. Use only invented names, reserved example addresses and fictional US 555-01xx numbers. Keep this dashboard off the guest network. Reload to reset the preview.
+Open **Central Connect Dashboard.html** from the Mac’s Central Connect HTTPS folder. Select **Registrations**. The fictional Planning Center directory, review queue, People, attendance reports and Scoreboard share one [browser-local save](README.md#offline-attendance-dashboard). This is a staff demonstration. Use only invented names, reserved example addresses and fictional US 555-01xx numbers. Keep this dashboard off the guest network.
+
+Reopen the same file in the same regular browser profile to continue. The queue, decisions, optional preferences, attendance, threshold, directory pause and activity survive closing the browser. Each confirmed submission saves immediately, even before **Done**. The dashboard starts on Overview. Select **Fictional data → Reset fictional data** and confirm only when you want a fresh walkthrough. The original session-only dashboard cannot transfer unsaved entries.
 
 1. Start in **Needs review**. Select John Smith, compare the two profiles sharing a family email, and link John after checking the differences. That visit now counts. His new phone stays in **Contact updates** until you explicitly approve or decline it. An approval keeps all original contact details. **Return to review** removes the visit’s attribution while retaining approved edits.
 2. Try **Devon Price** for manual reactivation. **Morgan Reed** demonstrates the child-record restriction. **Blair Davis** shares Jordan’s address and needs a decision. **Riley Stone** has a separate email. Search the fictional directory to compare another record. A strong existing match prevents duplicate creation.

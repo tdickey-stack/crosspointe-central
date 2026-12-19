@@ -200,13 +200,16 @@ export function createRegistrationDirectory({now,initial,devices=new Map(),allow
   return {rows,register,withdraw,reset,change,snapshot,available,record,state};
 }
 
-export function createDashboardStore({now=Date.now,initialProfiles=sampleProfiles()}={}) {
-  const directory = createRegistrationDirectory({now,initial:{profiles:structuredClone(initialProfiles)}});
+export function createDashboardStore({now=Date.now,initialProfiles=sampleProfiles(),savedDirectory,devicesByRegistration}={}) {
+  const initial = structuredClone(savedDirectory ?? {profiles:initialProfiles});
+  const devices = new Map(initial.rows?.map(row=>[devicesByRegistration.get(row.id),{row}]));
+  const directory = createRegistrationDirectory({now,initial,devices});
   return {
     register:input=>directory.register(input).id,
     withdraw:device=>{directory.withdraw(device);},
     change:input=>directory.change(input),
     available:directory.available,
     snapshot:()=>directory.snapshot(),
+    saveState:()=>structuredClone(directory.state()),
   };
 }

@@ -1,4 +1,4 @@
-import React, {useMemo, useState} from 'react';
+import React, {useMemo, useState, useSyncExternalStore} from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../src/reporting/workspace.css';
 import Scoreboard from '../../src/reporting/Scoreboard.jsx';
@@ -9,11 +9,12 @@ import {dashboardWeeks} from './dashboard-weeks.mjs';
 import {earliest, latest, frequency, trailing, length, previous, indexHistory, summarize, series, csv, weekday,
   minimums, returnRates, returnsCSV} from './dashboard-model.mjs';
 import {Icon, Dialog, Cards, Frequency, Trend, Weekdays, Units, num, dateText, span} from './dashboard-charts.jsx';
-import {registrationPreview, needsAction} from './dashboard-registration.mjs';
+import {needsAction} from './dashboard-registration.mjs';
+import {issues, openBrowserDashboard} from './dashboard-storage.mjs';
 import './dashboard.css';
 import {Registrations} from './dashboard-review.jsx';
 
-const originalHistory = fictionalHistory();
+const storageKey = 'crosspointe.central-connect.fictional.dashboard:' + location.pathname;
 const metrics = measures.map(metric => ({...metric, featured: true, scoreboardFeatures: {church: false, ministry: true}}));
 const titles = {
   Overview: 'Attendance overview', People: 'People', Registrations: 'Guest registrations',
@@ -26,18 +27,21 @@ const labels = {
 const fullWeek = bucket => length(bucket) === 7 && weekday(bucket.start) === 0;
 const unitName = {day: 'Daily', week: 'Weekly', month: 'Monthly'};
 
-function Header({page, go, help, outstanding}) {
+function Header({page, go, help, outstanding, issue}) {
   return <header className="mast"><div className="wrap">
     <div className="brand"><span><img src={logo} alt="CrossPointe Church"/></span>Central Connect</div>
     <nav aria-label="Dashboard">{Object.keys(titles).map(key =>
       <button key={key} aria-label={key} aria-current={key === page ? 'page' : undefined} onClick={() => go(key)}>
         <Icon name={key}/>{key}{key === 'Registrations' && outstanding > 0 &&
           <b className="reg-count" title={outstanding + ' registrations need attention'}>{outstanding}</b>}</button>)}</nav>
-    <button className="fiction" onClick={help}><i/>Fictional data<Icon name="info" size={16}/></button>
+    <button className="fiction" onClick={help} aria-label="Fictional data" aria-describedby="storage-status">
+      <i/><span>Fictional data<small id="storage-status" className={issue ? 'attention' : ''}>
+        {issue ? 'Check storage' : 'Saved locally'}</small></span><Icon name="info" size={16}/></button>
   </div></header>;
 }
 
 function Dates({range, apply, close}) {
+  const [error, setError] = useState('');
   const [start, setStart] = useState(range.start);
   const [end, setEnd] = useState(range.end);
   const valid = start >= earliest && end <= latest && start <= end;
@@ -46,7 +50,7 @@ function Dates({range, apply, close}) {
     <div className="presets">
       {[1, 4, 12, 26, 52].map(n => <button key={n} className="control"
         aria-pressed={start === trailing(n).start && end === latest}
-        onClick={() => apply(trailing(n))}>{n === 1 ? 'Last week' : n + ' weeks'}</button>)}
+        onClick={async () => setError(await apply(trailing(n)))}>{n === 1 ? 'Last week' : n + ' weeks'}</button>)}
     </div>
     <div className="dates">
       <label>From<input type="date" value={start} min={earliest} max={latest} onChange={e => setStart(e.target.value)}/></label>
@@ -54,18 +58,26 @@ function Dates({range, apply, close}) {
     </div>
     <p className="caption">Available dates · {span(trailing(52), true)}</p>
     {!valid && <p role="alert">Choose dates in order within the sample.</p>}
-    <button className="control primary" disabled={!valid} onClick={() => apply({start, end})}>Apply dates</button>
+    {error && <p role="alert">{error}</p>}
+    <button className="control primary" disabled={!valid} onClick={async () => setError(await apply({start, end}))}>Apply dates</button>
   </Dialog>;
 }
 
-function Guide({close}) {
-  return <Dialog title="How attendance is counted" close={close}>
+function Guide({close, savedAt, issue, confirmReset}) {
+  return <Dialog title="Fictional dashboard data" close={close}>
+    <div className="local-save">
+      <b>{savedAt ? 'Last saved ' + new Date(savedAt).toLocaleString('en-US', {dateStyle: 'medium', timeStyle: 'short'}) : 'Local storage'}</b>
+      {issue && <p role="alert">{issues[issue]}</p>}
+      <p>Registrations, staff decisions, device links, visits and report settings save automatically in this browser.
+        Reopen this same file in the same browser profile. Private browsing or clearing browser data can erase the save.</p>
+      <button className="link" onClick={confirmReset} disabled={issue === 'conflict' || issue === 'unavailable'}>Reset fictional data</button>
+    </div>
+    <h3>How attendance is counted</h3>
     <p>These 52 weeks use fictional adults who opted in to guest Wi-Fi tracking.
       No network, Planning Center or live reporting system is connected.</p>
     <h3>Guest registrations</h3>
     <p>Register a fictional guest on the last date of your selected range. The staff queue shows all dates.
-      Only qualifying visits linked to an adult enter reports. Contact changes require a separate decision.
-      This staff preview contains sample records and resets on reload.</p>
+      Only qualifying visits linked to an adult enter reports. Contact changes require a separate decision.</p>
     <h3>Unique adults and person-days</h3>
     <p>One device must meet the minimum without a break. Extra devices and reconnects never add another count for the same adult on the same Central date. One person present on three days adds one unique adult and three person-days.</p>
     <h3>First seen and returning</h3>
@@ -73,7 +85,26 @@ function Guide({close}) {
     <h3>Periods and comparisons</h3>
     <p>Each row and chart point counts its own dates. Weeks begin on Sunday. Partial weeks and months include only the dates shown. Totals count distinct adults across the entire selection.</p>
     <p>Comparisons use the same number of days immediately before the selection. The dashed line shifts each point back that many days. Scoreboard groups complete weeks by their starting Sunday for averages. Coach Mode shows the closing Saturday.</p>
-    <p>Changing the minimum recalculates the full sample. Reload to reset all preview changes.</p>
+    <p>Changing the minimum recalculates the full sample. Reloading keeps your changes.</p>
+  </Dialog>;
+}
+
+function Reset({close, preview}) {
+  const [error, setError] = useState('');
+  async function reset() {
+    const result = await preview.reset();
+    if (result.error) setError(result.error);
+    else window.location.reload();
+  }
+  return <Dialog title="Reset fictional data?" close={close}>
+    <p>This will replace this browser’s saved dashboard with the original eight registrations, 52 weeks of attendance
+      and the 20-minute minimum. Added visits, matching decisions, profile edits and forgotten devices will be lost.</p>
+    <p>This cannot be undone. The separate Mac phone tests are unaffected.</p>
+    {error && <p role="alert">{error}</p>}
+    <div className="actions">
+      <button className="control" onClick={close}>Cancel</button>
+      <button className="control primary" onClick={reset}>Reset fictional data</button>
+    </div>
   </Dialog>;
 }
 
@@ -204,6 +235,7 @@ function timeText(start) {
 
 function Profile({row, current, forgotten, setForgotten, close, data, openRegistration}) {
   const [confirm, setConfirm] = useState(null);
+  const [error, setError] = useState('');
   const {person} = row;
   const profile = data.profiles.get(person.id);
   const related = data.registrations.filter(r => r.personId === person.id);
@@ -214,11 +246,12 @@ function Profile({row, current, forgotten, setForgotten, close, data, openRegist
     if (!days.has(v.date)) days.set(v.date, []);
     days.get(v.date).push(v);
   }
-  function toggle(device) {
+  async function toggle(device) {
     const next = new Set(forgotten);
     if (next.has(device)) next.delete(device);
     else next.add(device);
-    setForgotten(next);
+    const result = await setForgotten(next);
+    setError(result.error || '');
     setConfirm(null);
   }
   return <Dialog title={person.name} close={close} drawer>
@@ -245,7 +278,8 @@ function Profile({row, current, forgotten, setForgotten, close, data, openRegist
           <button className="link" onClick={() => toggle(device)}>Confirm forget</button></> :
           <button className="link" onClick={() => setConfirm(device)}>Forget device</button>}
     </div>)}
-    <p className="caption">Forgetting simulates unlinking a device for future visits. Recorded days stay intact. Reload to restore all fictional links.</p>
+    {error && <p role="alert">{error}</p>}
+    <p className="caption">Forgetting simulates unlinking a device for future visits. Recorded days stay intact. Use Undo to restore the saved link.</p>
     <h3>{row.count} qualifying {row.count === 1 ? 'day' : 'days'}</h3>
     <p className="caption">{span(current, true)} · Central time</p>
     {Array.from(days, ([date, sessions]) => <div key={date} className="visit">
@@ -272,8 +306,13 @@ function Board({history, minimum, cutoff, setCutoff}) {
   </div>;
 }
 
-function Dashboard() {
-  const [preview] = useState(() => registrationPreview(originalHistory));
+function Dashboard({preview}) {
+  const {settings, savedAt, issue} = useSyncExternalStore(preview.subscribe, preview.getState);
+  const {minimum, range, unit, cutoff} = settings;
+  const forgotten = useMemo(() => new Set(settings.forgotten), [settings.forgotten]);
+  const setForgotten = devices => preview.configure({forgotten: [...devices]});
+  const setUnit = next => preview.configure({unit: next});
+  const setCutoff = next => preview.configure({cutoff: next});
   const [data, setData] = useState(() => preview.snapshot());
   const [registrationFocus, setRegistrationFocus] = useState({id: null, sequence: 0});
   const [registering, setRegistering] = useState(false);
@@ -284,13 +323,8 @@ function Dashboard() {
     return next;
   };
   const [page, setPage] = useState('Overview');
-  const [minimum, setMinimum] = useState(20);
-  const [range, setRange] = useState(trailing(12));
-  const [unit, setUnit] = useState('week');
   const [dialog, setDialog] = useState(null);
   const [filter, setFilter] = useState('All adults');
-  const [forgotten, setForgotten] = useState(new Set());
-  const [cutoff, setCutoff] = useState(latest);
   const [scope, setScope] = useState(null);
   const index = useMemo(() => indexHistory(history, minimum), [history, minimum]);
   const selected = scope || range;
@@ -316,18 +350,21 @@ function Dashboard() {
     setFilter(subset);
     window.scrollTo(0, 0);
   }
-  const apply = dates => {
-    setRange(dates);
+  const apply = async dates => {
+    const unit = length(dates) <= 7 ? 'day' : length(dates) > 100 ? 'month' : 'week';
+    const result = await preview.configure({range: dates, unit});
+    if (result.error) return result.error;
     setScope(null);
-    if (length(dates) <= 7) setUnit('day');
-    else if (length(dates) > 100) setUnit('month');
-    else setUnit('week');
     close();
   };
   return <>
-    <Header page={page} go={go} help={() => setDialog({guide: true})}
+    <Header page={page} go={go} issue={issue} help={() => setDialog({guide: true})}
       outstanding={data.registrations.filter(needsAction).length}/>
     <main className="wrap">
+      {issue && <div className="storage-warning" role="alert">
+        <span>{issues[issue]}</span>
+        <button className="link" onClick={() => window.location.reload()}>Reload dashboard</button>
+      </div>}
       <div className={'heading' + (isRegistration ? ' reg-heading' : '')}>
         <div><h1>{titles[page]}</h1>
           <p>{isBoard ? 'Central Reporting · Offline Scoreboard preview' :
@@ -337,7 +374,7 @@ function Dashboard() {
           {!isBoard && !isRegistration && <button className="control" onClick={() => setDialog({dates: true})} aria-label={'Date range ' + span(selected, true)}>
             <Icon name="calendar"/>{span(selected, true)}<Icon name="down" size={14}/></button>}
           <label className="control minimum"><Icon name="clock"/>
-            <select value={minimum} aria-label="Minimum visit duration" onChange={e => setMinimum(Number(e.target.value))}>
+            <select value={minimum} aria-label="Minimum visit duration" onChange={e => preview.configure({minimum: Number(e.target.value)})}>
               {minimums.map(n => <option value={n} key={n}>{n} min minimum</option>)}
             </select><Icon name="down" size={14}/></label>
           {isRegistration && <button className="control primary" onClick={() => setRegistering(true)}><Icon name="new"/>Register guest</button>}
@@ -373,13 +410,27 @@ function Dashboard() {
         <button className="link" onClick={() => setDialog({guide: true})}><Icon name="info" size={16}/>How counts work</button>
       </footer>
     </main>
-    {dialog?.guide && <Guide close={close}/>}
+    {dialog?.guide && <Guide {...{close, savedAt, issue}} confirmReset={() => setDialog({reset: true})}/>}
+    {dialog?.reset && <Reset close={close} preview={preview}/>}
     {dialog?.dates && <Dates range={selected} {...{apply, close}}/>}
     {dialog?.bucket && <Period bucket={dialog.bucket} {...{close, minimum}} showPeople={b => go('People', 'All adults', {start: b.start, end: b.end})}
-      showBoard={end => {setCutoff(end); go('Scoreboard');}}/>}
+      showBoard={async end => {if (!(await setCutoff(end)).error) go('Scoreboard'); else close();}}/>}
     {dialog?.row && <Profile row={dialog.row} current={dialog.period || current} {...{data, forgotten, setForgotten, close}}
       openRegistration={id => go('Registrations', 'All adults', null, id)}/>}
   </>;
 }
 
-createRoot(document.getElementById('dashboard')).render(<Dashboard/>);
+const root = createRoot(document.getElementById('dashboard'));
+async function start() {
+  const preview = await openBrowserDashboard(fictionalHistory(), {
+    getStorage: () => window.localStorage, key: storageKey, locks: navigator.locks,
+  });
+  window.addEventListener('storage', event => {
+    if (event.key === storageKey || event.key === null) preview.checkStorage();
+  });
+  window.addEventListener('pageshow', () => preview.checkStorage());
+  root.render(<Dashboard preview={preview}/>);
+}
+start().catch(() => root.render(<main className="wrap"><p className="storage-warning" role="alert">
+  The dashboard couldn’t open its local storage. Allow browser storage and reopen this file.
+</p></main>));

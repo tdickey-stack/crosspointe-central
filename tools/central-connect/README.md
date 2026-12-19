@@ -1,5 +1,19 @@
 # Central Connect · Home test for Mac and Windows
 
+## Offline attendance dashboard
+
+Open **Central Connect Dashboard.html** directly in a browser. This standalone fictional preview works offline without a launcher, server, credentials or network access. Its 52 weeks cover December 14, 2025 through December 12, 2026 in Central time. It never reads a registration database, device, controller, Planning Center account or production reports.
+
+1. **Overview** starts with the last 12 weeks at 20 uninterrupted minutes. Use the calendar for presets or custom dates. Choose Day, Week or Month to regroup the chart and the breakdown. Select any chart point to inspect its exact dates. Comparisons use an equally long preceding period when available.
+2. **People** lists adults with qualifying visits in the selected range. Search for Jordan Taylor or choose Multiple devices. Open a name for dates, durations and device links. Forget device simulates a future unlink. It leaves historical counts intact. All preview changes reset on reload.
+3. **Reports** shows distinct adults and person-days. First seen means the first qualifying observation in this sample. It cannot establish a first visit to church. Returning adults were observed before the selected range and again within it. Return rates count a later qualifying day within 7, 30, 60 or 90 days of a first observation. Each rate excludes people without a complete follow-up window by the selected end date. Try **26 weeks** to see all four rates.
+4. Print a report or download aggregate CSVs. The attendance CSV includes a separate **Full range** row with distinct adults. Filter that row out before summing period rows. Adults can appear in more than one period. The return rates CSV includes eligible and pending counts. Both files exclude names and device identifiers.
+5. **Scoreboard** uses Central Reporting’s Player and Coach modes with only the six fictional Campus Presence measures. Select a Saturday, or open any complete Sunday–Saturday row from Reports and choose Open Scoreboard. No observations are published.
+
+To rebuild from the repository root with the project dependencies installed, run `node tools/central-connect/build-preview.mjs "/tmp/Central Connect Dashboard.html" --dashboard`. The Mac home package also includes the file. Keep real data in the separate, authenticated tools.
+
+## Other previews and supervised tests
+
 For [persistent recognition on Hogwarts](REGISTRATION.md#returning-guests-on-hogwarts), use **Start-HTTPS-Returns.command** only during an approved home test. It uses real UniFi guest passes and fictional profiles. It saves phone links separately from the browser preview.
 
 For the [saved returning-phone walkthrough](REGISTRATION.md#saved-returning-phone-walkthrough), open **Preview-Returns.command** on the Mac. Test reconnects, simulated pass expiry, new private addresses, review decisions and daily attendance across restarts. This preview saves only built-in fictional examples locally. Run one preview at a time.

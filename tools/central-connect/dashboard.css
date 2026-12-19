@@ -1,0 +1,296 @@
+:root {
+  --ink: #192334;
+  --muted: #5e6b7e;
+  --edge: #e1e6ed;
+  --red: #ef3b2d;
+  --link: #bb3326;
+  --navy: #161e2c;
+  --pad: 24px;
+  --gap: 20px;
+  background: #f4f6f9;
+  color: var(--ink);
+}
+#dashboard {font-size: 14px; font-weight: 500}
+.wrap {max-width: 1328px; padding: 0 4%; margin: 0 auto}
+:where(#dashboard button:not(.scoreboard *)) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  background: none; padding: 0; color: inherit; border: none;
+}
+:where(#dashboard button:not(.scoreboard *)):focus-visible {outline-offset: 1px}
+.mast {background: var(--navy); color: white}
+.mast .wrap, .brand, .mast nav, .heading, .actions, .line, .metric, .legend, footer, .pager, .device {
+  display: flex; align-items: center;
+}
+.mast .wrap {justify-content: space-between; gap: 18px; min-height: 76px}
+.brand {font-weight: 650; font-size: 17px; white-space: nowrap; letter-spacing: -.035em}
+.brand span {display: grid; place-content: center; width: 133px; height: 44px; overflow: hidden; margin-left: -6px}
+.brand img {width: 168px}
+.brand::before {content: ''; background: #48515f; height: 25px; width: 1px; margin: 0 17px 0 10px; order: -1}
+.brand span {order: -2}
+.mast nav {align-self: stretch; gap: clamp(20px, 2.2vw, 38px)}
+#dashboard .mast nav button {height: 100%; position: relative; font-size: 13px; font-weight: 600; color: #b9c3d2}
+#dashboard .mast nav button:is([aria-current], :hover) {color: white}
+.mast [aria-current]::after {content: ''; height: 3px; background: var(--red); position: absolute; inset: auto 0 0}
+.mast [aria-current] svg {color: #ff6756}
+#dashboard .fiction {color: #f3f6f9; font-size: 12px; border: 1px solid #424c5e; background: #263041; padding: 9px 13px; border-radius: 30px}
+#dashboard .fiction:hover {background: #354156}
+.fiction i, .band i {display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #ffae58}
+.fiction svg {color: #c3cddf}
+.heading {justify-content: space-between; gap: 20px; margin: 36px 0 26px}
+.heading h1, .panel h2, dialog h2, dialog h3 {margin: 0; letter-spacing: -.035em}
+.heading h1 {font-size: clamp(28px, 2.65vw, 36px); line-height: 1.2}
+.heading p, .caption, footer {color: var(--muted); margin: 7px 0 0; font-size: 13px; line-height: 1.5}
+.actions {gap: 10px; flex-wrap: wrap}
+#dashboard .control, .dates input {
+  display: inline-flex; justify-content: center; align-items: center; gap: 9px;
+  padding: 0 14px; background: #fff; border: 1px solid #d7dde6; border-radius: 9px;
+  color: var(--ink); font-weight: 600; font-size: 12px; height: 42px; cursor: pointer;
+  box-shadow: 0 1px 2px #11294c08;
+}
+#dashboard .control:is(:hover, :focus-within, [aria-pressed=true]) {border-color: #93a0b1; background: #fafbfc}
+#dashboard .control[aria-pressed=true] {border-color: var(--link); color: var(--link)}
+#dashboard .control.primary {background: var(--red); color: white; border-color: var(--red); font-weight: 700}
+#dashboard .control.primary:hover {background: #cb3326; border-color: #cb3326}
+.minimum {position: relative}
+.minimum svg {pointer-events: none; position: absolute; left: 13px}
+.minimum svg:last-child {left: auto; right: 12px}
+#dashboard .control.minimum {padding: 0}
+.minimum select {appearance: none; padding: 0 34px 0 39px; background: none; color: inherit; cursor: pointer; height: 100%; border: 0}
+.panel {min-width: 0; border: 1px solid var(--edge); padding: var(--pad); border-radius: 16px; background: white; box-shadow: 0 2px 5px #10233a04}
+.panel h2, dialog h2 {font-size: 18px; font-weight: 700; line-height: 1.3; letter-spacing: -.025em}
+.kpis, .overview {display: grid; gap: var(--gap); grid-template-columns: repeat(4,minmax(0,1fr))}
+#dashboard .kpi {
+  padding: 20px 22px; gap: 8px; align-items: flex-start; flex-direction: column; position: relative;
+  border: 1px solid var(--edge); background: white; transition: box-shadow .15s, transform .15s;
+}
+#dashboard .kpi:hover {transform: translateY(-2px); box-shadow: 0 5px 14px #293e5812}
+#dashboard .kpi:first-child {background: #1c293e; color: white; border-color: transparent; --color: #ff6957 !important}
+.metric {gap: 8px; font-weight: 600; font-size: 13px}
+.metric svg, .spark {color: var(--color)}
+.kpi strong {font-size: clamp(31px, 2.7vw, 38px); line-height: 1.2; letter-spacing: -.045em}
+.spark {position: absolute; right: 7%; top: 36%; width: 34%; height: 42px; overflow: visible}
+.kpi small {display: flex; gap: 6px; align-items: center; font-size: 11px; color: var(--muted); min-height: 22px}
+.kpi small b {padding: 4px 7px; border-radius: 6px; font-weight: 650; background: #f1f3f7}
+.kpi small .up {background: #e4f6ee; color: #126549}
+.kpi small .drop {background: #fdebe9; color: #ac3431}
+.kpi:first-child small {color: #cad3df}
+.kpi:first-child small b {background: #ffffff12}
+.kpi:first-child .up {background: #164740; color: #85ecc9}
+.kpi:first-child .drop {background: #4a2c34; color: #ffb9b5}
+.overview {grid-template-columns: minmax(0, 2.1fr) minmax(300px, 1fr); margin-top: var(--gap)}
+.line {justify-content: space-between; gap: 12px}
+.units {display: inline-flex; gap: 2px; background: #eff2f6; padding: 4px; border-radius: 9px}
+#dashboard .units button {padding: 7px 14px; font-size: 12px; font-weight: 600; text-transform: capitalize; color: var(--muted); border-radius: 6px}
+#dashboard .units button:is([aria-pressed=true], :hover) {background: white; color: var(--ink); box-shadow: 0 1px 4px #24324626}
+.legend {gap: 20px; margin: 16px 0 13px; color: var(--muted); font-size: 12px}
+.legend span {display: inline-flex; align-items: center; gap: 7px}
+.legend span::before {content: ''; width: 17px; border-top: 3px solid var(--red)}
+.legend span + span::before {border-top: 2px dashed #95a4b8}
+.chart {width: 100%; position: relative; font-size: 11px}
+.chart svg {display: block; width: 100%; height: 248px; overflow: visible; fill: var(--muted)}
+.plot {display: flex; position: absolute; top: 8px; bottom: 34px}
+#dashboard .plot button {flex: 2 1 0; min-width: 0}
+#dashboard .plot button:is(:first-child,:last-child) {flex-grow: 1}
+.tooltip {
+  background: var(--navy); color: white; font-size: 12px; line-height: 1.65;
+  position: absolute; top: 5px; width: 192px; border-radius: 9px; padding: 10px 14px;
+  pointer-events: none; box-shadow: 0 3px 8px #19233422;
+}
+.tooltip small {color: #d8deeb}
+.caption {font-size: 12px; margin-top: 14px}
+.frequency {display: flex; flex-direction: column; justify-content: center}
+.ring {margin: 16px auto; position: relative; width: 172px}
+.ring svg {display: block; width: 100%; transform: rotate(-90deg); fill: none; stroke-width: 14px}
+.ring div {position: absolute; inset: 0; display: grid; place-content: center; text-align: center; color: var(--muted); font-size: 12px}
+.ring strong {font-size: 29px; color: var(--ink); letter-spacing: -.04em}
+#dashboard .band {width: 100%; min-height: 33px; font-size: 13px; gap: 10px; border-radius: 6px; padding: 0 4px}
+#dashboard .band:hover {background: #f5f7fa}
+.band i {width: 10px; height: 10px; border-radius: 3px}
+.band b {margin-left: auto; font-weight: 650}
+.band span {width: 54px; text-align: right; color: var(--muted)}
+.band svg {color: #8693a5}
+.weekdays h2 {margin-bottom: 18px}
+.weekdays > div {display: flex; align-items: center; gap: 14px; margin-top: 16px; font-size: 12px}
+.weekdays > div > div {height: 9px; flex: 1; background: #eef1f5; border-radius: 9px}
+.weekdays i {display: block; background: #344b72; height: 100%; border-radius: inherit}
+.weekdays > div:first-of-type i {background: var(--red)}
+.weekdays span {width: 30px; color: var(--muted)}
+.weekdays b {width: 43px; text-align: right}
+
+#dashboard .link {font-size: 12px; font-weight: 650; color: var(--link); padding: 5px 0}
+#dashboard .link:hover {text-decoration: underline}
+#dashboard .back {margin-bottom: 15px}
+.table-scroll {overflow: auto; margin: 18px calc(-1 * var(--pad)) 0}
+.panel table {width: 100%; text-align: right; font-size: 13px; border-collapse: collapse; font-variant-numeric: tabular-nums}
+.panel th, .panel td {border-bottom: 1px solid #edf0f4; padding: 15px 10px; white-space: nowrap}
+.panel th {font-weight: 600}
+.panel thead th {background: #f7f8fa; font-size: 11px; color: var(--muted); padding-block: 12px}
+.panel th:first-child {padding-left: var(--pad); text-align: left}
+.panel :is(th, td):last-child {padding-right: var(--pad); padding-left: 0; width: 1%; color: #8492a4}
+.panel tr:last-child :is(th,td) {border: 0}
+.panel tbody tr {cursor: pointer}
+.panel tbody tr:hover {background: #f6f8fb}
+.compact {display: none}
+.panel td svg {vertical-align: middle}
+.panel .totals {background: #eef3f9; font-weight: 650}
+.panel .totals th {font-weight: 700}
+.report.brief {padding-bottom: 10px}
+.returns {margin-bottom: var(--gap)}
+.returns .caption {max-width: 850px; margin-top: 7px}
+.windows {display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 20px}
+.windows > div {display: grid; gap: 4px; border-left: 3px solid #b5dbd7; padding-left: 14px; font-size: 12px}
+.windows strong {font-size: 26px; letter-spacing: -.035em; color: #1f7069}
+.windows small {color: var(--muted); font-size: 11px}
+#dashboard .search {width: min(360px,60%); justify-content: flex-start; cursor: text; color: var(--muted)}
+#dashboard .search input {border: 0; background: none; outline: 0; color: var(--ink); width: 100%; min-width: 0}
+#dashboard .search:focus-within {outline: 2px solid var(--link)}
+.badge {font-size: 10px; font-weight: 600; padding: 4px 7px; border-radius: 10px; background: #e5f6ef; color: #16624c}
+.pager {justify-content: flex-end; gap: 10px; font-size: 12px; margin-top: 14px}
+#dashboard .pager button, #dashboard .icon {width: 36px; height: 36px; padding: 0; border-radius: 9px; background: #f3f5f8}
+.board-preview .scoreboard-boards {display: none}
+.board-preview .actions {margin-bottom: 22px; gap: 16px}
+.board-preview .caption {margin: 0}
+.board-preview select {margin-left: 8px}
+.board-preview .scoreboard {--score-ink: var(--ink); --score-muted: var(--muted); --score-line: var(--edge)}
+footer {margin: 24px 0 34px; font-size: 12px; gap: 10px; justify-content: space-between}
+body:has(dialog[open]) {overflow: hidden}
+dialog {width: min(500px,94%); max-height: 92dvh; padding: 0; border: 0; border-radius: 18px; color: var(--ink)}
+dialog::backdrop {background: #0e162a73; backdrop-filter: blur(3px)}
+.inside {padding: var(--pad)}
+dialog h2 {font-size: 21px}
+dialog h3 {margin-top: 22px; font-size: 16px}
+dialog p, .visit {font-size: 13px; margin: 10px 0 16px; color: var(--muted); line-height: 1.65}
+.presets, .dates {display: flex; gap: 8px; flex-wrap: wrap}
+#dashboard .presets .control {padding: 0 10px; height: 36px}
+.dates {margin: 20px 0 12px}
+.dates label {font-size: 12px; font-weight: 600; flex: 1; min-width: 138px}
+.dates input {margin-top: 8px; width: 100%; padding: 0 8px}
+dialog .caption {margin-bottom: 16px}
+.stats {display: grid; grid-template-columns: 1fr 1fr; gap: 16px; background: #f4f6f9; padding: 18px; border-radius: 12px; margin: 20px 0}
+.stats dt {font-size: 12px; color: var(--muted)}
+.stats dd {margin: 3px 0 0; font-size: 16px; font-weight: 700}
+.drawer {margin: 0 0 0 auto; height: 100%; max-height: 100%; border-radius: 0}
+.device {font-size: 13px; padding: 10px 0; gap: 8px; border-bottom: 1px solid var(--edge)}
+.device button:first-of-type {margin-left: auto}
+.device span {color: var(--muted); font-size: 11px}
+.visit {margin: 0; padding: 12px 0; border-top: 1px solid var(--edge)}
+.visit b {color: var(--ink)}
+
+@media (max-width: 1140px) {
+  :root {--gap: 14px; --pad: 19px}
+  .wrap {padding: 0 3%}
+  .heading {align-items: flex-start; flex-direction: column; gap: 16px; margin: 26px 0 20px}
+  #dashboard .kpi {padding: 18px 16px}
+  .overview {grid-template-columns: minmax(0, 2fr) minmax(275px, 1fr)}
+  .panel th, .panel td {padding-inline: 7px; font-size: 12px}
+  .panel thead th {font-size: 11px}
+  .mast nav {gap: 18px}
+  .brand {font-size: 15px}
+}
+@media (max-width: 970px) {
+  .mast .wrap {flex-wrap: wrap; gap: 0; padding-top: 10px}
+  .mast nav {order: 3; width: 100%; height: 48px; justify-content: space-between; gap: 6px}
+  .overview {grid-template-columns: repeat(2, minmax(0, 1fr))}
+  .trend, .brief {grid-column: 1/-1}
+  .weekdays {grid-column: 2; grid-row: 2}
+  .weekdays > div {margin-top: 25px}
+  .kpi small {flex-wrap: wrap}
+  .spark {width: 30%; right: 6%}
+  .metric {font-size: 12px}
+}
+@media (max-width: 760px) {
+  .kpis {grid-template-columns: 1fr 1fr}
+  .mast nav button {gap: 5px}
+  .spark {width: 32%}
+  .actions {gap: 8px}
+  #dashboard .control {font-size: 12px; padding: 0 10px; gap: 6px}
+  #dashboard .control.minimum {padding: 0}
+  .heading h1 {font-size: 27px}
+  .heading p {font-size: 12px}
+  .brand span {width: 105px; height: 36px}
+  .brand img {width: 138px}
+  .brand::before {margin-inline: 7px 11px}
+  .panel h2 {font-size: 16px}
+  .heading {margin-top: 20px}
+}
+@media (max-width: 600px) {
+  :root {--pad: 16px; --gap: 12px}
+  .wrap {padding: 0 4%}
+  .heading .actions {width: 100%}
+  .heading .actions .control {flex: 1 1 auto}
+  .heading .actions button:first-child {width: 100%}
+  .heading .actions:has(.print) .minimum {flex: 1 1 100%}
+  .brand {font-size: 14px}
+  #dashboard .fiction {border: 0; font-size: 10px; gap: 5px; padding: 7px 9px}
+  .fiction svg {display: none}
+  #dashboard .mast nav button {font-size: 11px; gap: 5px}
+  .mast nav button svg {width: 15px}
+  .mast nav {height: 46px}
+  #dashboard .kpi {padding: 14px 12px; gap: 6px}
+  .kpi strong {font-size: 27px}
+  .kpi small {font-size: 10px; gap: 4px}
+  .kpi small b {padding: 4px}
+  .metric {gap: 5px}
+  .overview {display: flex; flex-direction: column}
+  .weekdays > div {margin-top: 16px}
+  .panel {border-radius: 13px}
+  .panel .line {flex-wrap: wrap}
+  #dashboard .units button {padding: 7px 10px; font-size: 11px}
+  .legend {gap: 12px; font-size: 11px}
+  .caption {font-size: 11px}
+  #dashboard .search {width: 100%}
+  .directory .line select {width: 100%}
+  .panel th:first-child {white-space: normal}
+  .panel th:first-child button {text-align: left}
+  #dashboard .directory tbody button {flex-direction: column; align-items: flex-start; gap: 4px}
+  footer {flex-direction: column}
+  .board-preview .actions {font-size: 12px; gap: 6px}
+}
+@media (max-width: 400px) {
+  .brand {font-size: 13px}
+  .brand span {width: 88px}
+  .brand img {width: 113px}
+  #dashboard .mast nav button {font-size: 10.5px; gap: 3px}
+  .mast nav button svg {width: 13px}
+  .kpi small {font-size: 9px}
+  .spark {width: 28%}
+  .stats dd {font-size: 14px}
+  .device {font-size: 11px; gap: 5px}
+}
+@media (max-width: 354px) {
+  .mast nav button svg, .spark {display: none}
+  #dashboard .fiction {font-size: 9px}
+  .kpi small {align-content: center; min-height: 34px}
+}
+@media screen and (min-width: 761px) and (max-width: 1000px) {
+  .report thead th {white-space: normal}
+  .report thead th:first-child {min-width: 150px}
+  .report tbody th {white-space: normal; text-align: left}
+  .report tbody button {text-align: left}
+}
+@media screen and (max-width: 760px) {
+  .windows {grid-template-columns: repeat(2, 1fr)}
+  .windows > div {padding-left: 9px; font-size: 11px}
+  .compact {display: block; font-size: 11px; color: var(--muted); margin-top: 5px; font-weight: 500}
+  .report tr > :nth-child(n+4):not(:last-child), .directory tr > :nth-child(2), .directory tr > :nth-child(3) {display: none}
+  .panel thead th {white-space: normal}
+  .panel .table-scroll {margin-top: 10px}
+}
+@media print {
+  @page {size: landscape; margin: 12mm}
+  :root {background: white}
+  .wrap {padding: 0}
+  .mast, .heading .actions, footer, .units, .report tr > :last-child {display: none}
+  .heading {margin: 0 0 12px}
+  #dashboard .returns .line button, .report > .caption:last-child {display: none}
+  .returns {break-inside: avoid; margin-bottom: 18px}
+  .windows {margin-top: 10px}
+  .windows > div, .windows small {font-size: 10px}
+  .windows strong {font-size: 16px}
+  .returns .caption {font-size: 10px}
+  .panel {box-shadow: none; border: 0; padding: 0}
+  .report .table-scroll {overflow: visible; margin: 14px 0}
+  .panel td, .panel th, .panel thead th {font-size: 9px; padding: 7px 4px}
+  .panel th:first-child {padding-left: 0; position: static}
+  tr {break-inside: avoid}
+}

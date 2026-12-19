@@ -1,4 +1,4 @@
-# Central Connect home checkpoint · December 17, 2026
+# Central Connect home checkpoint · December 19, 2026
 
 Resume in the local `codex/central-connect` worktree. Start with the [fictional registration walkthrough](../tools/central-connect/REGISTRATION.md) on the Mac. For an approved physical test use the [trusted home HTTPS guide](../tools/central-connect/HTTPS.md) and the home UDM Pro only. Fictional guest testing remains separate from the operator-only read-only People self-test. Keep the church network, production reporting, real profile changes and messaging out of the pilot.
 
@@ -126,6 +126,15 @@ All 202 tests passed. The installed Mac preview passed a Chromium walkthrough of
 - The operator turned Wi-Fi off in Settings. Observations stopped at 22 test minutes. We stopped the Mac process and started a fresh one with a new test code. The one qualified registration persisted without counting the disconnected interval. The first pass expired naturally.
 - After rejoining, the operator saw **Welcome back**, reconnected without entering profile details and confirmed internet access. Sorting Hat showed the second API pass from 4:27 to 4:32 PM Central. Central Connect recorded two connections, one recognized return, one registration and one qualifying profile. Both choices remained off. The fictional directory stayed at ten profiles.
 - After the second grant we reloaded and verified Diagon Alley, Show Landing Page and Encrypted URL on, External Portal Server off, Walled Garden empty and all three private restrictions intact. We removed the temporary firewall rule and verified all four original Hotspot → Internal policies. Both Mac listeners and the temporary sleep prevention process stopped. We left the second pass to expire naturally. No existing passes were revoked. No real Planning Center access, messaging, church configuration, deployment or production reporting was involved.
+
+## Fictional attendance dashboard · December 19, 2026
+
+Open **Central Connect Dashboard.html** in the Mac’s Central Connect HTTPS folder. The [offline walkthrough and build instructions](../tools/central-connect/README.md#offline-attendance-dashboard) cover the four screens. The HTML is self-contained. It does not start a server or read any of the home test databases. The registration and staff review launchers are unchanged.
+
+- The generator covers 52 complete Chicago weeks from December 14, 2025 through December 12, 2026. It contains 906 fictional adults, 1,072 simulated devices and 35,598 sessions, including brief visits, reconnects and overlapping devices. The default 12 weeks at 20 minutes show 724 distinct adults, 117 first seen in the sample during that period, 607 returning and 7,477 person-days. These are fictional Wi-Fi observations. They establish neither first-time church visits nor worship attendance.
+- Overview and People support date filters, a configurable minimum, frequency groups, visit histories and a reversible simulation of forgetting devices. Reports includes calendar-day, Sunday-week and calendar-month breakdowns, 7/30/60/90-day returns, aggregate CSVs and printing. Rates require the entire follow-up window by the selected end date. Scoreboard previews only the six Campus Presence measures through the existing Player and Coach views, using the snapshot engine for closed weeks.
+- All 241 Central Connect tests passed. Every daily count and all six weekly totals agreed with the snapshot engine across 52 weeks at each of six thresholds. An offline Chromium walkthrough checked widths from 320 to 1,440 pixels, date and duration changes, drill-downs, both CSVs, print output, device controls and both Scoreboard modes. The standalone build and packaged dashboard matched byte for byte.
+- This is a separate fictional preview with in-memory controls. It has no staff authentication or production data path. Keep real attendance behind authenticated services. No UniFi changes, real PCO access, outbound messages, deployment or live reporting writes were involved.
 
 ## Next home step
 

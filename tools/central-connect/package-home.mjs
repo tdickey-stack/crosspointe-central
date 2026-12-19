@@ -23,6 +23,7 @@ for (const file of ['Start-HTTPS-Self.command', 'Start-HTTPS-Guests.command', 'S
   await copyFile(new URL(file, import.meta.url), resolve(folder, file));
 }
 await writeFile(resolve(folder, 'home-bundle.html'), await bundle('home'));
+await writeFile(resolve(folder, 'Central Connect Dashboard.html'), await bundle('dashboard'));
 for (const [asset, name] of [
   ['../../public/studio-assets/crosspointe-full-white.png','crosspointe-full-white.png'],
   ['../../public/fonts/reporting/montserrat-v31-latin.woff2','montserrat-v31-latin.woff2'],

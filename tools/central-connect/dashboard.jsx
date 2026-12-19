@@ -9,12 +9,15 @@ import {dashboardWeeks} from './dashboard-weeks.mjs';
 import {earliest, latest, frequency, trailing, length, previous, indexHistory, summarize, series, csv, weekday,
   minimums, returnRates, returnsCSV} from './dashboard-model.mjs';
 import {Icon, Dialog, Cards, Frequency, Trend, Weekdays, Units, num, dateText, span} from './dashboard-charts.jsx';
+import {registrationPreview, needsAction} from './dashboard-registration.mjs';
 import './dashboard.css';
+import {Registrations} from './dashboard-review.jsx';
 
-const history = fictionalHistory();
+const originalHistory = fictionalHistory();
 const metrics = measures.map(metric => ({...metric, featured: true, scoreboardFeatures: {church: false, ministry: true}}));
 const titles = {
-  Overview: 'Attendance overview', People: 'People', Reports: 'Attendance reports', Scoreboard: 'Campus Presence',
+  Overview: 'Attendance overview', People: 'People', Registrations: 'Guest registrations',
+  Reports: 'Attendance reports', Scoreboard: 'Campus Presence',
 };
 const labels = {
   unique: 'Unique adults', firstSeen: 'First seen', returning: 'Returning', personDays: 'Person-days',
@@ -23,12 +26,13 @@ const labels = {
 const fullWeek = bucket => length(bucket) === 7 && weekday(bucket.start) === 0;
 const unitName = {day: 'Daily', week: 'Weekly', month: 'Monthly'};
 
-function Header({page, go, help}) {
+function Header({page, go, help, outstanding}) {
   return <header className="mast"><div className="wrap">
     <div className="brand"><span><img src={logo} alt="CrossPointe Church"/></span>Central Connect</div>
     <nav aria-label="Dashboard">{Object.keys(titles).map(key =>
-      <button key={key} aria-current={key === page ? 'page' : undefined} onClick={() => go(key)}>
-        <Icon name={key}/>{key}</button>)}</nav>
+      <button key={key} aria-label={key} aria-current={key === page ? 'page' : undefined} onClick={() => go(key)}>
+        <Icon name={key}/>{key}{key === 'Registrations' && outstanding > 0 &&
+          <b className="reg-count" title={outstanding + ' registrations need attention'}>{outstanding}</b>}</button>)}</nav>
     <button className="fiction" onClick={help}><i/>Fictional data<Icon name="info" size={16}/></button>
   </div></header>;
 }
@@ -58,6 +62,10 @@ function Guide({close}) {
   return <Dialog title="How attendance is counted" close={close}>
     <p>These 52 weeks use fictional adults who opted in to guest Wi-Fi tracking.
       No network, Planning Center or live reporting system is connected.</p>
+    <h3>Guest registrations</h3>
+    <p>Register a fictional guest on the last date of your selected range. The staff queue shows all dates.
+      Only qualifying visits linked to an adult enter reports. Contact changes require a separate decision.
+      This staff preview contains sample records and resets on reload.</p>
     <h3>Unique adults and person-days</h3>
     <p>One device must meet the minimum without a break. Extra devices and reconnects never add another count for the same adult on the same Central date. One person present on three days adds one unique adult and three person-days.</p>
     <h3>First seen and returning</h3>
@@ -194,9 +202,11 @@ function timeText(start) {
   return (hour % 12 || 12) + ':' + String(start % 60).padStart(2, '0') + (hour < 12 ? ' AM' : ' PM');
 }
 
-function Profile({row, current, forgotten, setForgotten, close}) {
+function Profile({row, current, forgotten, setForgotten, close, data, openRegistration}) {
   const [confirm, setConfirm] = useState(null);
   const {person} = row;
+  const profile = data.profiles.get(person.id);
+  const related = data.registrations.filter(r => r.personId === person.id);
   const visits = person.visits.filter(v => v.date >= current.start && v.date <= current.end)
     .sort((a, b) => b.date.localeCompare(a.date) || a.start - b.start);
   const days = new Map();
@@ -217,6 +227,16 @@ function Profile({row, current, forgotten, setForgotten, close}) {
       <div><dt>First seen in sample</dt><dd>{dateText(person.first, true)}</dd></div>
       <div><dt>Last in range</dt><dd>{dateText(row.last, true)}</dd></div>
     </dl>
+    {profile && <>
+      <h3>Fictional PCO profile</h3>
+      <div className="reg-profile">
+        <span>{profile.status === 'inactive' ? 'Inactive' : 'Active'} · {profile.id}</span>
+        <span>{profile.emails.join(', ') || 'No email'}</span>
+        <span>{profile.phones.map(n => n.replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3')).join(', ') || 'No phone'}</span>
+        {related.map(r => <button className="link" key={r.id} onClick={() => openRegistration(r.id)}>
+          {r.id} · {r.updates.length ? 'Review contact changes' : 'View registration'} <Icon name="arrow" size={15}/></button>)}
+      </div>
+    </>}
     <h3>Linked devices</h3>
     {person.devices.map((device, i) => <div className="device" key={device}>
       <Icon name="device"/> Device {i + 1}
@@ -235,8 +255,8 @@ function Profile({row, current, forgotten, setForgotten, close}) {
   </Dialog>;
 }
 
-function Board({minimum, cutoff, setCutoff}) {
-  const reports = useMemo(() => dashboardWeeks(history, minimum), [minimum]);
+function Board({history, minimum, cutoff, setCutoff}) {
+  const reports = useMemo(() => dashboardWeeks(history, minimum), [history, minimum]);
   const observations = useMemo(() => reports.flatMap(r => r.observations), [reports]);
   return <div className="board-preview">
     <div className="actions">
@@ -253,6 +273,16 @@ function Board({minimum, cutoff, setCutoff}) {
 }
 
 function Dashboard() {
+  const [preview] = useState(() => registrationPreview(originalHistory));
+  const [data, setData] = useState(() => preview.snapshot());
+  const [registrationFocus, setRegistrationFocus] = useState({id: null, sequence: 0});
+  const [registering, setRegistering] = useState(false);
+  const history = data.attendance;
+  const refresh = () => {
+    const next = preview.snapshot();
+    setData(next);
+    return next;
+  };
   const [page, setPage] = useState('Overview');
   const [minimum, setMinimum] = useState(20);
   const [range, setRange] = useState(trailing(12));
@@ -262,7 +292,7 @@ function Dashboard() {
   const [forgotten, setForgotten] = useState(new Set());
   const [cutoff, setCutoff] = useState(latest);
   const [scope, setScope] = useState(null);
-  const index = useMemo(() => indexHistory(history, minimum), [minimum]);
+  const index = useMemo(() => indexHistory(history, minimum), [history, minimum]);
   const selected = scope || range;
   const current = useMemo(() => summarize(index, selected), [index, selected]);
   const prior = useMemo(() => previous(range) && summarize(index, previous(range)), [index, range]);
@@ -270,8 +300,17 @@ function Dashboard() {
   const close = () => setDialog(null);
   const inspect = bucket => setDialog({bucket});
   const isBoard = page === 'Scoreboard';
-  function go(next, subset = 'All adults', interval = null) {
+  const isRegistration = page === 'Registrations';
+  function showPerson(id) {
+    const all = summarize(index, trailing(52));
+    setDialog({row: all.rows.find(r => r.person.id === id), period: all});
+  }
+  function go(next, subset = 'All adults', interval = null, registrationId = null) {
     close();
+    if (next === 'Registrations') {
+      // Opening the same registration again must override intervening queue selections.
+      setRegistrationFocus(previous => ({id: registrationId, sequence: previous.sequence + 1}));
+    }
     setPage(next);
     setScope(interval);
     setFilter(subset);
@@ -286,19 +325,22 @@ function Dashboard() {
     close();
   };
   return <>
-    <Header page={page} go={go} help={() => setDialog({guide: true})}/>
+    <Header page={page} go={go} help={() => setDialog({guide: true})}
+      outstanding={data.registrations.filter(needsAction).length}/>
     <main className="wrap">
-      <div className="heading">
+      <div className={'heading' + (isRegistration ? ' reg-heading' : '')}>
         <div><h1>{titles[page]}</h1>
           <p>{isBoard ? 'Central Reporting · Offline Scoreboard preview' :
+            isRegistration ? 'Planning Center matching · Fictional profiles · All dates' :
             'Adults observed on guest Wi-Fi · Central time'}</p></div>
         <div className="actions">
-          {!isBoard && <button className="control" onClick={() => setDialog({dates: true})} aria-label={'Date range ' + span(selected, true)}>
+          {!isBoard && !isRegistration && <button className="control" onClick={() => setDialog({dates: true})} aria-label={'Date range ' + span(selected, true)}>
             <Icon name="calendar"/>{span(selected, true)}<Icon name="down" size={14}/></button>}
           <label className="control minimum"><Icon name="clock"/>
             <select value={minimum} aria-label="Minimum visit duration" onChange={e => setMinimum(Number(e.target.value))}>
               {minimums.map(n => <option value={n} key={n}>{n} min minimum</option>)}
             </select><Icon name="down" size={14}/></label>
+          {isRegistration && <button className="control primary" onClick={() => setRegistering(true)}><Icon name="new"/>Register guest</button>}
           {page === 'Reports' && <button className="control print" onClick={() => window.print()}><Icon name="print"/>Print</button>}
           {(page === 'Reports' || page === 'Overview') &&
             <button className="control primary" onClick={() => exportFile(csv(current, buckets, unit, minimum), current, unit, minimum)}><Icon name="export"/>Export CSV</button>}
@@ -323,7 +365,10 @@ function Dashboard() {
         <People key={[selected.start, selected.end, minimum].join()} {...{current, filter, setFilter, forgotten}}
           inspect={row => setDialog({row})}/>
       </>}
-      {isBoard && <Board {...{minimum, cutoff, setCutoff}}/>}
+      {isRegistration && <Registrations key={registrationFocus.sequence} initialId={registrationFocus.id}
+        date={range.end} closeForm={() => setRegistering(false)}
+        {...{preview, data, refresh, minimum, forgotten, showPerson, registering}}/>}
+      {isBoard && <Board {...{history, minimum, cutoff, setCutoff}}/>}
       <footer><span>Central Connect · Fictional Wi-Fi presence only</span>
         <button className="link" onClick={() => setDialog({guide: true})}><Icon name="info" size={16}/>How counts work</button>
       </footer>
@@ -332,7 +377,8 @@ function Dashboard() {
     {dialog?.dates && <Dates range={selected} {...{apply, close}}/>}
     {dialog?.bucket && <Period bucket={dialog.bucket} {...{close, minimum}} showPeople={b => go('People', 'All adults', {start: b.start, end: b.end})}
       showBoard={end => {setCutoff(end); go('Scoreboard');}}/>}
-    {dialog?.row && <Profile row={dialog.row} {...{current, forgotten, setForgotten, close}}/>}
+    {dialog?.row && <Profile row={dialog.row} current={dialog.period || current} {...{data, forgotten, setForgotten, close}}
+      openRegistration={id => go('Registrations', 'All adults', null, id)}/>}
   </>;
 }
 

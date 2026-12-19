@@ -1,0 +1,159 @@
+#dashboard dialog:has(.guest-registration, .guest-connected) {
+  width: min(600px, 94%);
+}
+
+.guest-registration {
+  display: grid;
+  gap: 13px;
+  margin-top: 8px;
+}
+
+.guest-registration .guest-intro {
+  margin: 0 0 2px;
+  line-height: 1.45;
+}
+
+.guest-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+}
+
+.guest-field {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.guest-field :is(input, select, .guest-date) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  border: 1px solid #d7dde6;
+  border-radius: 8px;
+  padding: 0 10px;
+  background: white;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.guest-field .guest-date {
+  display: flex;
+  align-items: center;
+  background: #f4f6f9;
+}
+
+.guest-registration :is(input, select):focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 1px;
+}
+
+.guest-registration input[aria-invalid="true"] {
+  border-color: var(--link);
+}
+
+.guest-field small, .guest-options small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.guest-options {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 4px 0 0;
+  border: 0;
+}
+
+.guest-options legend {
+  padding: 0;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.guest-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: 12px;
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.guest-check input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--link);
+}
+
+.guest-registration .guest-error {
+  color: var(--link);
+}
+
+.guest-options .guest-error {
+  padding-left: 25px;
+}
+
+.guest-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+
+.guest-connected {
+  margin-top: 16px;
+}
+
+.guest-connected .guest-connected-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: 9px;
+  border-radius: 50%;
+  background: #e7f3ee;
+  color: #246448;
+  font-size: 20px;
+}
+
+.guest-connected h3 {
+  margin: 0;
+}
+
+.guest-connected p {
+  margin: 5px 0 18px;
+}
+
+@media (max-width: 550px) {
+  .guest-field :is(input, select) {
+    font-size: 16px;
+  }
+}
+
+@media (max-width: 420px) {
+  .guest-grid:first-of-type {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .guest-actions {
+    justify-content: stretch;
+  }
+
+  .guest-actions button {
+    flex: 1 0 auto;
+  }
+}

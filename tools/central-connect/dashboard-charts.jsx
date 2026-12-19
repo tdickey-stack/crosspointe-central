@@ -2,6 +2,7 @@ import React, {useEffect, useId, useRef, useState} from 'react';
 import {frequency, length, shift} from './dashboard-model.mjs';
 
 const glyphs = {
+  Registrations: 'M8 5H5a1 1 0 0 0-1 1v15h16V6a1 1 0 0 0-1-1h-3M8 3h8v4H8zM8 14l3 3 5-6',
   Overview: 'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   People: 'M15.5 20v-1.6c0-2.7-2.4-4.4-6.5-4.4s-6.5 1.7-6.5 4.4V20 M12.5 7.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0M16 4a3.5 3.5 0 0 1 0 7M18 14q4 1 3.5 6',
   Reports: 'M3 3v18h18M8 16v-5m5 5V5m5 11V8',

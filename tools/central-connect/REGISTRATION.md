@@ -1,5 +1,17 @@
 # Central Connect · Guest registration preview
 
+## In the offline dashboard
+
+Open **Central Connect Dashboard.html** from the Mac’s Central Connect HTTPS folder. Select **Registrations**. The fictional Planning Center directory, review queue, People, attendance reports and Scoreboard share the same in-memory data. This is a staff demonstration. Use only invented names, reserved example addresses and fictional US 555-01xx numbers. Keep this dashboard off the guest network. Reload to reset the preview.
+
+1. Start in **Needs review**. Select John Smith, compare the two profiles sharing a family email, and link John after checking the differences. That visit now counts. His new phone stays in **Contact updates** until you explicitly approve or decline it. An approval keeps all original contact details. **Return to review** removes the visit’s attribution while retaining approved edits.
+2. Try **Devon Price** for manual reactivation. **Morgan Reed** demonstrates the child-record restriction. **Blair Davis** shares Jordan’s address and needs a decision. **Riley Stone** has a separate email. Search the fictional directory to compare another record. A strong existing match prevents duplicate creation.
+3. Choose **Register guest**. Try **Emery Walsh · New guest** or **Casey Lee · Inactive profile**. Confirm the adult and device statement and the attendance agreement. The two communication choices start unchecked and never send anything. The completion message stays the same for every matching outcome. **Done** returns to the latest submission. Alex Rivera already appears in the dashboard history and is a returning guest here.
+4. Each submission simulates a different phone and a completed visit on the last day selected in Overview. Set its duration in the form. The review queue spans all dates. Qualifying, unresolved registrations stay separate from confirmed attendance. Once linked, the visit follows the common minimum and counts once per adult per day across phones. **View attendance** opens the profile across the full sample. **Stop visit counting** removes the submitted device and visit while preserving prior attendance from other devices.
+5. Check **Activity** for staff decisions. **Simulate outage** pauses directory checks while the guest form stays available. **Resume directory** retries submissions in order. The dashboard and the Mac launchers below share the same fictional matching rules and maintain separate data.
+
+## Separate Mac launchers
+
 Choose one Mac launcher at a time. **Preview-Returns.command** saves fictional data across restarts and simulates a returning phone. **Preview-Registration.command** clears everything on exit and allows custom fictional input. Neither uses a controller, a live directory or any messaging service. The separate HTTPS test at the end of this guide requires approval.
 
 ## Saved returning-phone walkthrough

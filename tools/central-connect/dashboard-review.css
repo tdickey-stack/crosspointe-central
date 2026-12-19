@@ -1,0 +1,180 @@
+/* Offline review shares the dashboard navigation, controls and typography. */
+.reg-count {
+  display: inline-grid; place-items: center; min-width: 19px; height: 19px; padding: 0 5px; border-radius: 12px;
+  background: var(--red); color: white; font-size: 11px; line-height: 1;
+}
+.reg-tools, .reg-tools > div, .reg-change, .reg-more, .reg-log > div {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 12px;
+}
+.reg-tools {margin: -4px 0 20px; border-bottom: 1px solid #d7dde6}
+.reg-tools > div {gap: clamp(14px, 2vw, 32px)}
+#dashboard .reg-tools button[aria-pressed] {
+  padding: 14px 0 16px; font-size: 13px; font-weight: 600; color: var(--muted);
+  position: relative; gap: 8px;
+}
+#dashboard .reg-tools [aria-pressed=true], #dashboard .reg-tools button:hover {color: var(--ink)}
+.reg-tools [aria-pressed=true]::after {content: ''; position: absolute; inset: auto 0 -1px; height: 3px; background: var(--red)}
+.reg-tools b {font-size: 11px; padding: 3px 7px; border-radius: 6px; background: #e7ebf0}
+.reg-tools [aria-pressed=true] b {color: #ae3428; background: #fce4df}
+#dashboard .reg-tools .link {font-weight: 550; color: var(--muted)}
+.reg-tools i {width: 8px; height: 8px; border-radius: 10px; background: #d48a26}
+.reg-tools i.online {background: #269477}
+.reg-layout {display: grid; grid-template-columns: minmax(285px, 1fr) minmax(0, 2.3fr); align-items: start; gap: var(--gap)}
+.reg-layout small, .reg-hint, .reg-reason, .reg-profile {font-size: 12px; line-height: 1.55; color: var(--muted); margin: 0}
+.reg-layout .reg-list {padding: 16px 0 0; overflow: hidden}
+#dashboard .reg-list .search {width: calc(100% - 32px); margin: 0 16px 12px; background: #f8f9fb; box-shadow: none}
+.reg-items {max-height: 490px; overflow-y: auto}
+#dashboard .reg-items button {
+  width: 100%; justify-content: flex-start; text-align: left; padding: 17px 16px;
+  gap: 12px; border-top: 1px solid #edf0f4; border-left: 3px solid transparent;
+}
+#dashboard .reg-items button:hover {background: #fafbfc}
+#dashboard .reg-items [aria-pressed=true] {background: #fff4f1; border-left-color: var(--red)}
+#dashboard .reg-items button:focus-visible {outline-offset: -4px}
+.reg-items button > span + span, .candidates button > span + span {display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere}
+.reg-items b {font-size: 14px; font-weight: 650}
+.reg-items svg {margin-left: auto; color: #96a0ae; flex: none}
+.reg-items [aria-pressed=true] svg {color: var(--link)}
+.reg-initials, .candidates button > span:first-child {
+  display: grid; place-items: center; flex: none; width: 38px; height: 38px; font-weight: 650;
+  font-size: 12px; border-radius: 50%; background: #edf1f7; color: #46587b;
+}
+.reg-items button:nth-child(3n+2) .reg-initials {background: #e1f2ef; color: #256560}
+.reg-items button:nth-child(3n+3) .reg-initials {background: #f1eefd; color: #63569a}
+.reg-items button[aria-pressed=true] .reg-initials {background: #fce1db; color: #ac3326}
+.reg-summary {display: grid; gap: 10px; background: #fafbfc; font-size: 12px; padding: 20px; border-top: 1px solid var(--edge)}
+.reg-summary strong {font-size: 13px; letter-spacing: -.02em}
+.reg-summary span {display: flex; justify-content: space-between; color: var(--muted)}
+.reg-summary b {color: var(--ink)}
+.reg-summary small, .reg-items small {font-size: 11px}
+.reg-items p {padding: 6px 18px; color: var(--muted)}
+.reg-layout .reg-detail {padding: clamp(20px, 2vw, 30px)}
+.reg-detail h2 {margin-top: 3px; font-size: 24px; overflow-wrap: anywhere}
+.reg-detail .line > div {min-width: 0}
+.reg-status {font-size: 11px; font-weight: 650; padding: 6px 11px; border-radius: 20px; color: #13634d; background: #e3f6ed; white-space: nowrap}
+.reg-status.review, .reg-status.pending {background: #fff1d9; color: #865212}
+.reg-status.updates {color: #3956a0; background: #e9efff}
+.reg-status.dismissed {color: var(--muted); background: #eef1f5}
+.reg-detail .reg-reason {margin: 7px 0 18px; font-size: 13px}
+.reg-facts {display: grid; grid-template-columns: 1.1fr .95fr 1.1fr; padding: 16px 0; background: #f5f7fa; border-radius: 10px}
+.reg-facts div {display: grid; padding-inline: 18px; gap: 4px; align-content: start; font-size: 12px}
+.reg-facts div + div {border-left: 1px solid #dde2ea}
+.reg-facts b {font-weight: 650}
+.reg-facts small {font-size: 11px}
+.reg-section {margin: 21px 0 10px; flex-wrap: wrap}
+.reg-section h3 {margin: 0; font-size: 16px; letter-spacing: -.025em; overflow-wrap: anywhere}
+.candidates {display: flex; gap: 10px; flex-wrap: wrap}
+#dashboard .candidates button {
+  flex: 1 1 165px; max-width: 100%; padding: 12px; gap: 12px; text-align: left;
+  justify-content: flex-start; border: 1px solid var(--edge); border-radius: 10px;
+}
+#dashboard .candidates button:hover {border-color: #9bb0c7}
+#dashboard .candidates button[aria-pressed=true] {border-color: #384f73; background: #f5f8fc; box-shadow: inset 0 0 0 .5px #384f73}
+.candidates button[aria-pressed=true] > span:first-child {background: #24334c; color: white}
+.candidates button::after {content: ''; width: 12px; height: 12px; flex: none; margin-left: auto; border: 1px solid #bdc7d5; border-radius: 50%}
+.candidates button[aria-pressed=true]::after {border-color: #24334c; background: #24334c; box-shadow: inset 0 0 0 3px white}
+.candidates button > span + span {gap: 2px; font-size: 13px}
+.candidates small {font-size: 11px}
+.reg-detail .reg-hint {margin-top: 10px}
+.reg-lookup {margin: 8px 0 15px; max-height: 215px; overflow-y: auto}
+#dashboard .reg-lookup input {width: 100%; margin-bottom: 5px; cursor: text}
+#dashboard .reg-lookup button {width: 100%; flex-wrap: wrap; justify-content: flex-start; padding: 10px; text-align: left; font-size: 12px; border-bottom: 1px solid var(--edge); overflow-wrap: anywhere}
+#dashboard .reg-lookup button:hover {background: #eef3f8}
+.reg-detail .compare {table-layout: fixed; text-align: left; border: 1px solid var(--edge); border-spacing: 0; border-collapse: separate; overflow: hidden; border-radius: 10px; margin-top: 16px}
+.reg-detail .compare :is(th,td):nth-child(n) {text-align: left; padding: 11px 14px; white-space: normal; width: auto; overflow-wrap: anywhere; color: var(--ink); font-size: 12px; line-height: 1.55}
+.reg-detail .compare th:first-child {width: 15%; color: var(--muted)}
+.reg-detail .compare thead th:nth-child(n) {color: var(--muted); font-size: 11px; padding-block: 9px}
+.reg-detail .compare :is(th,td) + :is(th,td) {border-left: 1px solid #edf0f4}
+.reg-detail .compare tbody tr {cursor: auto; background: white}
+.compare td span {display: block}
+.reg-match {display: block; font-size: 10px; color: #13634d; font-weight: 650}
+.reg-resolve, .reg-change, .reg-more {margin-top: 18px}
+.reg-resolve .link {margin-left: auto}
+.reg-change {border: 1px solid #dce4f3; background: #f4f7fe; padding: 14px; border-radius: 10px}
+.reg-change > div:first-child {display: grid; gap: 5px; font-size: 13px; overflow-wrap: anywhere; min-width: 0}
+.reg-more {border-top: 1px solid var(--edge); padding-top: 12px}
+#dashboard .reg-more .link:last-child {color: var(--muted); margin-left: auto}
+.reg-profile {display: grid; gap: 3px; margin-top: 10px; overflow-wrap: anywhere}
+.reg-profile button {justify-self: start}
+.reg-log > div {justify-content: flex-start; border-top: 1px solid var(--edge); padding: 15px 0; font-size: 13px; flex-wrap: nowrap}
+.reg-log .caption {margin-bottom: 16px}
+.reg-log > div > :first-child {flex: 0 0 215px; overflow-wrap: anywhere}
+#dashboard .reg-log .link {justify-content: flex-start; text-align: left}
+.reg-warning, .reg-notice {color: #795016; font-size: 12px; border-radius: 9px; background: #fff3df; margin: 12px 0 16px; padding: 13px; line-height: 1.5; overflow-wrap: anywhere}
+.reg-notice {background: #e2f3ee; color: #1d6453}
+.reg-change .reg-warning {margin: 0}
+.reg-empty {text-align: center; color: var(--muted)}
+#dashboard .reg-back {display: none}
+
+@media (min-width: 971px) and (max-width: 1160px) {
+  #dashboard .mast nav button {gap: 5px; font-size: 12px}
+  #dashboard .mast nav {gap: 15px}
+  .mast nav svg {display: none}
+}
+@media (max-width: 970px) {
+  .reg-layout {grid-template-columns: 245px minmax(0, 1fr)}
+  #dashboard .reg-items button {gap: 7px; padding-inline: 11px}
+  .reg-items .reg-initials {width: 32px; height: 32px; font-size: 11px}
+  .reg-detail .compare :is(th,td):nth-child(n) {padding: 9px}
+  .reg-facts div {padding: 0 10px; font-size: 11px}
+  .reg-tools > div {gap: 14px}
+  #dashboard .reg-tools button[aria-pressed] {font-size: 12px}
+  .reg-resolve .link {margin-left: 0}
+}
+@media (max-width: 760px) {
+  #dashboard .mast nav button {gap: 3px; font-size: 11px}
+  #dashboard .mast nav button svg {display: none}
+  .reg-layout {display: block}
+  .reg-layout.has-selection .reg-list, .reg-layout:not(.has-selection) .reg-detail, .reg-empty {display: none}
+  #dashboard .reg-back {display: inline-flex; margin: 0 0 10px}
+  .reg-tools {border: none; gap: 7px; margin-bottom: 10px}
+  .reg-tools > div {width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; background: #e7ecf2; border-radius: 10px}
+  #dashboard .reg-tools button[aria-pressed] {padding: 10px 0; font-size: 11px; gap: 5px; border-radius: 7px}
+  #dashboard .reg-tools button[aria-pressed=true] {background: white; box-shadow: 0 1px 3px #17365719}
+  .reg-tools [aria-pressed=true]::after {display: none}
+  .reg-tools b {padding: 2px 5px}
+  #dashboard .reg-tools .link {margin-left: auto; font-size: 11px}
+  .reg-items {max-height: 410px}
+  .reg-layout .reg-detail {padding: var(--pad)}
+  .reg-detail h2 {font-size: 20px}
+  .reg-detail .reg-reason, .reg-detail .reg-hint {font-size: 12px}
+  .reg-detail .compare :is(th,td):nth-child(n) {font-size: 11px; padding-inline: 7px}
+  .reg-detail .compare th:first-child {width: 19%}
+  .reg-section {gap: 6px}
+  .reg-section h3 {font-size: 15px}
+  .reg-status {font-size: 10px; padding: 6px 9px}
+  .reg-log > div {display: grid; gap: 0}
+  .reg-facts {grid-template-columns: 1fr 1fr; padding: 11px 0}
+  .reg-facts div:last-child {border: none; grid-column: 1/-1; display: flex; align-items: center; gap: 10px; padding-top: 7px}
+  .reg-facts small {font-size: 10px}
+  .reg-change {padding: 10px}
+  .reg-change .actions {gap: 6px}
+  #dashboard .reg-change .control {font-size: 11px; padding-inline: 8px}
+  .reg-resolve {gap: 7px}
+  .reg-resolve .control {flex-grow: 1}
+  .reg-more {flex-wrap: wrap; gap: 6px}
+  .reg-layout .reg-more .link {font-size: 11px}
+}
+@media (max-width: 530px) {
+  #dashboard .mast nav {height: 54px}
+  #dashboard .mast nav button {flex-direction: column; font-size: 10.5px; gap: 4px}
+  #dashboard .mast nav button svg {display: block; width: 16px; height: 16px}
+  .reg-count {position: absolute; top: 2px; left: calc(50% + 10px); font-size: 9px; min-width: 15px; height: 15px; padding-inline: 4px}
+  #dashboard .reg-heading .actions .control {font-size: 11px; gap: 5px}
+  .reg-heading .minimum select {padding-left: 35px; padding-right: 30px}
+  .reg-heading .actions .minimum svg {left: 9px}
+  .reg-heading .actions .minimum svg:last-child {left: auto; right: 8px}
+  .reg-layout .candidates button {flex-basis: 130px}
+  .reg-layout .candidates button > span:first-child {display: none}
+  .reg-layout .reg-detail .compare, .reg-layout .reg-detail .compare tbody {display: block}
+  .reg-layout .reg-detail .compare thead {display: block; background: #f7f8fa}
+  .reg-layout .reg-detail .compare tr {display: grid; grid-template-columns: 1fr 1fr}
+  .reg-detail .compare thead th:first-child {display: none}
+  .reg-detail .compare tbody th:first-child {grid-column: 1/-1; width: 100%; padding-block: 7px 0; font-size: 10px; border-bottom: 0}
+  .reg-detail .compare tbody tr td:nth-child(n) {border-left: none; padding-top: 3px; font-size: 11px}
+}
+@media (max-width: 375px) {
+  #dashboard .mast nav button {font-size: 9px}
+  #dashboard .reg-heading .actions .control {width: 100%}
+  #dashboard .reg-tools button[aria-pressed] {font-size: 10px; gap: 2px}
+}

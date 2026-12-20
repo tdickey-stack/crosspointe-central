@@ -183,7 +183,7 @@ const invitation = {
   id: "Foundations",
   art: "cohort",
   one: "Foundations",
-  two: "Join a cohort",
+  two: "Sign up today",
   lead: "Explore faith together for six weeks.",
   action: "crosspointe.tv/foundations",
 };

@@ -974,6 +974,7 @@ test("Foundations appends two topics while preserving every original set and app
       }
     }
     assert.equal(presets[invite].id, "Foundations");
+    assert.equal(presets[invite].two, "Sign up today");
     assert.match(presets[invite].lead, /six weeks/i);
     assert.equal(presets[invite].action, "crosspointe.tv/foundations");
     assert.equal(presets[followup].id, "After Foundations");

@@ -14,6 +14,7 @@ import {
   supportsHeroLogoTemplate,
   textToLines,
 } from "./templates.js";
+import {CP27_ID, normalizeCollection, presets} from "./cp27-model.js";
 import {planningCenterEventsFromCentralData} from "./planning-center-events.js";
 
 const PROJECT_COLLECTION = "centralStudioProjects";
@@ -117,6 +118,55 @@ export function isScopedProjectAssetPath(path, projectId) {
   if (!cleanPath.startsWith(prefix)) return false;
   const assetName = cleanPath.slice(prefix.length);
   return assetName.length > 0 && !assetName.includes("/");
+}
+
+// Keep upload references separate from the editable settings. Only the Storage
+// lookup for a scoped path may populate a card's runtime image URL.
+function validCollectionPhoto(path, projectId) {
+  return isScopedProjectAssetPath(path, projectId) &&
+    /^[A-Za-z0-9_-]{1,80}[.](jpg|jpeg|png|webp)$/.test(path.split("/").at(-1));
+}
+
+function collectionForCloud(content, projectId) {
+  const {active, format, cards} = normalizeCollection(content);
+  return {
+    active, format,
+    cards: cards.map(({backgroundImage, backgroundImageStoragePath, ...fields}) => {
+      const path = backgroundImageStoragePath || "";
+      if (path && !validCollectionPhoto(path, projectId)) {
+        throw new Error("A collection photo does not belong to this Studio project.");
+      }
+      const settings = JSON.stringify(fields);
+      if (settings.length > 8192) {
+        throw new Error("A collection card exceeds the Studio settings limit.");
+      }
+      return {settings, path};
+    }),
+  };
+}
+
+async function hydrateCollection(content, projectId, storage) {
+  const urls = new Map();
+  const stored = Array.isArray(content.cards) ? content.cards.slice(0, presets.length) : [];
+  const cards = await Promise.all(stored.map(async (card) => {
+    let settings = {};
+    try {
+      const parsed = JSON.parse(card?.settings);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) settings = parsed;
+    } catch {
+      // An unreadable card falls back to its template without blocking the library.
+    }
+    const path = validCollectionPhoto(card?.path, projectId) ? card.path : "";
+    if (path && !urls.has(path)) {
+      urls.set(path, storage.ref(path).getDownloadURL().catch(() => ""));
+    }
+    return {
+      ...settings,
+      backgroundImageStoragePath: path,
+      backgroundImage: path ? await urls.get(path) : "",
+    };
+  }));
+  return normalizeCollection({active: content.active, format: content.format, cards});
 }
 
 function isValidUnsplashReference(content) {
@@ -470,6 +520,7 @@ export function projectForCloud(project, ownerUid) {
     };
   }
   const sourceType =
+    project.templateId !== CP27_ID &&
     isEventTemplateId(project.templateId) &&
     project.sourceType === "planning-center" &&
     /^\d{1,80}$/u.test(String(project.sourceId || "")) &&
@@ -517,11 +568,9 @@ export function projectForCloud(project, ownerUid) {
       : {}),
     ...(!isSocial
       ? {
-          content: eventContentForCloud(
-            project.content || {},
-            project.templateId,
-            project.id,
-          ),
+          content: project.templateId === CP27_ID
+            ? collectionForCloud(project.content || {}, project.id)
+            : eventContentForCloud(project.content || {}, project.templateId, project.id),
         }
       : {}),
   };
@@ -701,7 +750,9 @@ async function hydrateProject(snapshot, storage, shared = false) {
       }
     }
   }
-  if (!content) {
+  if (data.templateId === CP27_ID) {
+    content = await hydrateCollection(cloudContent, snapshot.id, storage);
+  } else if (!content) {
     content =
       data.templateId === "policy-document"
         ? {

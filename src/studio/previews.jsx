@@ -1,3 +1,5 @@
+import {CollectionPreview} from "./cp27-preview.jsx";
+import {CP27_ID} from "./cp27-model.js";
 import React, {
   useCallback,
   useEffect,
@@ -2371,6 +2373,7 @@ export function EventPreview({
 }
 
 export function StudioPreview({project, previewRef}) {
+  if (project?.templateId === CP27_ID) return <CollectionPreview content={project.content} compact />;
   if (!project) return null;
 
   if (isDocumentProject(project)) {

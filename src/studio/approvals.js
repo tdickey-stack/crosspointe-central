@@ -1,3 +1,4 @@
+import {CP27_ID, collectionSource} from "./cp27-model.js";
 import {getSocialProjectSlides, isSocialTemplateId} from "./templates.js";
 import {studioArtworkFingerprints} from "./approval-status-model.js";
 
@@ -42,6 +43,7 @@ export function parseApprovalReviewers(value) {
 }
 
 export function studioApprovalSources(project, caption = "") {
+  if (project?.templateId === CP27_ID) return [collectionSource(project.content)];
   const slides = isSocialTemplateId(project?.templateId) ? getSocialProjectSlides(project) : [{id: "primary"}];
   return [
     ...slides.map((slide, index) => ({key: slide.id, type: "image", label: slides.length > 1 ? `Slide ${index + 1}` : "Graphic"})),
@@ -171,7 +173,9 @@ export function createStudioApprovalHandoff({
           ...source, file, itemId: item?.id, expectedVersion: item?.currentVersion,
           createId: newActionId(), completeId: newActionId(), fingerprint: digest,
           ...(source.type === "image" && artworkFingerprints[source.key] ? {artworkFingerprint: artworkFingerprints[source.key]} : {}),
-          title: item?.title || itemTitle(draftTitle, source.type === "copy" ? " — Caption" : files.length > 1 ? ` — Slide ${index + 1}` : ""),
+          title: item?.title || (projectSnapshot.templateId === CP27_ID
+            ? itemTitle(draftTitle, " — " + source.label)
+            : itemTitle(draftTitle, source.type === "copy" ? " — Caption" : files.length > 1 ? ` — Slide ${index + 1}` : "")),
           unchanged,
           refreshArtwork: Boolean(unchanged && source.type === "image" && artworkFingerprints[source.key] && item.studioSource.artworkFingerprint !== artworkFingerprints[source.key]),
           existingAssetIds: item?.versions.find(version => version.version === item.currentVersion)?.assetIds,

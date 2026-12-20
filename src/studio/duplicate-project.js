@@ -1,4 +1,5 @@
 import {isScopedProjectAssetPath} from "./persistence.js";
+import {CP27_ID} from "./cp27-model.js";
 import {LEGACY_POLICY_TEMPLATE_ID, migrateLegacyStudioProject} from "./templates.js";
 
 const COPY_SUFFIX = " (Copy)";
@@ -72,6 +73,13 @@ function collectProjectImages(copy, sourceId, cloud) {
         onCopied?.();
       },
     });
+  }
+
+  if (copy.templateId === CP27_ID) {
+    for (const card of copy.content.cards) {
+      collect(card, "backgroundImageStoragePath", "backgroundImage", "background");
+    }
+    return images;
   }
 
   for (const content of [copy.content, ...(copy.carouselSlides || []).map((slide) => slide.content)]) {

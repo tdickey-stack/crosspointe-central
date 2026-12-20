@@ -1,10 +1,12 @@
+import {CP27_ID} from "../src/studio/cp27-model.js";
+import {createStudioProject} from "../src/studio/templates.js";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
 import test from "node:test";
-import {createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalsAccess, studioApprovalMappings} from "../src/studio/approvals.js";
+import {studioApprovalSources, createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalsAccess, studioApprovalMappings} from "../src/studio/approvals.js";
 import {createApprovalsService} from "../functions/approvals/service.js";
 import {memoryStore} from "../functions/approvals/testing/memory-store.js";
-import {studioArtworkFingerprints, studioApprovalStatus} from "../src/studio/approval-status-model.js";
+import {packagesForArtwork, studioArtworkFingerprints, studioApprovalStatus} from "../src/studio/approval-status-model.js";
 
 const pngBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6n0AAAAAASUVORK5CYII=", "base64");
 const owner = {uid: "owner", email: "owner@example.com", name: "Owner", canCreate: true, guest: false};
@@ -495,4 +497,33 @@ test("identical rendered artwork refreshes comparison metadata without extra ver
   assert.equal(pkg.studioItems[0].currentVersion, 1);
   assert.equal(studioApprovalStatus(next, pkg, await studioArtworkFingerprints(next)).editedCount, 0);
   assert.equal(f.calls.filter(call => call.action === "saveStudioItems").at(-1).fields.entries[0].refreshArtwork, true);
+});
+
+test("2027 review items and request defaults follow the selected announcement, set and size", async () => {
+  const f = fixture();
+  const draft = createStudioProject(CP27_ID, 5);
+  const original = structuredClone(draft);
+  const first = await f.create({project: draft}).run();
+  const [source] = studioApprovalSources(draft);
+  const pkg = (await f.service.get(owner, first.packageId)).package;
+  assert.equal(pkg.items.length, 1);
+  assert.equal(pkg.items[0].studioSource.key, source.key);
+  assert.match(pkg.items[0].title, /Men · Next Steps · Screen/);
+  const unchanged = await studioArtworkFingerprints(original);
+  draft.content.cards[10].one = "A different set";
+  draft.content.cards[5].crops.Square = {px: 0.7, py: 0.6, zoom: 2};
+  assert.deepEqual(await studioArtworkFingerprints(draft), unchanged);
+  draft.content.format = "Story";
+  assert.deepEqual(studioApprovalMappings(draft, pkg), {"cp27-5-story": null});
+  const story = await f.create({project: draft}).run();
+  const linked = (await f.service.list(owner, {studioProjectId: draft.id})).packages;
+  assert.deepEqual(packagesForArtwork(original, linked).map(p => p.id), [first.packageId]);
+  assert.deepEqual(packagesForArtwork(draft, linked).map(p => p.id), [story.packageId]);
+  draft.content.active = 10;
+  assert.deepEqual(packagesForArtwork(draft, linked), []);
+  const [summary] = packagesForArtwork(original, linked);
+  assert.equal(studioApprovalStatus(original, summary, unchanged).status, "draft");
+  original.content.cards[5].one = "Edited";
+  assert.equal(studioApprovalStatus(original, summary, await studioArtworkFingerprints(original)).status, "unsubmitted_changes");
+  assert.equal(f.events().length, 0);
 });

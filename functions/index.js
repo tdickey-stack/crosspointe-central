@@ -150,6 +150,7 @@ import {onRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {info as logInfo} from "firebase-functions/logger";
 import {defineSecret} from "firebase-functions/params";
+import {createSermonWebhook} from "./conversations/sermon-webhook.js";
 
 import {mergePreviewSingletonPayload} from "./preview-publish.js";
 import {buildCalendarSourceCacheId} from "./calendar-source-cache.js";
@@ -2340,6 +2341,22 @@ export const nextStepsEvaluateSubmission = onDocumentWritten({
     await nextStepsRuntime.evaluate(event.params.submissionId);
   }
 });
+
+const sermonPageToken = defineSecret("SERMON_META_PAGE_TOKEN");
+const sermonAppSecret = defineSecret("SERMON_META_APP_SECRET");
+const sermonVerifyToken = defineSecret("SERMON_META_VERIFY_TOKEN");
+
+export const centralSermonWebhook = onRequest({
+  region: "us-central1",
+  invoker: "public",
+  maxInstances: 2,
+  secrets: [sermonAppSecret, sermonVerifyToken, sermonPageToken],
+}, createSermonWebhook({
+  db: firestore,
+  pageToken: () => sermonPageToken.value(),
+  appSecret: () => sermonAppSecret.value(),
+  verifyToken: () => sermonVerifyToken.value(),
+}));
 
 export const planningCenterPlannerWebhook = onRequest(
     {

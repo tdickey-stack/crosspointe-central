@@ -143,6 +143,9 @@ jobs:
       - name: Test keyword workflows and pilot delivery
         run: ./node_modules/.bin/firebase emulators:exec --project demo-next-steps --only firestore "node --test functions/next-steps/*.test.js functions/planner/pco-form-webhook.test.js"
 
+      - name: Test SERMON webhook, replay protection and release settings
+        run: ./node_modules/.bin/firebase emulators:exec --project demo-sermon --only firestore "node --test functions/conversations/*.test.js test/sermon-release.test.mjs"
+
       - name: Test approval access and workflow
         run: pnpm run test:approvals-rules
 
@@ -223,6 +226,9 @@ jobs:
 
       - name: Preserve deployed Creative reporting source settings
         run: node functions/scripts/prepare-creative-release.mjs
+
+      - name: Preserve SERMON filters with automatic replies off
+        run: node functions/scripts/prepare-sermon-release.mjs
 
       # Explicitly accept retries for these idempotent outbox triggers only.
       # Keep --force away from broad deploys and function deletions.

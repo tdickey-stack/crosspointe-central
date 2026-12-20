@@ -53,6 +53,8 @@
   padding:4px;gap:2px;
   box-shadow:0 5px 18px #18181b09;
 }
+.cp27-browser .cp27-options {max-width:100%;flex-wrap:wrap;border-radius:20px;}
+.cp27-copy .cp27-dates {grid-column:1/-1;justify-self:start;}
 .cp27-options button {
   display:inline-flex; align-items:center; gap:6px; background:none;
   font-size:.7rem; font-weight:720;
@@ -95,7 +97,7 @@
 .cp27-tray .cp27-row {font-size:.69rem;font-weight:650;color:#63636b;}
 .cp27-strip {
   display:grid; gap:clamp(8px,1.1vw,24px);
-  grid-template-columns:repeat(5,minmax(0,1fr));
+  overflow-x:auto; grid-auto-flow:column; grid-auto-columns:minmax(95px,1fr);
   padding:9px 5px 4px;
   position:relative;
 }
@@ -165,7 +167,7 @@
   .cp27-canvas {display:flex;flex-direction:column;gap:16px;padding:16px;}
   .cp27-stage {max-height:51vh;min-height:160px;}
   .cp27-stage .cp27-art {max-height:51vh;}
-  .cp27-strip {overflow-x:auto;grid-template-columns:repeat(5,minmax(105px,1fr));}
+  .cp27-strip {grid-auto-columns:minmax(105px,1fr);}
   .cp27-inspector {border:0;overflow:visible;padding:22px 6vw 42px;}
   .cp27-dialog.is-compare > div {padding:20px;}
   .cp27-dialog .cp27-browser>.cp27-row {padding-right:0;}
@@ -179,6 +181,10 @@
   .cp27-options button {padding:8px 12px;}
   .cp27-dialog .cp27-options button {padding:8px;}
   .cp27-editor .studio-event-editor-actions .studio-button {padding-inline:8px;}
+}
+@media (max-width:390px) {
+  .cp27-browser .cp27-options {justify-content:center;}
+  .cp27-browser .cp27-options button {padding:9px clamp(4px,calc(10vw - 28px),10px);}
 }
 .cp27-local {display:flex; align-items:center; gap:10px; padding:8px 18px; background:var(--studio-surface);border-bottom:1px solid var(--studio-line);font-size:.69rem;color:#5c5c64;}
 .cp27-local .studio-approval-badge {background:#e5f5ef;color:#216149; white-space:nowrap;}

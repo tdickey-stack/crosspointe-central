@@ -187,12 +187,13 @@ export async function renderArtwork(design, format) {
   const square = format === "Square";
   const story = format === "Story";
   const cover = d.art === "cover";
+  const cohort = d.art === "cohort";
   const poster = d.art === "poster";
   const block = d.art === "block";
-  const condensed = (cover || poster) && d.face === "condensed";
+  const condensed = (cover || poster || cohort) && d.face === "condensed";
 
   const [photo, mark, texture, montserrat, barlow] = await Promise.all([
-    cover || poster || d.art === "photo" ? photoSource(d) : null,
+    cover || poster || cohort || d.art === "photo" ? photoSource(d) : null,
     d.plate ? null : asset(`logo-${p.logo}.png`),
     d.grain !== false ? asset("texture.jpg") : null,
     asset("Montserrat-VariableFont_wght.ttf", "Montserrat", "100 900"),
@@ -227,7 +228,80 @@ export async function renderArtwork(design, format) {
     return `<g clip-path="url(#PhotoArea)">${img}</g>`;
   }
 
-  if (cover || poster) {
+  if (cohort) {
+    const x = wide ? 96 : 70;
+    const accent = red ? "#fff8ec" : d.color === "Wine" ? p.tint : p.accent;
+    const emphasis = d.color === "Paper" || d.color === "Blush" ? "#aa2523" : accent;
+    const seam = square ? 430 : story ? 905 : 592;
+    const markY = wide ? 86 : seam + 36;
+    if (wide) {
+      art += clippedPhoto(path("M1074 0H1920V730L954 816Z", "#fff"), 954, 0, 966, 816);
+    } else {
+      art += clippedPhoto(
+        path("M0 0H1080V" + (seam - 98) + "L0 " + seam + "Z", "#fff"),
+        0,
+        0,
+        1080,
+        seam,
+      );
+    }
+    // Six strokes, one for each week of Foundations.
+    for (let i = 0; i < 6; i++) {
+      const left = (wide ? 1488 : 787) + i * (wide ? 55 : 34);
+      art += path(
+        "M" + left + " " + (wide ? 857 : markY) + (wide ? "h36l-18 90h-36Z" : "h22l-11 54h-22Z"),
+        accent,
+      );
+    }
+    ink += logo(x, markY + 3, wide ? 306 : 246);
+    const center = wide ? 490 : square ? 703 : story ? 1229 : 905;
+    const limit = square ? (condensed ? 170 : 140) : condensed ? 218 : 156;
+    const span = wide ? 826 : 938;
+    if (d.id === "After Foundations" && !single) {
+      const headlineSize = square ? 133 : 158;
+      ink += label(a, "Series", x, center - (square ? 62 : 78), wide ? 56 : 50, span, 750, 0.048);
+      if (wide && !condensed) {
+        ink += label(
+          lines[1],
+          "Title-2",
+          x,
+          center + 91,
+          headlineSize,
+          span,
+          820,
+          -0.054,
+          false,
+          emphasis,
+          0.9,
+        );
+      } else {
+        ink += text.headline(
+          ["", condensed ? b : lines[1]],
+          condensed,
+          x,
+          center + 46,
+          span,
+          condensed ? limit : headlineSize,
+          emphasis,
+        );
+      }
+    } else {
+      ink += text.headline(condensed ? [a, b] : lines, condensed, x, center, span, limit, emphasis);
+    }
+    const bottom = wide ? 960 : square ? 997 : story ? 1648 : 1255;
+    const area = wide ? 1070 : 940;
+    ink += label(
+      d.lead,
+      "Invitation",
+      x,
+      bottom - (d.action ? (square ? 61 : 74) : 0),
+      wide ? 43 : square ? 38 : 43,
+      area,
+      530,
+      -0.017,
+    );
+    ink += label(d.action, "Response", x, bottom, wide ? 53 : square ? 45 : 50, area, 760, -0.021);
+  } else if (cover || poster) {
     const dark = d.color === "Charcoal" || d.color === "Wine";
     const field = d.color === "Charcoal" ? "#17191c" : d.color === "Wine" ? "#4b1925" : p.bg;
     const accent = red ? "#27272a" : d.color === "Wine" ? "#fac8c3" : "#ef3e2d";
@@ -546,7 +620,7 @@ export async function renderArtwork(design, format) {
   if (texture) {
     const tile = image(texture, 0, 0, 480, 480, "Texture");
     defs += `<pattern id="Grain" patternUnits="userSpaceOnUse" width="480" height="480">${tile}</pattern>`;
-    const opacity = cover || poster ? 0.048 : d.art === "photo" ? 0.055 : 0.11;
+    const opacity = cover || poster || cohort ? 0.048 : d.art === "photo" ? 0.055 : 0.11;
     grain = `<g opacity="${opacity}">${rect("url(#Grain)")}</g>`;
   }
   const fonts = d.plate ? "" : `<style>${montserrat}${barlow}</style>`;

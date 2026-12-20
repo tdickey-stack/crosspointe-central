@@ -946,8 +946,12 @@ service cloud.firestore {
     // Fixed-order collection. The client normalizes each card's text and crop
     // settings. Storage references are validated separately for every card.
     function validCollectionCard(card, photoPattern) {
-      return card.keys().hasOnly(["settings", "path"]) &&
-        card.settings.size() <= 8192 && card.settings.matches("^[{].*[}]$") &&
+      // Check both named entries and their count without building 21 key sets.
+      // Combine the braces and size check to stay within the rule expression
+      // budget. RE2 limits each repeat to 1,000. Eight optional 900-character
+      // blocks plus 0–990 characters and the braces allow up to 8,192.
+      return card.size() == 2 &&
+        card.settings.matches("^[{](.{900})?(.{900})?(.{900})?(.{900})?(.{900})?(.{900})?(.{900})?(.{900})?.{0,990}[}]$") &&
         card.path.matches(photoPattern);
     }
 
@@ -955,9 +959,9 @@ service cloud.firestore {
       let photoPattern = "^(studio-projects/" + projectId + "/[A-Za-z0-9_-]{1,80}[.](jpg|jpeg|png|webp))?$";
       let cards = content.cards;
       return content is map && content.keys().hasOnly(["active", "format", "cards"]) &&
-        content.active is int && content.active >= 0 && content.active < 15 &&
+        cards is list && cards.size() in [15, 21] &&
+        content.active is int && content.active >= 0 && content.active < cards.size() &&
         content.format in ["Screen", "Portrait", "Square", "Story"] &&
-        cards is list && cards.size() == 15 &&
         validCollectionCard(cards[0], photoPattern) &&
         validCollectionCard(cards[1], photoPattern) &&
         validCollectionCard(cards[2], photoPattern) &&
@@ -972,7 +976,18 @@ service cloud.firestore {
         validCollectionCard(cards[11], photoPattern) &&
         validCollectionCard(cards[12], photoPattern) &&
         validCollectionCard(cards[13], photoPattern) &&
-        validCollectionCard(cards[14], photoPattern);
+        validCollectionCard(cards[14], photoPattern) &&
+        // Older Studio builds may still edit a 15-card project. Once upgraded,
+        // never let a stale client discard the six appended designs.
+        (cards.size() == 15 ?
+          (resource == null || resource.data.content.cards.size() == 15) :
+          validCollectionCard(cards[15], photoPattern) &&
+          validCollectionCard(cards[16], photoPattern) &&
+          validCollectionCard(cards[17], photoPattern) &&
+          validCollectionCard(cards[18], photoPattern) &&
+          validCollectionCard(cards[19], photoPattern) &&
+          validCollectionCard(cards[20], photoPattern)
+        );
     }
 
     function validLegacyStudioProject(data, projectId) {

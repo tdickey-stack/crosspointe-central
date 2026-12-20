@@ -865,7 +865,7 @@ export const TEMPLATE_CATALOG = [
     shortName: "2027 CrossPointe",
     formats: ["16:9", "4:5", "1:1", "9:16"],
     status: "Collection",
-    description: "Five recurring announcements in Everyday, Men and Women sets.",
+    description: "Seven recurring announcements including Foundations, in Everyday, Men and Women sets.",
   },
 ];
 

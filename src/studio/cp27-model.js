@@ -1,7 +1,17 @@
-// The card order is part of the saved project format. Keep a topic at the same
-// position in each set so a set change preserves the selected announcement.
+// These numbers are stable storage and approval IDs. Append new designs rather
+// than inserting them into an existing set, even when the display order changes.
 export const CP27_ID = "crosspointe-2027";
-export const TOPICS = 5;
+export const foundationRows = [
+  [15, 16, 17],
+  [18, 19, 20],
+];
+export const topicRows = [[0, 5, 10], [1, 6, 11], [2, 7, 12], [3, 8, 13], [4, 9, 14], ...foundationRows];
+const setColumn = (index) => topicRows.find((row) => row.includes(index)).indexOf(index);
+export function setCards(index) {
+  const column = setColumn(index);
+  return topicRows.map((row) => row[column]);
+}
+export const changeSet = (index, column) => topicRows.find((row) => row.includes(index))[column];
 const presets = [
   {
     id: "Next Steps",
@@ -169,7 +179,31 @@ const variants = [
     face: "standard",
   },
 ];
-presets.push(...variants);
+const invitation = {
+  id: "Foundations",
+  art: "cohort",
+  one: "Foundations",
+  two: "Join a cohort",
+  lead: "Explore faith together for six weeks.",
+  action: "crosspointe.tv/foundations",
+};
+const continuation = {
+  id: "After Foundations",
+  art: "cohort",
+  one: "After Foundations",
+  two: "Keep meeting?",
+  lead: "Your cohort can become a Pointe Group.",
+  action: "Talk privately with your facilitator.",
+};
+presets.push(
+  ...variants,
+  {...invitation, color: "Paper", face: "condensed", photo: 18},
+  {...invitation, color: "Charcoal", face: "condensed", photo: 15, mono: true},
+  {...invitation, color: "Blush", face: "standard", photo: 2},
+  {...continuation, color: "Red", face: "condensed", photo: 19, mono: true},
+  {...continuation, color: "Paper", face: "condensed", photo: 7},
+  {...continuation, color: "Wine", face: "standard", photo: 11},
+);
 const photoNames = [
   "Embrace",
   "Greeting at the doors",
@@ -189,11 +223,19 @@ const photoNames = [
   "Conversation",
   "Workshop",
   "Table conversation",
+  "Group discussion",
+  "Around the room",
 ];
 function cropDefaults(d, f) {
   const wide = f === "Screen";
   const i = d.photo;
   if (d.custom || d.backgroundImageStoragePath || d.backgroundImage) return {px: 0.5, py: 0.5, zoom: 1};
+  if (d.art === "cohort")
+    return {
+      px: wide ? ({18: 0.41, 15: 0.47, 2: 0.52, 19: 0.6, 7: 0.82, 11: 0.15}[i] ?? 0.5) : 0.5,
+      py: wide ? 0.4 : ({18: 0.32, 15: 0.23, 2: 0.5, 19: 0.33, 7: 0.2, 11: 0.05}[i] ?? 0.4),
+      zoom: 1,
+    };
   if (d.art === "photo")
     return {
       px: wide ? ([0.29, 0, 1, 1, 0.24][i] ?? 0.5) : 0.5,
@@ -271,9 +313,10 @@ export const layouts = {
   photo: "Photo split",
   cover: "Full photo",
   poster: "Angled poster",
+  cohort: "Cohort",
 };
-export const usesPhoto = (card) => ["photo", "cover", "poster"].includes(card.art);
-export const setName = (index) => sets[Math.floor(index / TOPICS)];
+export const usesPhoto = (card) => ["photo", "cover", "poster", "cohort"].includes(card.art);
+export const setName = (index) => sets[setColumn(index)];
 export const thumb = (index) => "/studio-assets/cp27/thumb-" + index + ".jpg";
 export const copyLimits = {one: 38, two: 38, lead: 72, action: 72};
 const indexIn = (value, list) => Number.isInteger(value) && value >= 0 && value < list.length;

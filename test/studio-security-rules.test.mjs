@@ -1231,6 +1231,82 @@ test("an admin can expand a saved portrait cover to four slides and a teammate c
   }
 });
 
+test("CrossPointe 2027 validates project-scoped uploads on every appended design", async () => {
+  const db = environment.authenticatedContext("owner").firestore();
+  const ref = db.doc("centralStudioProjects/all-designs");
+  const cards = Array.from({length: 21}, (_, index) => ({
+    settings: "{}", path: `studio-projects/${ref.id}/photo-${index}.png`,
+  }));
+  const settingsAtLength = length => JSON.stringify({text: "x".repeat(length - '{"text":""}'.length)});
+  cards[19].settings = settingsAtLength(8192);
+  const content = {cards, format: "Screen", active: 0};
+  const data = {...projectPayload(), templateId: CP27_ID, content};
+  await assertSucceeds(ref.set(data));
+  await assertFails(ref.update({
+    "content.cards": cards.with(19, {...cards[19], settings: settingsAtLength(8193)}),
+    revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  }));
+  for (let index = 15; index <= 20; index++) {
+    const invalid = cards.with(index, {settings: "{}", path: "studio-projects/another/photo.png"});
+    await assertFails(ref.update({
+      "content.cards": invalid, revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+  }
+  await assertSucceeds(ref.update({
+    "content.active": 20, revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  }));
+});
+
+test("CrossPointe 2027 accepts legacy saves and upgrades without losing earlier artwork", async () => {
+  const context = environment.authenticatedContext("owner");
+  const firestore = context.firestore();
+  const storage = context.storage();
+  const cloud = createStudioCloud({auth: {}, firestore, storage, user: {uid: "owner"}});
+  const project = createStudioProject(CP27_ID, 14);
+  const reference = firestore.doc(`centralStudioProjects/${project.id}`);
+  const legacy = projectForCloud(project, "owner");
+  legacy.content.cards = legacy.content.cards.slice(0, 15);
+  legacy.content.format = "Story";
+  const timestamp = firebase.firestore.FieldValue.serverTimestamp();
+  await assertSucceeds(reference.set({...legacy, createdAt: timestamp, updatedAt: timestamp}));
+  const photo = storage.ref(`studio-projects/${project.id}/original.png`);
+  await photo.put(new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"});
+  legacy.content.cards[2] = {
+    settings: JSON.stringify({one: "Original", crops: {Story: {px: 0.2, py: 0.4, zoom: 1.8}}}),
+    path: photo.fullPath,
+  };
+  await assertSucceeds(reference.update({content: legacy.content, revision: 2, updatedAt: timestamp}));
+  await assertFails(reference.update({"content.active": 15, revision: 3, updatedAt: timestamp}));
+
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const opened = await cloud.loadProject(project.id);
+    assert.equal(opened.content.active, 14);
+    assert.equal(opened.content.format, "Story");
+    assert.equal(opened.content.cards.length, 21);
+    assert.deepEqual(opened.content.cards.slice(15), project.content.cards.slice(15));
+    assert.equal(opened.content.cards[2].backgroundImage, await photo.getDownloadURL());
+    assert.equal((await reference.get()).data().content.cards.length, 15);
+    opened.content.active = 15;
+    opened.content.cards[15].one = "New cohort";
+    await cloud.saveProject(opened);
+    const upgraded = (await reference.get()).data();
+    assert.equal(upgraded.content.cards.length, 21);
+    assert.equal(upgraded.revision, 3);
+    await assertFails(reference.update({content: legacy.content, revision: 4, updatedAt: timestamp}));
+    const reopened = await cloud.loadProject(project.id);
+    assert.equal(reopened.content.active, 15);
+    assert.equal(reopened.content.cards[15].one, "New cohort");
+    assert.equal(reopened.content.cards[2].one, "Original");
+    assert.deepEqual(reopened.content.cards[2].crops.Story, {px: 0.2, py: 0.4, zoom: 1.8});
+    assert.equal(reopened.content.cards[2].backgroundImageStoragePath, photo.fullPath);
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects invalid collection writes", async () => {
   const context = environment.authenticatedContext("owner");
   const firestore = context.firestore();
@@ -1251,16 +1327,16 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
     await alternate.put(bytes, {contentType: "image/png"});
     const url = await photo.getDownloadURL();
     const alternateUrl = await alternate.getDownloadURL();
-    original.content.active = 14;
+    original.content.active = 20;
     original.content.cards.forEach((card, index) => {
       for (const [field, limit] of Object.entries(copyLimits)) {
         card[field] = String(index).padEnd(limit, "x");
       }
       card.plate = index % 2 === 0;
-      card.backgroundImageStoragePath = index === 0 ? alternate.fullPath : photo.fullPath;
-      card.backgroundImage = index === 0 ? alternateUrl : url;
+      card.backgroundImageStoragePath = index === 19 ? alternate.fullPath : photo.fullPath;
+      card.backgroundImage = index === 19 ? alternateUrl : url;
       Object.keys(formats).forEach((format, i) => {
-        card.crops[format] = {px: index / 14, py: i / 3, zoom: 2.7};
+        card.crops[format] = {px: index / 20, py: i / 3, zoom: 2.7};
       });
     });
     let current = original;
@@ -1269,7 +1345,7 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
       await cloud.saveProject(current);
       current = await cloud.loadProject(id);
       assert.equal(current.content.format, format);
-      assert.equal(current.content.active, 14);
+      assert.equal(current.content.active, 20);
       assert.deepEqual(current.content.cards, original.content.cards);
     }
     await environment.withSecurityRulesDisabled(async admin => {
@@ -1282,34 +1358,45 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
       auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
     });
     const draft = await shared.loadProject(id);
-    draft.content.cards[1].one = "Edited by another Studio member";
+    assert.equal(draft.content.cards[19].backgroundImage, alternateUrl);
+    draft.content.cards[19].one = "Edited by another Studio member";
     await shared.saveProject(draft);
     current = await cloud.loadProject(id);
-    assert.equal(current.content.cards[1].one, draft.content.cards[1].one);
+    assert.equal(current.content.cards[19].one, draft.content.cards[19].one);
     const data = (await reference.get()).data();
     assert.equal(data.schemaVersion, 1);
     assert.equal(data.sourceType, "manual");
-    assert.equal(data.content.cards.length, 15);
+    assert.equal(data.content.cards.length, 21);
+    const outsider = environment.authenticatedContext("other");
+    const otherProject = outsider.firestore().doc(reference.path);
+    await assertFails(otherProject.get());
+    await assertFails(otherProject.update({
+      "content.active": 19, revision: data.revision + 1,
+      updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    }));
+    await assertFails(outsider.storage().ref(alternate.fullPath).getDownloadURL());
     assert.ok(!JSON.stringify(data).includes(url));
     const foreign = "studio-projects/someone-else/photo.png";
     const invalid = structuredClone(current);
-    invalid.content.cards[0].backgroundImageStoragePath = foreign;
+    invalid.content.cards[19].backgroundImageStoragePath = foreign;
     assert.throws(() => projectForCloud(invalid, user.uid), /does not belong/);
     await assert.rejects(duplicateStudioProject(invalid, {user, cloud, storage}), /does not belong/);
 
     const changeLast = (changes) => [
-      ...data.content.cards.slice(0, 14),
-      {...data.content.cards[14], ...changes},
+      ...data.content.cards.slice(0, 20),
+      {...data.content.cards[20], ...changes},
     ];
     for (const changes of [
-      {"content.cards": data.content.cards.slice(0, 14)},
+      ...[14, 16, 17, 18, 19, 20].map(count => ({
+        "content.active": 0, "content.cards": data.content.cards.slice(0, count),
+      })),
       {"content.cards": [...data.content.cards, data.content.cards[0]]},
       {"content.cards": changeLast({path: foreign})},
       {"content.cards": changeLast({path: `studio-projects/${id}/nested/file.png`})},
       {"content.cards": changeLast({path: "https://example.com/photo.png"})},
       {"content.cards": changeLast({settings: JSON.stringify({text: "x".repeat(8192)})})},
       {"content.cards": changeLast({backgroundImage: url})},
-      {"content.active": 15}, {"content.active": 0.5}, {"content.format": "Banner"},
+      {"content.active": 21}, {"content.active": 0.5}, {"content.format": "Banner"},
       {"content.unexpected": true}, {sourceType: "planning-center"},
       {sourceId: "123"},
     ]) {
@@ -1326,9 +1413,9 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
     const paths = new Set(reopened.content.cards.map(card => card.backgroundImageStoragePath));
     assert.equal(paths.size, 2);
     assert.ok([...paths].every(path => path.startsWith(`studio-projects/${copy.id}/`)));
-    const first = reopened.content.cards[0];
-    assert.deepEqual(new Uint8Array(await (await fetch(first.backgroundImage)).arrayBuffer()), bytes);
-    assert.deepEqual(first.crops, original.content.cards[0].crops);
+    const inactive = reopened.content.cards[19];
+    assert.deepEqual(new Uint8Array(await (await fetch(inactive.backgroundImage)).arrayBuffer()), bytes);
+    assert.deepEqual(inactive.crops, original.content.cards[19].crops);
 
     // Settings are untrusted. Neither a URL nor a path inside the JSON may
     // override the separately validated Storage reference on hydration.
@@ -1339,7 +1426,7 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
       })}),
       revision: data.revision + 1, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
     });
-    const last = (await cloud.loadProject(id)).content.cards[14];
+    const last = (await cloud.loadProject(id)).content.cards[20];
     assert.equal(last.backgroundImage, "");
     assert.equal(last.backgroundImageStoragePath, "");
     assert.equal(last.one, "Reloaded");

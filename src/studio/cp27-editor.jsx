@@ -11,13 +11,17 @@ import {
   sets,
   setName,
   thumb,
-  TOPICS,
+  changeSet,
+  foundationRows,
+  setCards,
+  topicRows,
   usesPhoto,
 } from "./cp27-model.js";
 import {CollectionPreview} from "./cp27-preview.jsx";
 import {createLatestRequest, readStudioImage} from "./uploads.js";
 import "./cp27.css";
 
+const winterDates = "Six Wednesdays, Feb 10 – Mar 17, 2027";
 const titleFields = {
   one: "First line",
   two: "Second line",
@@ -75,9 +79,18 @@ function CardButton({index, selected, onPick, disabled, compact = false}) {
 }
 
 export function CollectionBrowser({disabled, onPick, selected}) {
-  const [filter, setFilter] = useState("all");
   const comparing = selected !== undefined;
-  const indices = Array.from({length: TOPICS}, (_, i) => sets.map((_, j) => i + TOPICS * j)).flat();
+  const [filter, setFilter] = useState(() =>
+    !comparing && new URLSearchParams(window.location.search).get("topic") === "foundations"
+      ? "foundations"
+      : "all",
+  );
+  const indices =
+    filter === "foundations"
+      ? foundationRows.flat()
+      : filter === "all"
+        ? topicRows.flat()
+        : topicRows.map((row) => row[sets.indexOf(filter)]);
   return (
     <section className="cp27-browser" aria-label="2027 CrossPointe collection">
       <div className="cp27-row">
@@ -86,28 +99,34 @@ export function CollectionBrowser({disabled, onPick, selected}) {
           <p>
             {comparing
               ? "Choose an original design to open your working version."
-              : "15 designs for recurring announcements. Each opens in four sizes."}
+              : filter === "foundations"
+                ? "Invite people to a six-week cohort or help them continue as a Pointe Group."
+                : presets.length + " designs for recurring announcements. Each opens in four sizes."}
           </p>
         </div>
         <Segments
           label="Filter sets"
-          options={{all: "All sets", Everyday: "Everyday", Men: "Men", Women: "Women"}}
+          options={{
+            all: "All sets",
+            Everyday: "Everyday",
+            Men: "Men",
+            Women: "Women",
+            foundations: "Foundations",
+          }}
           value={filter}
           onChange={setFilter}
         />
       </div>
       <div className="cp27-grid">
-        {indices
-          .filter((i) => filter === "all" || filter === setName(i))
-          .map((i) => (
-            <CardButton
-              key={i}
-              index={i}
-              selected={comparing ? i === selected : undefined}
-              onPick={onPick}
-              disabled={disabled}
-            />
-          ))}
+        {indices.map((i) => (
+          <CardButton
+            key={i}
+            index={i}
+            selected={comparing ? i === selected : undefined}
+            onPick={onPick}
+            disabled={disabled}
+          />
+        ))}
       </div>
     </section>
   );
@@ -330,7 +349,8 @@ export function CollectionEditor({
   const {content} = project;
   const {active, format, cards} = content;
   const card = cards[active];
-  const start = active - (active % TOPICS);
+  const indices = setCards(active);
+  const defaultLead = presets[active].lead;
   const [width, height] = formats[format];
   const [resetKey, setResetKey] = useState(0);
   const strip = useRef(null);
@@ -348,11 +368,18 @@ export function CollectionEditor({
       ...(project.name === currentName ? {name: cards[index].id + " · " + setName(index)} : {}),
     });
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = strip.current;
     const selected = el.querySelector("[aria-pressed=true]");
-    if (selected && el.scrollWidth > el.clientWidth)
-      el.scrollLeft = selected.offsetLeft - (el.clientWidth - selected.offsetWidth) / 2;
+    function revealSelection() {
+      if (selected && el.scrollWidth > el.clientWidth)
+        el.scrollLeft = selected.offsetLeft - (el.clientWidth - selected.offsetWidth) / 2;
+    }
+    revealSelection();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(revealSelection);
+    observer.observe(el);
+    return () => observer.disconnect();
   }, [active]);
   return (
     <div className="cp27-workspace">
@@ -362,7 +389,7 @@ export function CollectionEditor({
             label="Template set"
             options={{Everyday: "Everyday", Men: "Men", Women: "Women"}}
             value={setName(active)}
-            onChange={(set) => select(sets.indexOf(set) * TOPICS + (active % TOPICS))}
+            onChange={(set) => select(changeSet(active, sets.indexOf(set)))}
           />
           <Segments
             label="Output size"
@@ -385,14 +412,8 @@ export function CollectionEditor({
             </button>
           </div>
           <div className="cp27-strip" ref={strip} role="group" aria-label="Announcement">
-            {presets.slice(start, start + TOPICS).map((_, i) => (
-              <CardButton
-                key={start + i}
-                index={start + i}
-                compact
-                onPick={select}
-                selected={start + i === active}
-              />
+            {indices.map((index) => (
+              <CardButton key={index} index={index} compact onPick={select} selected={index === active} />
             ))}
           </div>
         </div>
@@ -423,6 +444,19 @@ export function CollectionEditor({
               />
             </label>
           ))}
+          {foundationRows[0].includes(active) &&
+            !card.plate &&
+            [defaultLead, winterDates].includes(card.lead) && (
+              <button
+                type="button"
+                className="cp27-link cp27-dates"
+                onClick={() => change({lead: card.lead === winterDates ? defaultLead : winterDates})}
+              >
+                {card.lead === winterDates
+                  ? "Use general invitation"
+                  : "Use winter dates · Feb 10 – Mar 17"}
+              </button>
+            )}
         </div>
         <div className="cp27-rule" />
         <div className="cp27-look">
@@ -436,7 +470,7 @@ export function CollectionEditor({
               ))}
             </select>
           </label>
-          {["cover", "poster"].includes(card.art) && (
+          {["cover", "poster", "cohort"].includes(card.art) && (
             <label className="studio-field">
               <span>Headline</span>
               <select value={card.face} onChange={(e) => change({face: e.target.value})}>

@@ -1,5 +1,8 @@
 import {existsSync} from "node:fs";
-import {CP27_ID, formats, presets, collectionSource, editCard, normalizeCollection, thumb} from "../src/studio/cp27-model.js";
+import {
+  CP27_ID, changeSet, collectionSource, editCard, formats, foundationRows, normalizeCollection,
+  presets, setCards, setName, sets, thumb, topicRows, usesPhoto,
+} from "../src/studio/cp27-model.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -932,10 +935,10 @@ test("valid Logo Library references remain attached during migration", () => {
   assert.equal(payload.content.heroLogoLibraryId, "bids-for-kids");
 });
 
-test("2027 is one independent collection with all 15 starting cards and four sizes", () => {
+test("2027 is one independent collection with all 21 starting cards and four sizes", () => {
   assert.equal(getTemplateById(CP27_ID).kind, "collection");
   assert.equal(isGraphicTemplateId(CP27_ID), true);
-  assert.equal(presets.length, 15);
+  assert.equal(presets.length, 21);
   assert.deepEqual(formats, {Screen:[1920,1080], Portrait:[1080,1350], Square:[1080,1080], Story:[1080,1920]});
   const distinct = new Set();
   for (const [index, preset] of presets.entries()) {
@@ -948,7 +951,40 @@ test("2027 is one independent collection with all 15 starting cards and four siz
     for (const format of Object.keys(formats)) distinct.add(collectionSource({...project.content, format}).key);
     assert.deepEqual(migrateLegacyStudioProject(project), project);
   }
-  assert.equal(distinct.size, 60);
+  assert.equal(distinct.size, 84);
+});
+
+test("Foundations appends two topics while preserving every original set and approval index", () => {
+  assert.deepEqual(foundationRows, [[15, 16, 17], [18, 19, 20]]);
+  assert.deepEqual(topicRows.flat().sort((a, b) => a - b), [...presets.keys()]);
+  for (const [column, name] of sets.entries()) {
+    const original = Array.from({length: 5}, (_, i) => 5 * column + i);
+    const invite = 15 + column;
+    const followup = 18 + column;
+    const indices = [...original, invite, followup];
+    for (const index of indices) {
+      assert.equal(setName(index), name);
+      assert.deepEqual(setCards(index), indices);
+      assert.equal(collectionSource({active: index, format: "Screen"}).key, "cp27-" + index + "-screen");
+      for (const target of sets.keys()) {
+        const other = changeSet(index, target);
+        assert.equal(other, topicRows[indices.indexOf(index)][target]);
+        assert.equal(changeSet(other, column), index);
+        assert.equal(setName(other), sets[target]);
+      }
+    }
+    assert.equal(presets[invite].id, "Foundations");
+    assert.match(presets[invite].lead, /six weeks/i);
+    assert.equal(presets[invite].action, "crosspointe.tv/foundations");
+    assert.equal(presets[followup].id, "After Foundations");
+    assert.match(presets[followup].lead, /Pointe Group/);
+    assert.match(presets[followup].action, /facilitator/);
+    for (const index of [invite, followup]) {
+      assert.equal(usesPhoto(presets[index]), true);
+      const file = "../public/studio-assets/cp27/photo-" + presets[index].photo + ".jpg";
+      assert.ok(existsSync(new URL(file, import.meta.url)));
+    }
+  }
 });
 
 test("2027 edits, resets and independent crops survive normalization without leaking into other cards", () => {

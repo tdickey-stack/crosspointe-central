@@ -14,7 +14,7 @@ import {
   supportsHeroLogoTemplate,
   textToLines,
 } from "./templates.js";
-import {CP27_ID, normalizeCollection} from "./cp27-model.js";
+import {CP27_ID, normalizeCollection, presets} from "./cp27-model.js";
 import {planningCenterEventsFromCentralData} from "./planning-center-events.js";
 
 const PROJECT_COLLECTION = "centralStudioProjects";
@@ -147,7 +147,8 @@ function collectionForCloud(content, projectId) {
 
 async function hydrateCollection(content, projectId, storage) {
   const urls = new Map();
-  const cards = await Promise.all((Array.isArray(content.cards) ? content.cards : []).slice(0, 15).map(async (card) => {
+  const stored = Array.isArray(content.cards) ? content.cards.slice(0, presets.length) : [];
+  const cards = await Promise.all(stored.map(async (card) => {
     let settings = {};
     try {
       const parsed = JSON.parse(card?.settings);

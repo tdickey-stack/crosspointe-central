@@ -1,3 +1,5 @@
+import {existsSync} from "node:fs";
+import {CP27_ID, formats, presets, collectionSource, editCard, normalizeCollection, thumb} from "../src/studio/cp27-model.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -928,4 +930,63 @@ test("valid Logo Library references remain attached during migration", () => {
   assert.equal(payload.content.heroMode, "logo");
   assert.equal(payload.content.heroLogoSource, "library");
   assert.equal(payload.content.heroLogoLibraryId, "bids-for-kids");
+});
+
+test("2027 is one independent collection with all 15 starting cards and four sizes", () => {
+  assert.equal(getTemplateById(CP27_ID).kind, "collection");
+  assert.equal(isGraphicTemplateId(CP27_ID), true);
+  assert.equal(presets.length, 15);
+  assert.deepEqual(formats, {Screen:[1920,1080], Portrait:[1080,1350], Square:[1080,1080], Story:[1080,1920]});
+  const distinct = new Set();
+  for (const [index, preset] of presets.entries()) {
+    const project = createStudioProject(CP27_ID, index);
+    assert.equal(project.content.active, index);
+    assert.deepEqual(getProjectWarnings(project), []);
+    const card = project.content.cards[index];
+    for (const [key, value] of Object.entries(preset)) assert.equal(card[key], value);
+    assert.ok(existsSync(new URL("../public" + thumb(index), import.meta.url)));
+    for (const format of Object.keys(formats)) distinct.add(collectionSource({...project.content, format}).key);
+    assert.deepEqual(migrateLegacyStudioProject(project), project);
+  }
+  assert.equal(distinct.size, 60);
+});
+
+test("2027 edits, resets and independent crops survive normalization without leaking into other cards", () => {
+  const original = createStudioProject(CP27_ID, 7);
+  const crop = {px:0.2, py:0.9, zoom:1.6};
+  const first = editCard(original.content, {one:"Welcome", action:"Start here", crops:{Story:crop}});
+  const second = editCard({...first, active:12}, {plate:true, mono:true, grain:false});
+  const restored = normalizeCollection(JSON.parse(JSON.stringify(second)));
+  assert.deepEqual(restored, second);
+  assert.equal(restored.cards[7].one, "Welcome");
+  assert.deepEqual(restored.cards[7].crops, {Story:crop});
+  assert.equal(restored.cards[12].plate, true);
+  assert.deepEqual(editCard(restored, null).cards[12], original.content.cards[12]);
+  assert.notEqual(original.content.cards[7].one, "Welcome");
+  const bad = normalizeCollection({active:-1, format:"toString", cards:[{
+    art:{toString:null}, photo:999, face:"script", color:"constructor", one:"X".repeat(100),
+    crops:{Story:{px:-4, py:8, zoom:15}}, custom:{url:"https://example.invalid"},
+  }]});
+  assert.equal(bad.active, 5);
+  assert.equal(bad.format, "Screen");
+  assert.equal(bad.cards[0].art, "type");
+  assert.equal(bad.cards[0].photo, 0);
+  assert.equal(bad.cards[0].color, "Charcoal");
+  assert.equal(bad.cards[0].one.length, 38);
+  assert.deepEqual(bad.cards[0].crops.Story,{px:0,py:1,zoom:2.7});
+  assert.equal(bad.cards[0].custom, undefined);
+});
+
+test("2027 stores only project-scoped upload paths and flags inaccessible photos", () => {
+  const project = createStudioProject(CP27_ID);
+  const card = project.content.cards[5];
+  card.backgroundImageStoragePath = "studio-projects/" + project.id + "/original.png";
+  card.backgroundImage = "https://example.invalid/token";
+  const data = projectForCloud(project, "owner");
+  assert.equal(data.content.cards[5].path, card.backgroundImageStoragePath);
+  assert.equal(JSON.stringify(data).includes("token"), false);
+  card.backgroundImage = "";
+  assert.match(getProjectWarnings(project)[0], /unavailable/);
+  card.backgroundImageStoragePath = "studio-projects/other/other.jpg";
+  assert.throws(()=>projectForCloud(project, "owner"), /does not belong/);
 });

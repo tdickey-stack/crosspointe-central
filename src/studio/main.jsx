@@ -89,6 +89,9 @@ import {
   textToLines,
 } from "./templates.js";
 import "./studio.css";
+import {CP27_ID, formats as cp27Formats, thumb} from "./cp27-model.js";
+import {CollectionBrowser, CollectionEditor} from "./cp27-editor.jsx";
+import {collectionFile, downloadCollectionFile} from "./cp27-output.js";
 
 const EDIT_PERMISSIONS = new Set(["propose", "edit", "approve", "admin"]);
 const EVENT_FORMAT_OPTIONS = [
@@ -360,7 +363,11 @@ function prepareProjectForStorage(project) {
     }
   };
   if (isGraphicTemplateId(stored.templateId) && stored.content) {
-    stripGraphicDataUrls(stored.content);
+    if (stored.templateId === CP27_ID) {
+      // Local preview has no Storage bucket. Retain its compressed photos in
+      // the local project only. Cloud projects persist project-scoped paths.
+      if (stored.cloudBacked || stored._studioSync) stored.content.cards.forEach(stripGraphicDataUrls);
+    } else stripGraphicDataUrls(stored.content);
     (stored.carouselSlides || []).forEach((slide) =>
       stripGraphicDataUrls(slide.content),
     );
@@ -484,6 +491,7 @@ function recoveredProjectCopy(project) {
     }
   };
   clearProjectAssets(recovered.content);
+  if (recovered.templateId === CP27_ID) recovered.content.cards.forEach(clearProjectAssets);
   (recovered.carouselSlides || []).forEach((slide) =>
     clearProjectAssets(slide.content),
   );
@@ -832,6 +840,7 @@ function StudioHome({
             {value: "event", label: "Event Graphics"},
             {value: "social", label: "Social Posts"},
             {value: "carousel", label: "Carousel maker"},
+            {value: "collection", label: "2027 CrossPointe"},
           ].map((filter) => (
             <button
               key={filter.value}
@@ -851,10 +860,16 @@ function StudioHome({
             <p>You can choose a different layout for each slide you add.</p>
           </div>
         ) : null}
-        <div className="studio-template-grid">
+        {templateFilter === "collection" ? (
+          <CollectionBrowser disabled={!canCreate} onPick={(index) => onCreate(CP27_ID, false, index)} />
+        ) : <div className="studio-template-grid">
           {visibleTemplates.map((template) => (
             <article className="studio-template-card" key={template.id}>
-              <TemplateArtwork templateId={template.id} />
+              {template.id === CP27_ID ? (
+                <div className="studio-template-art is-real-template cp27-catalog-art">
+                  <img src={thumb(5)} loading="lazy" alt="Next Steps" />
+                </div>
+              ) : <TemplateArtwork templateId={template.id} />}
               <div className="studio-template-card-body">
                 <div className="studio-template-card-title">
                   <div>
@@ -882,14 +897,19 @@ function StudioHome({
                 <button
                   className="studio-button is-primary"
                   disabled={!canCreate}
-                  onClick={() => onCreate(template.id, isCarouselTab)}
+                  onClick={() => {
+                    if (template.id === CP27_ID) {
+                      setTemplateFilter("collection");
+                      document.getElementById("studio-templates")?.scrollIntoView();
+                    } else onCreate(template.id, isCarouselTab);
+                  }}
                 >
-                  {isCarouselTab ? "Start carousel" : "Use Template"}
+                  {template.id === CP27_ID ? "Browse collection" : isCarouselTab ? "Start carousel" : "Use Template"}
                 </button>
               </div>
             </article>
           ))}
-        </div>
+        </div>}
       </section>
 
       <aside className="studio-print-mode-note">
@@ -3607,7 +3627,7 @@ function getCreativeFilenameDefaults(project) {
     : template;
   const workType = template.kind === "social"
     ? "SOCIAL"
-    : template.kind === "event"
+    : template.kind === "event" || template.id === CP27_ID
       ? "EVENT"
       : "DOCUMENT";
   return {
@@ -4701,7 +4721,8 @@ function EventReviewSheet({
           <div>
             <span>Format</span>
             <strong>
-              {project.content.format === "screen"
+              {project.templateId === CP27_ID ? cp27Formats[project.content.format].join(" × ")
+                : project.content.format === "screen"
                 ? "16:9"
                 : project.content.format === "portrait"
                   ? "4:5"
@@ -4872,7 +4893,8 @@ function EventStudioEditor({
   const [activePanel, setActivePanel] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const eventMenuRef = useRef(null);
-  const initialPanel = project.postMode !== "carousel" && project.name.startsWith("Untitled ") ? "brief" : "";
+  const collection = project.templateId === CP27_ID;
+  const initialPanel = !collection && project.postMode !== "carousel" && project.name.startsWith("Untitled ") ? "brief" : "";
   const [sideSheet, setSideSheet] = useState(initialPanel);
   const [renderedWorkspacePanel, setRenderedWorkspacePanel] = useState(initialPanel);
   const [workspacePanelOpen, setWorkspacePanelOpen] = useState(false);
@@ -5087,7 +5109,7 @@ function EventStudioEditor({
     };
   }, []);
 
-  const runExport = async (filenameBase = "") => {
+  const runExport = async (filenameBase = "", kind = "png") => {
     setShowFilenameDialog(false);
     setSelectedField("");
     setActivePanel("");
@@ -5105,6 +5127,14 @@ function EventStudioEditor({
           ? "Preparing the carousel ZIP…"
           : "Preparing the high-resolution PNG…",
       });
+      if (collection) {
+        onBusyChange(true);
+        exportMounted = true;
+        const file = await collectionFile(snapshot, kind, filenameBase);
+        downloadCollectionFile(file);
+        setExportState({status: "success", message: file.filename + " downloaded."});
+        return;
+      }
       eventExportRefs.current.clear();
       flushSync(() => {
         setExportProject(snapshot);
@@ -5145,6 +5175,7 @@ function EventStudioEditor({
     }
   };
   const requestExport = () => {
+    if (collection) setSideSheet("");
     if (creativeFilenameEnabled) {
       setMenuOpen(false);
       setShowFilenameDialog(true);
@@ -5154,6 +5185,7 @@ function EventStudioEditor({
   };
 
   const renderApprovalPngs = async (snapshot) => {
+    if (collection) return [await collectionFile(snapshot)];
     eventExportRefs.current.clear();
     try {
       flushSync(() => setExportProject(snapshot));
@@ -5177,7 +5209,7 @@ function EventStudioEditor({
 
   return (
     <main
-      className={`studio-event-editor${isSocial ? " is-social-editor" : ""}${canCreateApprovals ? " has-approval-action has-approval-status" : ""}`}
+      className={`studio-event-editor${collection ? " cp27-editor" : ""}${isSocial ? " is-social-editor" : ""}${canCreateApprovals ? " has-approval-action has-approval-status" : ""}`}
     >
       <header className="studio-event-editor-topbar">
         <div className="studio-event-editor-menu-area">
@@ -5216,12 +5248,10 @@ function EventStudioEditor({
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    openSideSheet("brief");
-                  }}
+                  onClick={() => openSideSheet(collection ? "compare" : "brief")}
                 >
                   <span aria-hidden="true">◇</span>
-                  Project Brief
+                  {collection ? "Compare sets" : "Project Brief"}
                 </button>
                 <button
                   type="button"
@@ -5347,7 +5377,31 @@ function EventStudioEditor({
         </div>
       </header>
 
-      {canCreateApprovals && <StudioApprovalStatus project={project} client={approvalClient} refreshKey={approvalStatusRefresh}/>}
+      {canCreateApprovals && (collection && !approvalClient ? (
+        <div className="cp27-local"><span className="studio-approval-badge">Local preview</span> Saved in this browser. Sign in to Central to request approval.</div>
+      ) : <StudioApprovalStatus project={project} client={approvalClient} refreshKey={approvalStatusRefresh}/>)}
+      {collection ? (
+        <CollectionEditor
+          project={project}
+          cloud={cloud}
+          onChange={updateProject}
+          panel={sideSheet}
+          onPanel={setSideSheet}
+          onDuplicate={onDuplicate}
+          onSvg={() => runExport("", "svg")}
+          warnings={warnings}
+          exportState={exportState}
+          review={<EventReviewSheet
+            project={project}
+            warnings={warnings}
+            exportState={exportState}
+            creativeFilenameEnabled={creativeFilenameEnabled}
+            onCreativeFilenameChange={setCreativeFilenameEnabled}
+            onClose={() => setSideSheet("")}
+            onExport={requestExport}
+          />}
+        />
+      ) : <>
       <div
         className={[
           "studio-event-workspace",
@@ -5581,6 +5635,7 @@ function EventStudioEditor({
           />
         ))}
       </div> : null}
+      </>}
       {showFilenameDialog ? (
         <CreativeFilenameDialog
           project={project}
@@ -5620,7 +5675,15 @@ function StudioWorkspace({authState}) {
   const approvalClient = useMemo(() => authState.user && authState.storage
     ? createApprovalsClient({user: authState.user, storage: authState.storage, firestore: authState.firestore}) : null,
   [authState.user, authState.storage, authState.firestore]);
-  const [templateFilter, setTemplateFilter] = useState("all");
+  const [templateFilter, setTemplateFilter] = useState(() =>
+    new URLSearchParams(window.location.search).get("collection") === CP27_ID ? "collection" : "all",
+  );
+  useEffect(() => {
+    if (window.location.hash === "#studio-templates") {
+      const frame = requestAnimationFrame(() => document.getElementById("studio-templates")?.scrollIntoView());
+      return () => cancelAnimationFrame(frame);
+    }
+  }, []);
   const [projects, setProjects] = useState([]);
   const [currentProjectId, setCurrentProjectId] = useState("");
   const [saveState, setSaveState] = useState("");
@@ -5647,7 +5710,9 @@ function StudioWorkspace({authState}) {
       else persistProjects(next, storageKeyRef.current);
       return true;
     } catch (error) {
-      setCloudMessage("Browser storage is full or unavailable. Keep Studio open until Central finishes syncing.");
+      setCloudMessage(authState.storage
+        ? "Browser storage is full or unavailable. Keep Studio open until Central finishes syncing."
+        : "Browser storage is full or unavailable. Your latest changes could not be saved. Export before leaving.");
       return false;
     }
   };
@@ -5948,7 +6013,7 @@ function StudioWorkspace({authState}) {
       coordinatorRef.current?.schedule(marked);
       if (!browserStored) void coordinatorRef.current?.flush(marked.id);
     }
-    else setSaveState(cloud ? "Saved to Central" : "Saved in this browser");
+    else setSaveState(cloud ? "Saved to Central" : browserStored ? "Saved in this browser" : "Browser save failed");
   };
   const recoverLegacyProjects = () => {
     if (!cloud || !canCreate) return;
@@ -6031,9 +6096,9 @@ function StudioWorkspace({authState}) {
     if (projectsRef.current.some((item) => item.id === project.id)) setCurrentProjectId(project.id);
   };
 
-  const createProject = async (templateId, carousel = false) => {
+  const createProject = async (templateId, carousel = false, cardIndex) => {
     if (!canCreate) return;
-    const project = createStudioProject(templateId);
+    const project = createStudioProject(templateId, cardIndex);
     if (carousel && isSocialTemplateId(templateId)) {
       project.postMode = "carousel";
       project.name = "Untitled carousel";

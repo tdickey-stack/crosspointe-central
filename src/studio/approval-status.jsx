@@ -1,5 +1,5 @@
 import React, {useEffect, useMemo, useRef, useState} from "react";
-import {studioArtworkFingerprints, studioArtworkKey, studioApprovalStatus} from "./approval-status-model.js";
+import {packagesForArtwork, studioArtworkFingerprints, studioArtworkKey, studioApprovalStatus} from "./approval-status-model.js";
 import {createStudioApprovalStatusMonitor} from "./approval-status-monitor.js";
 
 export function StudioApprovalStatus({project, client, refreshKey}) {
@@ -9,7 +9,8 @@ export function StudioApprovalStatus({project, client, refreshKey}) {
   const [comparison, setComparison] = useState(null);
   const monitor = useRef(null);
   const artworkKey = studioArtworkKey(project);
-  const selected = data.packages.find(pkg => pkg.id === selectedId) || data.packages[0];
+  const matching = packagesForArtwork(project, data.packages);
+  const selected = matching.find(pkg => pkg.id === selectedId) || matching[0];
   const comparing = comparison?.key !== artworkKey;
   const status = useMemo(() => selected ? studioApprovalStatus(project, selected, comparing ? {} : comparison.fingerprints) : null,
     [project, selected, comparing, comparison]);
@@ -62,8 +63,8 @@ export function StudioApprovalStatus({project, client, refreshKey}) {
     {!data.loading && !data.error && !selected && <p className="studio-approval-status-note">No linked approval request is available to your account. Use Submit for Approval to start one or link an existing request.</p>}
     {status?.editedCount > 0 && !comparing && <p className="studio-approval-status-note">Studio has edits that have not been submitted. The review below applies to the saved approval versions.</p>}
     {expanded && selected && status && <div className="studio-approval-status-details">
-      {data.packages.length > 1 ? <label className="studio-field"><span>Approval request</span><select value={selected.id} onChange={event => setSelectedId(event.target.value)}>
-        {data.packages.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.title}</option>)}
+      {matching.length > 1 ? <label className="studio-field"><span>Approval request</span><select value={selected.id} onChange={event => setSelectedId(event.target.value)}>
+        {matching.map(pkg => <option key={pkg.id} value={pkg.id}>{pkg.title}</option>)}
       </select></label> : <strong>{selected.title}</strong>}
       <p>{status.approvedCount} of {status.totalCount} items approved. Status applies to the versions saved in Approvals.</p>
       <ul>{status.items.map(item => <li key={item.key}><span>{item.label}{item.version ? ` · V${item.version}` : ""}</span>

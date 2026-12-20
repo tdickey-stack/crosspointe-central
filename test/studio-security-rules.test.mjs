@@ -18,6 +18,7 @@ import {createStudioCloud, projectForCloud} from "../src/studio/persistence.js";
 import {createStudioFolderStore, folderAudience, saveStudioFolder} from "../src/studio/project-folders.js";
 import {changeStudioFolder} from "../studio-functions/folder-sharing.js";
 import {duplicateStudioProject} from "../src/studio/duplicate-project.js";
+import {CP27_ID, copyLimits, formats} from "../src/studio/cp27-model.js";
 import {
   createDocumentPage,
   createSocialCarouselSlide,
@@ -1224,6 +1225,125 @@ test("an admin can expand a saved portrait cover to four slides and a teammate c
     shared.carouselSlides[1].content.title = "Edited by a teammate";
     await assertSucceeds(editor.saveProject(shared));
     assert.equal((await cloud.loadProject(project.id)).carouselSlides[1].content.title, "Edited by a teammate");
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
+test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects invalid collection writes", async () => {
+  const context = environment.authenticatedContext("owner");
+  const firestore = context.firestore();
+  const storage = context.storage();
+  const user = {uid: "owner"};
+  const cloud = createStudioCloud({auth: {}, firestore, storage, user});
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const project = createStudioProject(CP27_ID);
+    const {id} = project;
+    const reference = firestore.doc(`centralStudioProjects/${id}`);
+    const original = await cloud.saveProject(project);
+    const photo = storage.ref(`studio-projects/${id}/photo.png`);
+    const alternate = storage.ref(`studio-projects/${id}/alternate.png`);
+    const bytes = new Uint8Array([137, 80, 78, 71]);
+    await photo.put(bytes, {contentType: "image/png"});
+    await alternate.put(bytes, {contentType: "image/png"});
+    const url = await photo.getDownloadURL();
+    const alternateUrl = await alternate.getDownloadURL();
+    original.content.active = 14;
+    original.content.cards.forEach((card, index) => {
+      for (const [field, limit] of Object.entries(copyLimits)) {
+        card[field] = String(index).padEnd(limit, "x");
+      }
+      card.plate = index % 2 === 0;
+      card.backgroundImageStoragePath = index === 0 ? alternate.fullPath : photo.fullPath;
+      card.backgroundImage = index === 0 ? alternateUrl : url;
+      Object.keys(formats).forEach((format, i) => {
+        card.crops[format] = {px: index / 14, py: i / 3, zoom: 2.7};
+      });
+    });
+    let current = original;
+    for (const format of Object.keys(formats)) {
+      current.content.format = format;
+      await cloud.saveProject(current);
+      current = await cloud.loadProject(id);
+      assert.equal(current.content.format, format);
+      assert.equal(current.content.active, 14);
+      assert.deepEqual(current.content.cards, original.content.cards);
+    }
+    await environment.withSecurityRulesDisabled(async admin => {
+      await admin.firestore().doc(`centralStudioMemberships/member_${id}`).set({
+        ownerUid: user.uid, memberUid: "member", projectId: id, permission: "edit",
+      });
+    });
+    const member = environment.authenticatedContext("member");
+    const shared = createStudioCloud({
+      auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
+    });
+    const draft = await shared.loadProject(id);
+    draft.content.cards[1].one = "Edited by another Studio member";
+    await shared.saveProject(draft);
+    current = await cloud.loadProject(id);
+    assert.equal(current.content.cards[1].one, draft.content.cards[1].one);
+    const data = (await reference.get()).data();
+    assert.equal(data.schemaVersion, 1);
+    assert.equal(data.sourceType, "manual");
+    assert.equal(data.content.cards.length, 15);
+    assert.ok(!JSON.stringify(data).includes(url));
+    const foreign = "studio-projects/someone-else/photo.png";
+    const invalid = structuredClone(current);
+    invalid.content.cards[0].backgroundImageStoragePath = foreign;
+    assert.throws(() => projectForCloud(invalid, user.uid), /does not belong/);
+    await assert.rejects(duplicateStudioProject(invalid, {user, cloud, storage}), /does not belong/);
+
+    const changeLast = (changes) => [
+      ...data.content.cards.slice(0, 14),
+      {...data.content.cards[14], ...changes},
+    ];
+    for (const changes of [
+      {"content.cards": data.content.cards.slice(0, 14)},
+      {"content.cards": [...data.content.cards, data.content.cards[0]]},
+      {"content.cards": changeLast({path: foreign})},
+      {"content.cards": changeLast({path: `studio-projects/${id}/nested/file.png`})},
+      {"content.cards": changeLast({path: "https://example.com/photo.png"})},
+      {"content.cards": changeLast({settings: JSON.stringify({text: "x".repeat(8192)})})},
+      {"content.cards": changeLast({backgroundImage: url})},
+      {"content.active": 15}, {"content.active": 0.5}, {"content.format": "Banner"},
+      {"content.unexpected": true}, {sourceType: "planning-center"},
+      {sourceId: "123"},
+    ]) {
+      await assertFails(reference.update({
+        ...changes, revision: data.revision + 1,
+        updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+      }));
+    }
+
+    const copy = await duplicateStudioProject(current, {user, cloud, storage});
+    await photo.delete();
+    await alternate.delete();
+    const reopened = await cloud.loadProject(copy.id);
+    const paths = new Set(reopened.content.cards.map(card => card.backgroundImageStoragePath));
+    assert.equal(paths.size, 2);
+    assert.ok([...paths].every(path => path.startsWith(`studio-projects/${copy.id}/`)));
+    const first = reopened.content.cards[0];
+    assert.deepEqual(new Uint8Array(await (await fetch(first.backgroundImage)).arrayBuffer()), bytes);
+    assert.deepEqual(first.crops, original.content.cards[0].crops);
+
+    // Settings are untrusted. Neither a URL nor a path inside the JSON may
+    // override the separately validated Storage reference on hydration.
+    await reference.update({
+      "content.cards": changeLast({path: "", settings: JSON.stringify({
+        backgroundImage: "https://example.com/injected.png", backgroundImageStoragePath: foreign,
+        one: "Reloaded", crops: {Story: {px: -1, py: 2, zoom: 5}},
+      })}),
+      revision: data.revision + 1, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+    });
+    const last = (await cloud.loadProject(id)).content.cards[14];
+    assert.equal(last.backgroundImage, "");
+    assert.equal(last.backgroundImageStoragePath, "");
+    assert.equal(last.one, "Reloaded");
+    assert.deepEqual(last.crops.Story, {px: 0, py: 1, zoom: 2.7});
   } finally {
     if (previousWindow === undefined) delete globalThis.window;
     else globalThis.window = previousWindow;

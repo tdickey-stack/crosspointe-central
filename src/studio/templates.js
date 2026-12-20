@@ -1,3 +1,4 @@
+import {CP27_ID, normalizeCollection, collectionWarnings, setName} from "./cp27-model.js";
 import {
   documentFieldWarnings,
   documentLineListItems,
@@ -856,6 +857,16 @@ export const TEMPLATE_CATALOG = [
     },
     accent: "red",
   }),
+  {
+    id: CP27_ID,
+    kind: "collection",
+    editorKind: "graphic",
+    name: "2027 CrossPointe",
+    shortName: "2027 CrossPointe",
+    formats: ["16:9", "4:5", "1:1", "9:16"],
+    status: "Collection",
+    description: "Five recurring announcements in Everyday, Men and Women sets.",
+  },
 ];
 
 const LEGACY_EVENT_TEMPLATE_ID = "event-promotion";
@@ -1276,6 +1287,9 @@ export function migrateLegacyStudioProject(project) {
       pages: pages.length ? pages : [createDocumentPage("document-one-pager")],
     };
   }
+  if (project.templateId === CP27_ID) {
+    return {...project, projectKind: "graphic", content: normalizeCollection(project.content)};
+  }
   if (!isGraphicTemplateId(project.templateId) || !project.content) {
     return project;
   }
@@ -1417,12 +1431,21 @@ export function migrateLegacyStudioProject(project) {
   };
 }
 
-export function createStudioProject(templateId) {
+export function createStudioProject(templateId, cardIndex) {
   const template =
     TEMPLATE_CATALOG.find((item) => item.id === templateId) ||
     TEMPLATE_CATALOG[0];
   const createdAt = new Date().toISOString();
   const id = createId("studio");
+
+  if (template.id === CP27_ID) {
+    const content = normalizeCollection({active: cardIndex});
+    const name = content.cards[content.active].id + " · " + setName(content.active);
+    return {
+      id, schemaVersion: 1, projectKind: "graphic", templateId, name, content,
+      status: "draft", sourceType: "manual", createdAt, updatedAt: createdAt,
+    };
+  }
 
   if (template.kind === "document" && template.editorKind !== "graphic") {
     return {
@@ -1580,6 +1603,9 @@ export function getProjectWarnings(project) {
     warnings.push("Give this project a name before exporting.");
   }
 
+  if (project.templateId === CP27_ID) {
+    return [...warnings, ...collectionWarnings(project.content)];
+  }
   if (isDocumentProject(project)) {
     if (!project.pages?.length) {
       warnings.push("Add at least one page before exporting.");

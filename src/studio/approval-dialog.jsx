@@ -1,3 +1,4 @@
+import {packagesForArtwork} from "./approval-status-model.js";
 import React, {useEffect, useRef, useState} from "react";
 import {createStudioApprovalHandoff, parseApprovalReviewers, studioApprovalSources, studioApprovalMappings} from "./approvals.js";
 import {getSocialProjectSlides, isSocialTemplateId} from "./templates.js";
@@ -49,7 +50,7 @@ export function StudioApprovalDialog({project, client, renderPngs, onClose}) {
       if (canceled) return;
       const manageable = [...new Map([...linked.packages, ...recent.packages].filter(pkg => pkg.canManage).map(pkg => [pkg.id, pkg])).values()];
       setPackages(manageable);
-      const latest = linked.packages.filter(pkg => pkg.canManage).sort((a, b) => b.updatedAtMs - a.updatedAtMs)[0];
+      const latest = packagesForArtwork(snapshot, linked.packages).filter(pkg => pkg.canManage).sort((a, b) => b.updatedAtMs - a.updatedAtMs)[0];
       if (latest) { setSelection(latest.id); setPackageBusy(true); }
     }).catch(failure => { if (!canceled) setLoadError(failure.message || "Could not load approval requests."); })
       .finally(() => { if (!canceled) setLoading(false); });

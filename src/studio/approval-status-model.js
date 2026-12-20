@@ -1,3 +1,4 @@
+import {CP27_ID, activeArtwork, collectionSource} from "./cp27-model.js";
 import {projectForCloud, socialSlideForCloud} from "./persistence.js";
 import {
   getGraphicAccentTextColor,
@@ -22,8 +23,20 @@ const LABELS = {
   unsubmitted_changes: "Unsubmitted changes",
 };
 
+// A collection can have separate review requests for every card and size.
+export function packagesForArtwork(project, packages) {
+  if (project.templateId !== CP27_ID) return packages;
+  const {key} = collectionSource(project.content);
+  return packages.filter(pkg => pkg.studioItems?.some(item =>
+    item.studioSource?.projectId === project.id && item.studioSource.key === key));
+}
+
 function artworkSlides(project) {
   if (!isGraphicTemplateId(project?.templateId) || !project.content) return [];
+  if (project.templateId === CP27_ID) {
+    const {key, label} = collectionSource(project.content);
+    return [{id: key, label, templateId: CP27_ID, content: project.content}];
+  }
   if (isSocialTemplateId(project.templateId)) return getSocialProjectSlides(project);
   return [{id: "primary", templateId: project.templateId, content: project.content}];
 }
@@ -33,6 +46,9 @@ function artworkInputs(project) {
   const isSocial = isSocialTemplateId(normalized?.templateId);
   const isCarousel = isSocial && normalized.postMode === "carousel";
   return artworkSlides(normalized).map(({id, templateId, content}) => {
+    if (templateId === CP27_ID) {
+      return [id, [ARTWORK_FINGERPRINT_SCHEMA, templateId, activeArtwork(content)]];
+    }
     const persisted = isSocial
       ? socialSlideForCloud({templateId, content}, normalized.templateId, normalized.id, normalized.postMode).content
       : projectForCloud(normalized, normalized.ownerUid).content;
@@ -109,9 +125,9 @@ export function studioApprovalStatus(project, pkg, fingerprints = {}) {
   const linkedItems = new Map((pkg?.studioItems || [])
     .filter(item => item?.studioSource && item.studioSource.projectId === project?.id)
     .map(item => [`${item.type}:${item.studioSource.key}`, item]));
-  const items = currentSlides.map(({id}, index) => approvalRow(
+  const items = currentSlides.map(({id, label}, index) => approvalRow(
     id,
-    currentSlides.length > 1 ? `Slide ${index + 1}` : "Graphic",
+    label || (currentSlides.length > 1 ? `Slide ${index + 1}` : "Graphic"),
     linkedItems.get(`image:${id}`),
     fingerprints?.[id],
   ));

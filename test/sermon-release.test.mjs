@@ -20,7 +20,7 @@ async function fixture(t, source = "") {
   const envFile = join(dir, ".env");
   await writeFile(envFile, source);
   return {
-    run: (request) => prepareSermonRelease({envFile, auth: {request}}),
+    run: (request, enableKeywordCreation) => prepareSermonRelease({envFile, auth: {request}, enableKeywordCreation}),
     saved: () => readFile(envFile, "utf8"),
   };
 }
@@ -86,5 +86,22 @@ test("the directory release cannot enable Clearstream writes or guest mail", asy
     const safe = await fixture(t, key + "=false");
     await safe.run(async () => metadata(filters));
     assert.ok((await safe.saved()).includes(key + "=false"));
+  }
+});
+
+test("main allows only new SMS creation, retains the kill switch and keeps enrollment off", async t => {
+  const request = async () => metadata(filters);
+  const env = await fixture(t);
+  await env.run(request, true);
+  await env.run(request, true);
+  assert.equal((await env.saved()).match(/^KEYWORD_SMS_CREATION=true$/gm)?.length, 1);
+  assert.match(await env.saved(), /^SERMON_REPLY_MODE=off$/m);
+  const off = await fixture(t, "KEYWORD_SMS_CREATION=false");
+  await off.run(request, true);
+  assert.doesNotMatch(await off.saved(), /CREATION=true/);
+  for (const flag of ["KEYWORD_WORKFLOW_ENROLLMENT", "SOCIAL_OPTIN_EMAIL_ENABLED",
+    "SOCIAL_OPTIN_SMS_ENABLED", "SOCIAL_OPTIN_NEWSLETTER_ENABLED"]) {
+    const unsafe = await fixture(t, flag + "=true");
+    await assert.rejects(unsafe.run(request, true), /signup writes disabled/);
   }
 });

@@ -18,17 +18,20 @@ class ReleaseError extends Error {}
 // A Firebase deploy with a dotenv file replaces the deployed environment.
 // Carry over only the public clip selectors. Never inherit a sending session.
 export async function prepareSermonRelease({
+  enableKeywordCreation = false,
   envFile = new URL("../.env", import.meta.url),
   auth = new GoogleAuth({scopes: ["https://www.googleapis.com/auth/cloud-platform"]}),
 } = {}) {
   const source = await readFile(envFile, "utf8");
   const {envs: local, errors} = parseFirebaseEnv(source);
   if (errors.length) throw new ReleaseError("Could not parse the Functions environment.");
-  // Shared releases must never activate SMS creation, subscription writes
-  // or guest emails as a side effect of deploying the staff directory.
+  // Only the main release opts into admin-confirmed, create-only SMS.
+  // A false value in the deployment environment remains a kill switch.
   for (const key of ["KEYWORD_SMS_CREATION", "KEYWORD_WORKFLOW_ENROLLMENT",
     "SOCIAL_OPTIN_SMS_ENABLED",
     "SOCIAL_OPTIN_EMAIL_ENABLED", "SOCIAL_OPTIN_NEWSLETTER_ENABLED"]) {
+    if (key === "KEYWORD_SMS_CREATION" && enableKeywordCreation === true &&
+        local[key] === "true") continue;
     if (local[key] && local[key] !== "false") {
       throw new ReleaseError("Shared releases require keyword delivery and signup writes disabled.");
     }
@@ -58,6 +61,9 @@ export async function prepareSermonRelease({
   }
 
   const additions = [];
+  if (enableKeywordCreation === true && !Object.hasOwn(local, "KEYWORD_SMS_CREATION")) {
+    additions.push("KEYWORD_SMS_CREATION=true");
+  }
   for (const [key, pattern] of Object.entries(filters)) {
     // Explicit empty strings disable a filter. Missing settings must not
     // silently turn off a configured webhook during an unrelated release.
@@ -76,7 +82,9 @@ export async function prepareSermonRelease({
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    await prepareSermonRelease();
+    await prepareSermonRelease({
+      enableKeywordCreation: process.argv.includes("--enable-keyword-creation"),
+    });
     console.log("SERMON settings prepared with automatic replies off.");
   } catch (error) {
     console.error(error instanceof ReleaseError ? error.message : "Could not prepare SERMON settings.");

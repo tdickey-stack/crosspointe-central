@@ -34,7 +34,8 @@ function plan({subscribe = false, names = [], number = church,
         }}});
     }
     if (url.endsWith("/numbers")) return Response.json({data: [number]});
-    return Response.json({data: names.map((name) => ({name})),
+    return Response.json({data: names.map((name, i) => ({id: i + 1, name})),
+      total: names.length, count: names.length,
       pages: 1, current_page: 1});
   };
   return {writes, run: (apply) => setupSermonText({apply, fetchImpl,

@@ -1,6 +1,6 @@
 import {loadPosts, loadReels} from "./sermon-catalog.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
-import {loadVideos, verifyVideo} from "./sermon-videos.js";
+import {pickerVideos, verifyVideo} from "./sermon-videos.js";
 import {
   InputError, listWorkflows, saveWorkflow,
 } from "./keyword-workflows.js";
@@ -115,7 +115,8 @@ async function checkedVideo(id, verify) {
   }
   const video = await verify(id);
   if (!video) {
-    throw new InputError(400, "Use a public video from CrossPointe Church.");
+    throw new InputError(400,
+        "Choose a public CrossPointe upload without livestreams or Shorts.");
   }
   return video;
 }
@@ -160,9 +161,14 @@ async function save({db, body, uid, userRef, env, reels, verify}) {
 
 export function createSermonLinksApi({
   db, verifyToken, pageToken, env = process.env,
-  catalog = loadReels, postCatalog = loadPosts, videos = loadVideos,
-  verify = verifyVideo, latest, listAutomations,
+  catalog = loadReels, postCatalog = loadPosts, videos = pickerVideos,
+  verify: check = verifyVideo, latest, listAutomations, uploads,
 }) {
+  const verify = async (id) => {
+    const video = await check(id);
+    if (!video || !uploads) return video;
+    return (await uploads([video]))[0] || null;
+  };
   const reels = () => catalog({pageToken: pageToken()});
   const posts = () => postCatalog({pageToken: pageToken()});
   return async (req, res) => {
@@ -184,7 +190,28 @@ export function createSermonLinksApi({
           latest && body.after === undefined ?
             latest().catch(() => null) : null,
         ]);
-        return res.json({...result, latest: sermon,
+        // History remains intact, but previously linked services must
+        // never re-enter the editor as choices through the history list.
+        if (uploads) {
+          const choices = new Map(result.videos.map((v) => [v.videoId, v]));
+          if (sermon) choices.set(sermon.videoId, sermon);
+          for (const {videoId, title} of result.clips) {
+            if (videoId && title && !choices.has(videoId)) {
+              choices.set(videoId, {videoId, title});
+            }
+          }
+          try {
+            result.videos = await uploads([...choices.values()]);
+          } catch {
+            result.videos = [];
+            if (!result.unavailable.includes("youtube")) {
+              result.unavailable.push("youtube");
+            }
+          }
+        }
+        const show = !uploads || result.videos.some((v) =>
+          v.videoId === sermon?.videoId);
+        return res.json({...result, latest: show ? sermon : null,
           fallback: env.SOCIAL_SERMON_FALLBACK === "true",
           direct: env.SOCIAL_SERMON_DMS === "true"});
       }

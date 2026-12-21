@@ -353,3 +353,23 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .km-ranking thead th,.km-ranking thead small{font-size:10px}
   .km-ranking tr>*:first-child{position:sticky;left:0;background:var(--surface);padding-right:12px}
 }
+
+fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
+.reply-fields .km-channel-picker {margin-top:18px}
+.km-channel-picker legend {font-size:13px;font-weight:650;padding:0;margin-bottom:8px}
+.km-channel-picker>div {display:flex;flex-wrap:wrap;gap:6px}
+.km-channel-picker button,.reply-fields .km-channel-picker label {
+  display:flex;align-items:center;justify-content:center;flex:1 1 auto;
+  margin:0;min-height:40px;gap:6px;padding:8px 10px;border:1px solid #44464f;
+  border-radius:9px;font-size:13px;font-weight:600;cursor:pointer
+}
+.km-channel-picker button[aria-pressed=true] {background:#282f3e;color:#ccdcff;border-color:#6386c8}
+.km-channel-picker button[aria-pressed=true]:before {content:"✓"}
+.reply-fields .km-channel-picker input {width:16px;height:16px;margin:0;accent-color:#268564}
+.km-channel-picker label:has(:checked) {background:#19392f;color:#cbfae6;border-color:#42735f}
+.km-channel-picker button:disabled,.km-channel-picker label:has(:disabled) {cursor:default}
+.km-channel-picker label:has(:disabled),.actions button:disabled {color:var(--muted)}
+.km-channel-picker button:enabled:hover,.km-channel-picker label:has(:enabled):hover {border-color:#b3b8c6}
+.km-text-only .hint,.km-sms-preview .hint {margin-top:10px}
+.km-sms-preview .bubble.church {background:#19392f;color:#cbfae6}
+.km-sms-preview .notice {margin:0}

@@ -14,7 +14,8 @@ const church = {default: true, type: "longcode", can_send_texts: true,
 const request = {action: "createSms", keyword: "GUIDE", revision: 2,
   confirm: "GUIDE"};
 const sermon = {...request, keyword: "SERMON", confirm: "SERMON", revision: 0};
-const saved = {keyword: "GUIDE", revision: 2, kind: "link", url: guide};
+const saved = {keyword: "GUIDE", revision: 2, kind: "link", url: guide,
+  message: "Here is your guide!"};
 const api = "https://api.getclearstream.com/v1/";
 
 function fixture(options = {}) {
@@ -62,9 +63,11 @@ function fixture(options = {}) {
     if (url.startsWith(api + "keywords?")) {
       const page = Number(new URL(url).searchParams.get("page"));
       const pages = options.pages || [[]];
-      if (options.catalog) return options.catalog();
+      if (options.catalog) return options.catalog(page);
       return Response.json({pages: pages.length, current_page: page,
-        data: pages[page - 1]});
+        count: pages[page - 1].length, total: pages.flat().length,
+        data: pages[page - 1].map((entry, i) =>
+          ({id: page * 100 + i, ...entry}))});
     }
     if (url === api + "numbers") {
       if (options.change) options.saved = options.change;
@@ -81,6 +84,7 @@ function fixture(options = {}) {
     return Response.json({data: item});
   };
   const handle = createKeywordSetup({db, fetchImpl, latest: async () => video,
+    uploads: options.uploads || (async () => [video]),
     authorize: options.authorize || (async () => true),
     env: {...env, ...options.env}, apiKey: () => {
       state.keyReads++;
@@ -122,10 +126,11 @@ test("requires explicit enablement, authorization and exact POST", async () => {
   assert.equal(f.keyReads + f.reads + f.calls.length + f.claims, 0);
 });
 
-test("rejects missing or changed links, plain text and unsafe data",
+test("rejects missing or changed links, empty replies and unsafe data",
     async () => {
       for (const item of [null, {...saved, revision: 3},
-        {...saved, keyword: "EXTRA"}, {...saved, kind: "message", url: ""},
+        {...saved, keyword: "EXTRA"},
+        {...saved, kind: "message", url: "", message: ""},
         {...saved, kind: "form"}, {...saved, kind: "next", url: next},
         {...saved, url: "https://untrusted.example/"},
         {...saved, kind: "newsletter", url: next +
@@ -188,7 +193,8 @@ test("only verified saved links create a single always-on reply", async () => {
       enable_opt_in: 0, enable_autoresponse: 1,
       autoresponse_header: "CrossPointe Church",
       autoresponse_setting: "ALWAYS",
-      autoresponse_body: "Here is your CrossPointe link: " + url}]);
+      autoresponse_body: kind === "link" ? saved.message + " " + url :
+        "Here is your CrossPointe link: " + url}]);
     assert.equal(f.entry.status, "verified");
     assert.equal(f.entry.revision, 2);
   }
@@ -254,3 +260,118 @@ test("an enrollment draft cannot be published as an SMS autoresponse",
       assert.equal((await f.run()).code, 400);
       assert.equal(f.writes.length + f.calls.length, 0);
     });
+
+test("message-only SMS and links use trimmed saved text within 320 characters",
+    async () => {
+      const draft = {...saved, kind: "message", url: "", smsOnly: true,
+        message: "  Welcome to CrossPointe!  "};
+      const f = fixture({saved: draft});
+      assert.equal((await f.run()).data.status, "verified");
+      assert.equal(f.writes[0].autoresponse_body, draft.message.trim());
+      const url = "https://crosspointe.tv/" + "x".repeat(100);
+      const message = "a".repeat(320 - url.length - 1);
+      const link = fixture({saved: {...saved, url, message}});
+      assert.equal((await link.run()).data.status, "verified");
+      assert.equal(link.writes[0].autoresponse_body, message + " " + url);
+      for (const item of [
+        {...saved, url, message: message + "!"},
+        {...draft, url: guide}, {...draft, message: "a".repeat(241)},
+        {...draft, message: "line\nbreak"}, {...draft, message: "<strong>"},
+        {...draft, message: "visit example.org"},
+        {...saved, message: "https://example.org"},
+        {...saved, message: undefined}, {...saved, message: "   "},
+      ]) {
+        const invalid = fixture({saved: item});
+        assert.equal((await invalid.run()).code, 400);
+        assert.equal(invalid.calls.length + invalid.claims, 0);
+      }
+      const changed = fixture({change: {...saved, message: "Another message"}});
+      assert.equal((await changed.run()).code, 409);
+      assert.equal(changed.claims + changed.writes.length, 0);
+    });
+
+test("inconsistent catalogs never reach number lookup or create", async () => {
+  const page = {pages: 1, total: 1, current_page: 1, count: 1,
+    data: [{id: 42, name: "NEXT"}]};
+  for (const catalog of [
+    () => ({...page, count: undefined}), () => ({...page, total: undefined}),
+    () => ({...page, total: 2}), () => ({...page, count: 2}),
+    () => ({...page, limit: 0}),
+    () => ({...page, data: [{id: -1, name: "NEXT"}]}),
+    () => ({...page, data: [{id: 3, name: "BAD NAME"}]}),
+    () => ({...page, data: [{id: 4, name: "NEXT", archived_at: "yesterday"}]}),
+    (current) => ({...page, pages: 2, current_page: current, total: 2}),
+    (current) => ({...page, pages: 2, current_page: current, total: 1 + current,
+      data: [{id: current, name: "NEXT"}]}),
+    (current) => ({...page, pages: 3 - current, current_page: current,
+      total: 2, data: [{id: current, name: "NEXT"}]}),
+  ]) {
+    for (const body of [request, sermon]) {
+      const f = fixture({catalog: (page) => Response.json(catalog(page))});
+      assert.equal((await f.run(body)).code, 503);
+      assert.ok(f.calls.every((c) => c.url.startsWith(api + "keywords?")));
+      assert.equal(f.claims, 0);
+    }
+  }
+});
+
+function nativeReadback(item) {
+  const step = item.workflow.steps[0];
+  delete step.action.setting;
+  item.autoresponse = {setting: null};
+  item.opt_in.lists = [];
+  step.should_pause = false;
+  Object.assign(step.action, {
+    send_only_first_use: null, send_only_multiple_use: null,
+    send_only_new_subscriber: null, send_only_existing_subscriber: null,
+  });
+}
+
+test("SERMON and saved replies verify unrestricted native workflow readback",
+    async () => {
+      for (const body of [sermon, request]) {
+        const f = fixture({modify: nativeReadback});
+        assert.equal((await f.run(body)).data.status, "verified");
+        assert.equal(f.entry.status, "verified");
+        assert.equal(f.writes.length, 1);
+      }
+    });
+
+test("missing, restricted or contradictory readback requires manual review",
+    async () => {
+      for (const change of [
+        (item, step) => delete step.should_pause,
+        (item, step) => step.should_pause = true,
+        (item, step) => step.conditions = [{type: "first_use"}],
+        (item, step) => delete step.action.send_only_first_use,
+        (item, step) => step.action.send_only_multiple_use = true,
+        (item, step) => step.action.send_only_existing_subscriber = true,
+        (item, step) => step.action.send_only_new_subscriber = true,
+        (item) => delete item.opt_in.lists,
+        (item) => item.opt_in.lists.push({id: 1}),
+        (item, step) => {
+          step.action.setting = "ALWAYS";
+          item.autoresponse.setting = "ONCE";
+        },
+        (item, step) => {
+          item.autoresponse.setting = "ALWAYS";
+          step.action.send_only_first_use = true;
+        },
+      ]) {
+        const f = fixture({modify: (item) => {
+          nativeReadback(item);
+          change(item, item.workflow.steps[0]);
+        }});
+        assert.equal((await f.run()).data.status, "verify-manually");
+        assert.equal(f.entry.status, "review");
+        assert.equal((await f.run()).code, 409);
+        assert.equal(f.writes.length, 1);
+      }
+    });
+
+test("recheck saved sermons before live SMS creation", async () => {
+  const f = fixture({saved: {...saved, kind: "sermon", url: watchUrl(video)},
+    uploads: async () => []});
+  assert.equal((await f.run()).code, 400);
+  assert.equal(f.writes.length + f.claims, 0);
+});

@@ -140,14 +140,14 @@ export function createSmsReader({apiKey, accountId, fetchImpl = fetch,
     return response.json();
   }
 
-  return async ({start, end} = {}) => {
+  return async ({start, end, fresh = false} = {}) => {
     const dated = start !== undefined || end !== undefined;
     if (dated && (!validDate(start) || !validDate(end) || start > end)) {
       throw new Error("Invalid Clearstream date range.");
     }
     const deadline = now() + 15000;
     const read = (path) => get(path, deadline);
-    if (!cached || now() >= expires) {
+    if (fresh || !cached || now() >= expires) {
       expires = now() + 120000;
       cached = catalog(read).then((groups) => ({groups, ranges: new Map()}))
           .catch(() => {

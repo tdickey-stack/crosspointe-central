@@ -1,3 +1,4 @@
+import {canSetUpSms} from "./keyword-workflows.js";
 import {getAccess, verifySignIn} from "../reporting/handler.js";
 import {activity, retentionDays, trackingStart} from "./keyword-activity.js";
 import {keywordOutcomes} from "./keyword-outcomes.js";
@@ -154,10 +155,7 @@ export async function keywordAccess(req, db, auth, env) {
     Object.hasOwn(pages, key));
   const planner = ["admin", "approve", "edit", "propose", "view"]
       .includes(pages[level]);
-  const canCreateSms = env.KEYWORD_SMS_CREATION === "true" &&
-    ["admin", "approve", "edit"].includes(pages[level]) &&
-    (Object.hasOwn(pages, "integrations") ? pages.integrations :
-      pages.settings) === "admin";
+  const canCreateSms = canSetUpSms(pages, env);
   return {planner, access, canCreateSms};
 }
 
@@ -177,7 +175,8 @@ export function createKeywordAnalytics({db, auth, readSms, env = process.env,
       if (action === "catalog") {
         if (!planner) return fail(403);
         const [result, catalog] = await Promise.all([
-          readSms(), listAutomations ? listAutomations().catch(() => null) : [],
+          readSms({fresh: canCreateSms}),
+          listAutomations ? listAutomations().catch(() => null) : [],
         ]);
         const automations = (catalog || []).map(({id, name}) => ({id, name}));
         const rows = result.rows.map(({keyword, steps}) => ({keyword, steps}));

@@ -161,6 +161,7 @@ import {createAutomatedWorkflows} from
   "./conversations/automated-workflows.js";
 import {createSmsReader} from "./conversations/keyword-sms.js";
 import {createKeywordSetup} from "./conversations/keyword-create.js";
+import {uploadFilter} from "./conversations/youtube-uploads.js";
 import {createSermonLinksApi} from "./conversations/sermon-links.js";
 import {createSermonWebhook} from "./conversations/sermon-webhook.js";
 
@@ -2402,10 +2403,18 @@ export const centralKeywordAnalytics = onRequest({
 export const centralKeywordLink = onRequest({
   region: "us-central1", invoker: "public", maxInstances: 3,
 }, createKeywordLink(firestore));
+const youtubeClient = defineSecret("REPORTING_YOUTUBE_CLIENT_SECRET");
+const youtubeRefresh = defineSecret("REPORTING_YOUTUBE_REFRESH_TOKEN");
+const sermonUploads = uploadFilter({credentials: () => ({
+  clientId: process.env.REPORTING_YOUTUBE_CLIENT_ID,
+  clientSecret: youtubeClient.value(),
+  refreshToken: youtubeRefresh.value(),
+})});
 export const centralKeywordSetup = onRequest({
   region: "us-central1", invoker: "public", maxInstances: 1,
-  secrets: [nextStepsClearstreamKey],
+  secrets: [nextStepsClearstreamKey, youtubeClient, youtubeRefresh],
 }, createKeywordSetup({
+  uploads: sermonUploads,
   db: firestore, latest: latestSermon,
   apiKey: () => nextStepsClearstreamKey.value(),
   authorize: async (req) => (await keywordAccess(req, firestore,
@@ -2420,8 +2429,10 @@ export const centralSermonLinksApi = onRequest({
   region: "us-central1",
   invoker: "public",
   maxInstances: 2,
-  secrets: [sermonPageToken, nextStepsClearstreamKey],
+  secrets: [sermonPageToken, nextStepsClearstreamKey,
+    youtubeClient, youtubeRefresh],
 }, createSermonLinksApi({
+  uploads: sermonUploads,
   listAutomations: automatedWorkflows.list,
   latest: latestSermon,
   db: firestore,

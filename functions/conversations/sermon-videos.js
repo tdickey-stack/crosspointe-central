@@ -20,8 +20,8 @@ function field(parent, tag) {
   return node ? DomUtils.textContent(node).trim() : "";
 }
 
-function stream(video) {
-  return /#cponline\b/i.test(video.title);
+function excluded(title) {
+  return /#(?:cponline|shorts?)\b/i.test(title);
 }
 
 export const playlist = "PLOKt-ynwCa9pEVdFFzdAXuXGru6urJoPF";
@@ -29,6 +29,27 @@ const sermonFeed = youtube + "/feeds/videos.xml?playlist_id=" + playlist;
 
 export function loadVideos(fetchImpl = fetch) {
   return loadFeed(fetchImpl, false);
+}
+
+// Include recent full messages even when Shorts and services fill most
+// of the channel feed. Only the curated playlist defines the default.
+export async function pickerVideos(fetchImpl = fetch) {
+  const results = await Promise.allSettled([
+    loadVideos(fetchImpl), loadFeed(fetchImpl, true),
+  ]);
+  if (results.every((r) => r.status === "rejected")) {
+    throw new Error("YouTube feeds unavailable.");
+  }
+  const videos = new Map();
+  for (const result of results) {
+    for (const video of result.value || []) {
+      if (Date.parse(video.publishedAt) <= Date.now()) {
+        videos.set(video.videoId, video);
+      }
+    }
+  }
+  return [...videos.values()].sort((a, b) =>
+    b.publishedAt.localeCompare(a.publishedAt));
 }
 
 async function loadFeed(fetchImpl, curated) {
@@ -50,21 +71,21 @@ async function loadFeed(fetchImpl, curated) {
     const channel = field(entry, "yt:channelId");
     if (channel ? channel !== channelId : !owner) continue;
     if (entry.children.some((child) => child.name === "link" &&
-        child.attribs.href?.includes("/shorts/"))) continue;
+        /\/(shorts|live)\//.test(child.attribs.href))) continue;
     const videoId = field(entry, "yt:videoId");
     if (curated && (channel !== channelId || !entry.children.some((child) =>
       child.name === "link" && child.attribs.rel === "alternate" &&
       child.attribs.href === youtube + "/watch?v=" + videoId))) continue;
     const title = field(entry, "title");
     const date = Date.parse(field(entry, "published"));
-    if (!videoPattern.test(videoId) || !title || !Number.isFinite(date)) {
+    if (!videoPattern.test(videoId) || !title || excluded(title) ||
+        !Number.isFinite(date)) {
       continue;
     }
     const publishedAt = new Date(date).toISOString();
     videos.set(videoId, {videoId, title, publishedAt});
   }
   return [...videos.values()].sort((a, b) =>
-    Number(stream(a)) - Number(stream(b)) ||
     b.publishedAt.localeCompare(a.publishedAt));
 }
 
@@ -83,7 +104,7 @@ export async function verifyVideo(videoId, fetchImpl = fetch) {
       typeof video.title !== "string" || !video.title.trim()) {
     throw new Error("Invalid YouTube verification response.");
   }
-  if (!authors.has(video.author_url)) return null;
+  if (!authors.has(video.author_url) || excluded(video.title)) return null;
   if (video.html) {
     const doc = parseDocument(video.html);
     const [iframe] = DomUtils.getElementsByTagName("iframe", doc.children);
@@ -100,12 +121,10 @@ export async function verifyVideo(videoId, fetchImpl = fetch) {
 // also contains announcements, full services and short clips.
 export async function latestVideo(fetchImpl = fetch, now = Date.now) {
   const feed = await loadFeed(fetchImpl, true);
-  const excluded = /#(?:cponline|shorts?)\b/i;
-  const video = feed.find((item) => Date.parse(item.publishedAt) <= now() &&
-    !excluded.test(item.title));
+  const video = feed.find((item) => Date.parse(item.publishedAt) <= now());
   if (!video) throw new Error("No published sermon available.");
   const checked = await verifyVideo(video.videoId, fetchImpl);
-  if (!checked || excluded.test(checked.title)) {
+  if (!checked) {
     throw new Error("Could not verify this sermon.");
   }
   return {...video, title: checked.title};

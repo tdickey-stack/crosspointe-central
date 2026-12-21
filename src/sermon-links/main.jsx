@@ -46,7 +46,11 @@ async function request(user, body) {
     body:JSON.stringify(body),
   });
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new Error(result?.error || "Central couldn’t load the links. Try again.");
+  if (!response.ok || !result) {
+    throw Object.assign(new Error(result?.error || "Central couldn’t load the links. Try again."), {
+      status:response.status, code:result?.status,
+    });
+  }
   return result;
 }
 
@@ -78,8 +82,7 @@ function LatestSermon({data}) {
 function VideoList({choices, selected, choose, canEdit, paste}) {
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState("");
-  const regular = choices.filter(v => !/^#cponline/i.test(v.title));
-  const visible = expanded ? choices : regular.slice(0, 4);
+  const visible = expanded ? choices : choices.slice(0, 4);
   if (!expanded && selected && !visible.some(v => v.videoId === selected.videoId)) visible.unshift(selected);
   return <section className="panel sermons">
     <h2><span>1</span> Full sermon</h2>
@@ -96,7 +99,7 @@ function VideoList({choices, selected, choose, canEdit, paste}) {
       {!visible.length && <p>Paste the full sermon’s YouTube link below.</p>}
     </div>
     {choices.length > visible.length || expanded ? <button className="text more" onClick={() => setExpanded(!expanded)}>
-      {expanded ? "Show fewer" : "More videos and services"}</button> : null}
+      {expanded ? "Show fewer" : "More videos"}</button> : null}
     {canEdit && <form className="paste" onSubmit={async e => {
       e.preventDefault();
       if (await paste(input)) setInput("");
@@ -162,7 +165,7 @@ function Editor({user}) {
         request(user,{action:"listWorkflows"}),
         request(user,{action:"catalog"}).catch(()=>null),
       ]);
-      setLibrary({...social,sms});
+      setLibrary(current=>({...social,sms,smsReview:current?.smsReview}));
     });
   }
   function switchPage(next,keyword="") {
@@ -196,6 +199,7 @@ function Editor({user}) {
     run("Loading videos…", async () => {
       const next = await request(user, {action:"list"});
       setData(next);
+      choose(null);
       reset();
     });
   }
@@ -209,7 +213,7 @@ function Editor({user}) {
       const ids = new Set(data.clips.map(key));
       const clips = [...data.clips, ...page.clips.filter(c => !ids.has(key(c)))];
       clips.sort((a,b) => b.publishedAt.localeCompare(a.publishedAt));
-      setData({...data, clips, next:page.next, canEdit:page.canEdit});
+      setData({...data, clips, videos:sermonChoices([...data.videos, ...page.videos]), next:page.next, canEdit:page.canEdit});
     });
   }
   function toggle(group) {
@@ -224,7 +228,7 @@ function Editor({user}) {
     choose(null);
     return run("Checking YouTube…", async () => {
       const videoId = youtubeId(input);
-      if (!videoId) throw new Error("Paste a full YouTube video link. Shorts can’t be used here.");
+      if (!videoId) throw new Error("Paste the YouTube watch link for a full sermon upload.");
       const verified = await request(user, {action:"verify", videoId});
       setData({...data, videos:[verified, ...data.videos.filter(v => v.videoId !== videoId)]});
       choose(verified);
@@ -285,7 +289,7 @@ function Editor({user}) {
         {!data.canEdit && <p className="notice">View only. Planner editors can change sermon links.</p>}
         {!!data.unavailable.length && <p className="notice">Couldn’t refresh {data.unavailable.map(k => platformName[k]).join(" or ")}. Saved links are still available.</p>}
         <fieldset className="grid" disabled={!!busy}>
-          <VideoList choices={sermonChoices(data.latest ? [data.latest,...data.videos] : data.videos,data.clips)} selected={selected} canEdit={data.canEdit}
+          <VideoList choices={sermonChoices(data.latest ? [data.latest,...data.videos] : data.videos)} selected={selected} canEdit={data.canEdit}
             choose={v => {choose(v); notify(null);}} paste={paste}/>
           <section className="panel reels">
             <div className="reels-heading"><h2><span>2</span> Reels</h2>

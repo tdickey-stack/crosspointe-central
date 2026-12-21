@@ -2,14 +2,14 @@ import {latestResolver} from "../conversations/sermon-latest.js";
 import {setupSermonText} from "../conversations/sermon-text.js";
 
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 1 || args[0] !== "--apply")) {
-  throw new Error("Usage: node scripts/setup-sermon-text.mjs [--apply]");
+if (args.length) {
+  throw new Error("Read-only check. Use Central Keyword Manager to create an SMS reply.");
 }
 try {
   const result = await setupSermonText({
     apiKey: process.env.REPORTING_CLEARSTREAM_API_KEY,
     accountId: process.env.REPORTING_CLEARSTREAM_ACCOUNT_ID,
-    latest: latestResolver(), apply: args[0] === "--apply",
+    latest: latestResolver(), apply: false,
   });
   console.log(result);
   if (result.status === "verify-manually") {

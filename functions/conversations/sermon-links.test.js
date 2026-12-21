@@ -533,3 +533,43 @@ test("pausing an existing sermon keyword works during a YouTube outage",
       await f.save({...w, revision: 1, active: false});
       await f.save({...w, revision: 2, active: true}, 400);
     });
+
+test("SMS-only drafts need admin rights and cannot clear social routes",
+    async () => {
+      const f = workflowFixture();
+      const input = {smsOnly: true, items: [], active: false};
+      await f.save(input, 403);
+      f.KEYWORD_SMS_CREATION = "true";
+      await f.save(input, 403);
+      f.user = {...editor,
+        pageAccess: {planner: "edit", integrations: "admin"}};
+      await f.save({...input, active: true}, 400);
+      await f.save({...input, items: [fb]}, 400);
+      await f.save({...input, keyword: "ABC"}, 400);
+      const {workflow} = await f.save(input);
+      assert.equal(workflow.smsOnly, true);
+      assert.equal(workflow.active, false);
+      assert.equal(f.feeds, 0);
+      assert.deepEqual((await f.list()).workflows, [workflow]);
+      await f.save({revision: 1});
+      await f.save({...input, revision: 2}, 409);
+      assert.equal(f.records.get("GUIDE").items.length, 2);
+    });
+
+test("broadcasts cannot reappear via latest, history or a pasted watch URL",
+    async () => {
+      const uploads = async (videos) =>
+        videos.filter((v) => v.videoId !== pilot.videoId);
+      const run = api({uploads, latest: async () => pilot});
+      const result = await run(list);
+      assert.equal(result.latest, null);
+      assert.deepEqual(result.videos, [sermon]);
+      assert.equal(result.clips[1].videoId, pilot.videoId);
+      await run({...verify, videoId: pilot.videoId}, 400);
+      await run(save([{...ig, revision: 0, videoId: ""}], pilot.videoId), 400);
+      const fail = await api({uploads: async () => {
+        throw Error("Service offline");
+      }})(list);
+      assert.deepEqual(fail.videos, []);
+      assert.ok(fail.unavailable.includes("youtube"));
+    });

@@ -33,13 +33,14 @@ function embed(changes = {}) {
   });
 }
 
-test("lists recent church videos, newest first and streams last", async () => {
+test("lists recent church videos, newest first without streams", async () => {
   const videos = await loadVideos(async (url, init) => {
     assert.equal(url, youtube + "/feeds/videos.xml?channel_id=" + channelId);
     assert.equal(init.method, "GET");
     assert.equal(init.redirect, "error");
     assert.ok(init.signal instanceof AbortSignal);
     return feed([
+      entry("88888888888", "Broadcast", "25", "/live/88888888888"),
       entry("11111111111", "#CPOnline Sunday", "28"),
       entry("22222222222", "First &amp; second", "14"),
       entry("33333333333", "Short", "23", "/shorts/33333333333"),
@@ -54,8 +55,6 @@ test("lists recent church videos, newest first and streams last", async () => {
     {videoId, title: "Jesus & Peter", publishedAt: "2026-06-21T14:00:00.000Z"},
     {videoId: "22222222222", title: "First & second",
       publishedAt: "2026-06-14T14:00:00.000Z"},
-    {videoId: "11111111111", title: "#CPOnline Sunday",
-      publishedAt: "2026-06-28T14:00:00.000Z"},
   ]);
 });
 

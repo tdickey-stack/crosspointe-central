@@ -7,7 +7,7 @@ export function youtubeId(input) {
     let id;
     if (host === "youtu.be") id = path.slice(1);
     if (host === "youtube.com") {
-      id = path === "/watch" ? url.searchParams.get("v") : path.match(/^\/(?:live|embed)\/([^/]+)$/)?.[1];
+      id = path === "/watch" ? url.searchParams.get("v") : path.match(/^\/embed\/([^/]+)$/)?.[1];
     }
     return /^[\w-]{11}$/.test(id || "") ? id : "";
   } catch {
@@ -37,10 +37,13 @@ export function groupClips(clips) {
   });
 }
 
-export function sermonChoices(videos, clips) {
-  const choices = new Map(videos.map(v => [v.videoId, v]));
-  for (const {videoId, title} of clips) {
-    if (videoId && title && !choices.has(videoId)) choices.set(videoId, {videoId, title});
+export function sermonChoices(videos) {
+  // The server checks historical choices along with the current feeds.
+  const choices = new Map();
+  for (const v of videos) {
+    if (!/#(?:cponline|shorts?)\b/i.test(v.title) && !choices.has(v.videoId)) {
+      choices.set(v.videoId, v);
+    }
   }
-  return [...choices.values()].sort((a,b) => Number(/^#cponline/i.test(a.title)) - Number(/^#cponline/i.test(b.title)));
+  return [...choices.values()];
 }

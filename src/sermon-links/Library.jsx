@@ -74,7 +74,7 @@ export function Library({data,open,refresh,saved,navigate,request}) {
         const expanded = selected===word;
         const available = !w || w.kind!=="newsletter" || data.newsletterEnabled;
         const state = isSermon ? "Sermon links" : w ?
-          !w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
+          w.kind==="workflow"?"Paused draft":!w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
           t?"Template":"Not set up";
         const edit = isSermon ? "Manage sermon links" : w ? data.canEdit?"Edit social reply":"View social reply" : "Set up social reply";
         return <article key={word}>
@@ -89,6 +89,7 @@ export function Library({data,open,refresh,saved,navigate,request}) {
             <div>
               <h3>Facebook &amp; Instagram</h3>
               <p>{isSermon?"A linked clip sends its own sermon. Other requests use the latest sermon.":w?w.message:t?"Customize this template and choose which posts will trigger it.":"You can add a social reply without changing the text workflow."}</p>
+              {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
               {w && <small>{w.items.length} selected {w.items.length===1?"post":"posts"}</small>}
               <div className="km-buttons">
                 {(isSermon || w || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
@@ -100,7 +101,7 @@ export function Library({data,open,refresh,saved,navigate,request}) {
               {sms ? <>
                 <p>Managed in Clearstream. Saving or pausing a social reply leaves the existing text workflow unchanged.</p>
                 <div className="km-tags">{sms.steps.map(s=><span key={s}>{stepNames[s]||"Other step"}</span>)}</div>
-              </>:<SmsSetup data={data} word={word} workflow={w} request={request}/>}
+              </>:w?.kind==="workflow" ? <p>This draft uses a guest opt-in page. SMS keyword setup is unavailable for this action.</p> : <SmsSetup data={data} word={word} workflow={w} request={request}/>}
             </div>
           </div>}
         </article>;

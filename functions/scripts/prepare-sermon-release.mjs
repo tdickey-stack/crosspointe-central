@@ -26,7 +26,8 @@ export async function prepareSermonRelease({
   if (errors.length) throw new ReleaseError("Could not parse the Functions environment.");
   // Shared releases must never activate SMS creation, subscription writes
   // or guest emails as a side effect of deploying the staff directory.
-  for (const key of ["KEYWORD_SMS_CREATION", "SOCIAL_OPTIN_SMS_ENABLED",
+  for (const key of ["KEYWORD_SMS_CREATION", "KEYWORD_WORKFLOW_ENROLLMENT",
+    "SOCIAL_OPTIN_SMS_ENABLED",
     "SOCIAL_OPTIN_EMAIL_ENABLED", "SOCIAL_OPTIN_NEWSLETTER_ENABLED"]) {
     if (local[key] && local[key] !== "false") {
       throw new ReleaseError("Shared releases require keyword delivery and signup writes disabled.");

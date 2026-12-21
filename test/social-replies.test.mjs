@@ -42,9 +42,10 @@ test("guest intake stays separate, requires explicit consent, and does not load 
 
 test("a custom keyword can use any action and keeps a customized intro", () => {
   const w = {...newWorkflow("HELLO"),message:"Welcome to CrossPointe!"};
-  const urls = {newsletter:"https://central.crosspointe.tv/next-step?topic=newsletter&source=HELLO",
+  const urls = {workflow:"https://central.crosspointe.tv/next-step?topic=workflow&source=HELLO&revision=1",
+    newsletter:"https://central.crosspointe.tv/next-step?topic=newsletter&source=HELLO",
     next:"https://central.crosspointe.tv/next-step?source=HELLO",message:"",form:"",link:"",sermon:""};
-  assert.equal(Object.keys(actions).length,6);
+  assert.equal(Object.keys(actions).length,7);
   for (const kind of Object.keys(actions)) {
     const action = {...w,...switchAction(w,kind)};
     assert.equal(action.message,w.message);

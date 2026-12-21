@@ -246,3 +246,25 @@ test("slow destination setup falls back to a direct untracked link",
         clearTimeout(giveUp);
       }
     });
+
+test("workflow choices are Planner-only and isolated from SMS availability",
+    async () => {
+      const f = fixture();
+      let calls = 0;
+      const handler = createKeywordAnalytics({...f.options,
+        listAutomations: async () => {
+          calls++;
+          if (calls > 1) throw new Error("private");
+          return [{id: "42", name: "Welcome", extra: "private"}];
+        }});
+      const body = {action: "catalog"};
+      await call(handler, body, 403);
+      assert.equal(calls, 0);
+      f.profile.pageAccess = {planner: "edit"};
+      const data = await call(handler, body);
+      assert.deepEqual(data.automations, [{id: "42", name: "Welcome"}]);
+      const outage = await call(handler, body);
+      assert.equal(outage.automationError, true);
+      assert.deepEqual(outage.rows, data.rows);
+      assert.doesNotMatch(JSON.stringify(outage), /private/);
+    });

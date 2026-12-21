@@ -76,7 +76,8 @@ test("shared deploys reject send settings and plaintext secrets", async (t) => {
 });
 
 test("the directory release cannot enable Clearstream writes or guest mail", async (t) => {
-  for (const key of ["KEYWORD_SMS_CREATION", "SOCIAL_OPTIN_SMS_ENABLED",
+  for (const key of ["KEYWORD_SMS_CREATION", "KEYWORD_WORKFLOW_ENROLLMENT",
+    "SOCIAL_OPTIN_SMS_ENABLED",
     "SOCIAL_OPTIN_EMAIL_ENABLED", "SOCIAL_OPTIN_NEWSLETTER_ENABLED"]) {
     const value = key + "=true";
     const env = await fixture(t, value);

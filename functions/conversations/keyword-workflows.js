@@ -34,10 +34,13 @@ function trustedLink(value) {
   return url.href;
 }
 
-export function safeDestination({kind, keyword, url}) {
+export function safeDestination({kind, keyword, url, revision}) {
   switch (kind) {
     case "message":
       return "";
+    case "workflow":
+      return nextUrl + "topic=workflow&source=" + keyword +
+        "&revision=" + revision;
     case "next":
       return nextUrl + "source=" + keyword;
     case "newsletter":
@@ -75,6 +78,16 @@ function validate(input) {
       typeof active !== "boolean") {
     throw new InputError(400, "Check the workflow settings.");
   }
+  const selection = {};
+  if (kind === "workflow") {
+    const {workflowId, workflowChannel} = input;
+    if (typeof workflowId !== "string" || !/^[1-9]\d*$/.test(workflowId) ||
+        !Number.isSafeInteger(Number(workflowId)) ||
+        !["sms", "email"].includes(workflowChannel)) {
+      throw new InputError(400, "Choose an automated workflow and channel.");
+    }
+    Object.assign(selection, {workflowId, workflowChannel});
+  }
   const url = safeDestination(input);
   const message = typeof input.message === "string" ? input.message.trim() : "";
   const links = /\/\/|[a-z]:\S|[.。][\p{L}\p{N}]/iu;
@@ -90,7 +103,7 @@ function validate(input) {
       new Set(items.map(key)).size !== items.length) {
     throw new InputError(400, "Choose between 1 and 50 different posts.");
   }
-  return {keyword, revision, active, kind, url, message,
+  return {keyword, revision, active, kind, url, message, ...selection,
     items: items.map(({platform, mediaId}) => ({platform, mediaId}))};
 }
 
@@ -98,7 +111,13 @@ function storedWorkflow(doc) {
   const data = doc.data();
   if (!data || data.keyword !== doc.id || !data.revision) return;
   try {
-    return validate(data);
+    const row = validate(data);
+    if (row.kind === "workflow") {
+      if (!data.workflowName || typeof data.workflowName !== "string" ||
+          data.url !== row.url) return;
+      row.workflowName = data.workflowName;
+    }
+    return row;
   } catch (err) {
     if (!(err instanceof InputError)) throw err;
   }
@@ -136,10 +155,20 @@ export async function listWorkflows({db, posts, canEdit, env}) {
 }
 
 export async function saveWorkflow({
-  db, posts, input, uid, userRef, permissions, verify,
+  db, posts, input, uid, userRef, permissions, verify, listAutomations, env,
 }) {
   const workflow = validate(input);
   const {keyword, revision, items} = workflow;
+  if (workflow.kind === "workflow") {
+    // Staff can prepare a draft. Publishing requires a separate release.
+    if (workflow.active) throw new InputError(403, "Enrollment is off.");
+    const options = await listAutomations();
+    const choice = options.find((entry) => entry.id === workflow.workflowId);
+    if (!choice) throw new InputError(409, "Refresh and choose a workflow.");
+    workflow.workflowName = choice.name;
+    workflow.workflowAccount = env.REPORTING_CLEARSTREAM_ACCOUNT_ID;
+    workflow.url = safeDestination({...workflow, revision: revision + 1});
+  }
   const ref = db.collection(collection).doc(keyword);
   const {clips, workflows} = await saved(db);
   const pause = !workflow.active && workflows.some((w) =>
@@ -174,6 +203,7 @@ export async function saveWorkflow({
     const update = {...workflow, revision: revision + 1};
     tx.set(ref, {...update, items: selected, updatedAt: new Date(),
       updatedBy: uid});
+    delete update.workflowAccount;
     return {workflow: update};
   });
 }

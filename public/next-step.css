@@ -35,3 +35,4 @@ fieldset>label{display:grid;gap:5px;font-weight:650;margin-top:14px}
 fieldset>label input{font-weight:500!important}
 
 footer{flex-wrap:wrap;gap:10px 16px}
+#workflow-consent,.hero h1{overflow-wrap:anywhere}

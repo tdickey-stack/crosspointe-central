@@ -9,6 +9,16 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
 4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
 
+## Prepare a Clearstream follow-up
+
+Choose **New keyword → Enroll in Clearstream Workflow**. Select a standalone automated workflow and the channel it uses. Check the actual steps in Clearstream before choosing SMS or email. The picker only lists names and cannot infer the channel. Pick the social posts, review the invitation and choose **Save paused draft**.
+
+The release locks enrollment off. Saving writes a draft in Central only. Switching an existing active social reply to this action pauses it. Nobody is added to a workflow by selecting it, opening the link or commenting. Existing text keywords continue using their own Clearstream steps. The [Clearstream enrollment API](https://api-docs.clearstream.io/#add-subscriber-to-an-automated-workflow) accepts existing subscribers for standalone workflows.
+
+Before any later activation, check the exact workflow contents, audience, sending times and unsubscribe behavior. A new release is needed for activation. Both the server and staff UI currently prevent publishing, and shared deployments reject an enabled `KEYWORD_WORKFLOW_ENROLLMENT` setting. Keep it off. There is no automatic mapping to a list or another workflow.
+
+The separate guest flow requires an explicit choice and email confirmation for an active subscriber with matching mobile and email and active status on both channels. A guest cannot supply the workflow ID. The request is bound to the saved keyword revision, selected workflow and channel. A change or pause invalidates outstanding links. Unconfirmed requests expire after 24 hours. A confirmed attempt reserves a keyed receipt with a 400-day expiry in the existing private limits collection. Ambiguous provider responses require manual inspection. Provider repeat prevention is on. Test only with simulated contacts until a specific activation is authorized.
+
 ## Read the counts
 
 - A use is a keyword request. One phone texting twice produces two uses, one distinct phone and one repeat. Distinct accounts are measured separately on each network. Someone using three channels could appear in all three counts. Central does not join personal identifiers across channels.

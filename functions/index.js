@@ -157,6 +157,8 @@ import {createLatestRedirect,
 import {createKeywordAnalytics,
   keywordAccess} from "./conversations/keyword-analytics.js";
 import {createKeywordLink} from "./conversations/keyword-activity.js";
+import {createAutomatedWorkflows} from
+  "./conversations/automated-workflows.js";
 import {createSmsReader} from "./conversations/keyword-sms.js";
 import {createKeywordSetup} from "./conversations/keyword-create.js";
 import {createSermonLinksApi} from "./conversations/sermon-links.js";
@@ -2356,13 +2358,18 @@ const sermonPageToken = defineSecret("SERMON_META_PAGE_TOKEN");
 const sermonAppSecret = defineSecret("SERMON_META_APP_SECRET");
 const sermonVerifyToken = defineSecret("SERMON_META_VERIFY_TOKEN");
 
+const automatedWorkflows = createAutomatedWorkflows({
+  apiKey: () => nextStepsClearstreamKey.value(),
+  accountId: process.env.REPORTING_CLEARSTREAM_ACCOUNT_ID,
+});
+
 export const centralSocialOptIn = onRequest({
   region: "us-central1",
   invoker: "public",
   maxInstances: 2,
   secrets: [...GMAIL_SECRETS, nextStepsClearstreamKey],
 }, createSocialOptIn({
-  db: firestore,
+  db: firestore, automations: automatedWorkflows,
   apiKey: () => nextStepsClearstreamKey.value(),
   emailReady: () => Boolean(getCentralGmailConfig_()),
   sendEmail: (message) => sendCentralEmail_(message),
@@ -2390,6 +2397,7 @@ export const centralKeywordAnalytics = onRequest({
   secrets: [nextStepsClearstreamKey],
 }, createKeywordAnalytics({
   db: firestore, auth: admin.auth(), readSms: keywordSmsReader,
+  listAutomations: automatedWorkflows.list,
 }));
 export const centralKeywordLink = onRequest({
   region: "us-central1", invoker: "public", maxInstances: 3,
@@ -2412,8 +2420,9 @@ export const centralSermonLinksApi = onRequest({
   region: "us-central1",
   invoker: "public",
   maxInstances: 2,
-  secrets: [sermonPageToken],
+  secrets: [sermonPageToken, nextStepsClearstreamKey],
 }, createSermonLinksApi({
+  listAutomations: automatedWorkflows.list,
   latest: latestSermon,
   db: firestore,
   verifyToken: (id) => admin.auth().verifyIdToken(id),

@@ -25,6 +25,9 @@ async function destination(db, env, keyword, revision) {
   if (saved?.keyword !== keyword || saved.revision !== revision) {
     throw new InputError(409, "Workflow changed. Refresh before setup.");
   }
+  if (saved.kind === "workflow") {
+    throw new InputError(400, "Workflow enrollment is separate from SMS.");
+  }
   if (saved.kind === "newsletter" && !newsletterConfigured(env)) {
     throw new InputError(400, "Newsletter signup is not enabled.");
   }

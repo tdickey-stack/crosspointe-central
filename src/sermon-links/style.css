@@ -208,8 +208,9 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
 .keyword-grid{margin-top:16px;grid-template-columns:minmax(360px, .9fr) minmax(0,1.3fr)}
 .reply-fields fieldset{padding:0;margin:0;border:0;min-width:0}
 .reply-fields label{display:block;margin-top:15px;font-size:13px;font-weight:650}
-.reply-fields input,.reply-fields textarea{font:500 14px/1.5 Montserrat,sans-serif;resize:vertical;background:#141518;color:#fff;border:1px solid #44464f;border-radius:9px;padding:10px 12px;width:100%;display:block;margin:6px 0}
-.reply-fields textarea:focus-visible{outline:2px solid var(--soft)}
+.reply-fields input,.reply-fields textarea,.reply-fields select{font:500 14px/1.5 Montserrat,sans-serif;resize:vertical;background:#141518;color:#fff;border:1px solid #44464f;border-radius:9px;padding:10px 12px;width:100%;display:block;margin:6px 0}
+.reply-fields select{min-width:0;max-width:100%;text-overflow:ellipsis}
+.reply-fields select:focus-visible,.reply-fields textarea:focus-visible{outline:2px solid var(--soft)}
 .reply-fields .tabs{margin-top:18px}
 .reply-fields .tabs button{flex:1;padding:9px 3px}
 .reply-fields .hint{margin:10px 0}
@@ -234,11 +235,12 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .keyword-bar .summary{width:100%}
   .keyword-bar .primary{margin-left:auto;flex:0 0 auto}
   .keyword-bar label{font-size:12px}
-  .reply-fields input,.reply-fields textarea{font-size:16px}
+  .reply-fields input,.reply-fields textarea,.reply-fields select{font-size:16px}
 }
 .reply-fields h3{font-size:13px;margin:20px 0 9px}
 .actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:10px}
 .actions button{border-radius:8px;font-size:13px;font-weight:600;text-align:left;padding:10px 11px;border:1px solid #41434b;color:#dfe0e5}
+.actions .enrollment-action{grid-column:1/-1}
 .actions button[aria-pressed=true]{background:#402624;border-color:#da685d;color:white}
 .actions button[aria-pressed=true]:before{content:"✓ ";color:var(--soft)}
 .actions button:enabled:hover{border-color:#ff897e}

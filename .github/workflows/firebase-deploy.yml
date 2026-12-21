@@ -227,8 +227,8 @@ jobs:
       - name: Preserve deployed Creative reporting source settings
         run: node functions/scripts/prepare-creative-release.mjs
 
-      - name: Preserve SERMON filters with automatic replies off
-        run: node functions/scripts/prepare-sermon-release.mjs
+      - name: Enable admin SMS creation and preserve SERMON filters with social replies off
+        run: node functions/scripts/prepare-sermon-release.mjs --enable-keyword-creation
 
       # Explicitly accept retries for these idempotent outbox triggers only.
       # Keep --force away from broad deploys and function deletions.

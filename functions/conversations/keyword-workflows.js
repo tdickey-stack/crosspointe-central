@@ -67,6 +67,28 @@ function key(item) {
   return routeKey(item?.platform, item?.mediaId);
 }
 
+export function canSetUpSms(pages, env) {
+  const level = ["planner", "studio", "settings"].find((key) =>
+    Object.hasOwn(pages, key));
+  return env.KEYWORD_SMS_CREATION === "true" &&
+    ["admin", "approve", "edit"].includes(pages[level]) &&
+    (Object.hasOwn(pages, "integrations") ? pages.integrations :
+      pages.settings) === "admin";
+}
+
+export function validateMessage(value, url = "") {
+  const message = typeof value === "string" ? value.trim() : "";
+  const links = /\/\/|[a-z]:\S|[.。][\p{L}\p{N}]/iu;
+  const unsafe = /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+  if (!message || message.length > 240 ||
+      unsafe.test(message) || links.test(message.normalize("NFKC")) ||
+      Buffer.byteLength(message + url) > 840) {
+    throw new InputError(400,
+        "Use one plain line of up to 240 characters without links.");
+  }
+  return message;
+}
+
 function validate(input) {
   const {keyword, revision, active, kind, items} = input || {};
   if (typeof keyword !== "string" || !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
@@ -89,14 +111,15 @@ function validate(input) {
     Object.assign(selection, {workflowId, workflowChannel});
   }
   const url = safeDestination(input);
-  const message = typeof input.message === "string" ? input.message.trim() : "";
-  const links = /\/\/|[a-z]:\S|[.。][\p{L}\p{N}]/iu;
-  const unsafe = /[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
-  if (!message || message.length > 240 ||
-      unsafe.test(message) || links.test(message.normalize("NFKC")) ||
-      Buffer.byteLength(message + url) > 840) {
-    throw new InputError(400,
-        "Use one plain line of up to 240 characters without links.");
+  const message = validateMessage(input.message, url);
+  if (input.smsOnly === true) {
+    if (active || kind === "workflow" ||
+        !/^[A-Z][A-Z0-9]{3,23}$/.test(keyword) ||
+        !Array.isArray(items) || items.length !== 0) {
+      throw new InputError(400, "Check the SMS-only keyword settings.");
+    }
+    return {keyword, revision, active, kind, url, message,
+      smsOnly: true, items};
   }
   if (!Array.isArray(items) || !items.length || items.length > 50 ||
       items.some((item) => !key(item)) ||
@@ -196,6 +219,14 @@ export async function saveWorkflow({
   return db.runTransaction(async (tx) => {
     const [user, doc] = await tx.getAll(userRef, ref);
     if (!permissions(user.data())) throw new InputError(403, "View only.");
+    if (workflow.smsOnly) {
+      if (!canSetUpSms(user.data().pageAccess || {}, env)) {
+        throw new InputError(403, "SMS setup requires administrator access.");
+      }
+      if (doc.exists && !doc.data().smsOnly) {
+        throw new InputError(409, "Keep the existing social posts selected.");
+      }
+    }
     const current = doc.exists ? storedWorkflow(doc)?.revision : 0;
     if (current !== revision) {
       throw new InputError(409, "Workflow changed. Refresh and try again.");

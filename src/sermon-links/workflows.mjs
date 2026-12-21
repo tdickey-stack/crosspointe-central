@@ -2,7 +2,7 @@ import {key,watch,youtubeId} from "./domain.mjs";
 
 export const guideUrl = "https://drive.google.com/file/d/13FuUH4oLTGUPZSeJrNisjW65Tzz42198/view?usp=sharing";
 export const actions = {
-  message:{title:"Message only", description:"Send a short answer directly in the DM.", message:""},
+  message:{title:"Message only", description:"Send a short answer on the selected channels.", message:""},
   link:{title:"Resource link", description:"Share a CrossPointe page, Church Center link or the approved booklet.", message:"Here’s the resource you requested from CrossPointe."},
   form:{title:"Form", description:"Send visitors straight to a Church Center or CrossPointe form.", message:"Use this form to get connected with CrossPointe."},
   sermon:{title:"Full sermon", description:"Use one public CrossPointe YouTube sermon for these posts.", message:"Here’s the full sermon you requested from CrossPointe."},
@@ -84,4 +84,122 @@ export function submission(w) {
     ...(enrollment ? {workflowId:w.workflowId,workflowChannel:w.workflowChannel} : {}),
     url:["link","form","sermon"].includes(w.kind) ? destination(w) : "", message:w.message.trim(),
     items:w.items.map(({platform,mediaId}) => ({platform,mediaId})).sort((a,b) => key(a).localeCompare(key(b)))};
+}
+
+export const socialChannels = {facebook:"Facebook",instagram:"Instagram"};
+export function selectedChannels(draft) {
+  if (draft.channels) return draft.channels;
+  if (draft.smsOnly) return [];
+  if (!draft.revision) return Object.keys(socialChannels);
+  return [...new Set(draft.items.map(item=>item.platform))];
+}
+
+export function channelSubmission(draft) {
+  const channels = selectedChannels(draft);
+  const items = draft.items.filter(item=>channels.includes(item.platform));
+  const workflow = submission({...draft,items});
+  if (!channels.length) return {...workflow,smsOnly:true,active:false};
+  return workflow;
+}
+
+export function smsBlock(draft,data) {
+  const {sms} = data;
+  if (draft.kind==="workflow") return "Enrollment is off. This action cannot create a text reply.";
+  if (Array.isArray(sms?.rows) && sms.rows.some(row=>row?.keyword===draft.keyword)) return "Managed in Clearstream. Existing text replies stay unchanged.";
+  if (data.smsReview?.[draft.keyword]) return "Check this keyword in Clearstream before taking any further action.";
+  if (!Array.isArray(sms?.rows) || sms.partial || sms.rows.some(row=>!row?.keyword)) {
+    return "Refresh the Clearstream catalog before setting up SMS.";
+  }
+  if (!data.canEdit || sms.canCreateSms!==true) return "SMS setup requires an Integrations admin and activation in Central.";
+  if (draft.kind==="newsletter" && !data.newsletterEnabled) return "SMS setup is unavailable while newsletter signup is closed.";
+  return "";
+}
+
+export function smsBody(w) {
+  if (w.keyword==="SERMON") return "Watch the latest sermon here: https://central.crosspointe.tv/sermon";
+  if (w.kind==="message") return w.message.trim();
+  if (w.kind==="workflow") return "";
+  const url = destination(w);
+  if (!url || linkError(url,w.kind)) return "";
+  const prefix = w.kind==="link" ? w.message.trim() : "Here is your CrossPointe link:";
+  return prefix+" "+new URL(url).href;
+}
+
+export function channelError(draft,data) {
+  const channels = selectedChannels(draft);
+  if (!channels.length) {
+    if (draft.revision && !draft.smsOnly) return "Keep at least one social channel.";
+    if (!draft.createSms) return "Select Facebook, Instagram or SMS.";
+  }
+  if (draft.createSms) {
+    const blocked = smsBlock(draft,data);
+    if (blocked) return blocked;
+    if (!/^[A-Z][A-Z0-9]{3,23}$/.test(draft.keyword)) return "For SMS, use 4–24 letters or numbers, starting with a letter.";
+    const body = smsBody(draft);
+    if (!body || body.length>320) return "Enter an SMS reply of up to 320 characters, including the link.";
+  }
+  if (channelSubmission(draft).items.length>50) return "Choose up to 50 posts, counting each platform separately.";
+  for (const channel of channels) {
+    if (!draft.items.some(item=>item.platform===channel)) {
+      return "Select a post for "+socialChannels[channel]+" or turn off that channel.";
+    }
+  }
+  return "";
+}
+
+export function smsConfirmation(w) {
+  return "Create a live "+w.keyword+" SMS reply on the church number ending in 4740?"+
+    "\n\nCrossPointe Church: "+smsBody(w)+
+    "\n\nOne text per request. No list enrollment. Later social edits won’t change this reply.";
+}
+
+export async function createSmsReply({keyword,revision},request) {
+  try {
+    const result = await request({action:"createSms",keyword,revision,confirm:keyword});
+    if (result?.status==="verified" && result.keyword===keyword) return "verified";
+  } catch (error) {
+    if (error?.code==="already-exists") return "already-exists";
+    if (error?.code!=="verify-manually" && [400,401,403,409].includes(error?.status)) return "blocked";
+  }
+  return "verify-manually";
+}
+
+export const smsStatus = {
+  verified:"Clearstream verified the live SMS reply.",
+  "already-exists":"This word already exists in Clearstream. The existing text workflow is unchanged.",
+  blocked:"SMS setup was declined. Check your permissions and refresh the Clearstream catalog.",
+  "verify-manually":"SMS setup is unconfirmed. Check Clearstream and do not retry.",
+};
+
+// A failed or ambiguous provider request must never repeat the Central save.
+export async function saveChannels(draft,data,request,ask) {
+  if (!data.canEdit) throw Error("View only.");
+  const workflow = channelSubmission(draft);
+  const invalid = (!workflow.revision && keywordError(workflow.keyword,data.workflows)) ||
+    workflowError(workflow,data.sms) || linkError(workflow.url,workflow.kind) ||
+    (!workflow.message && "Enter a short message.") || channelError(draft,data);
+  if (invalid) throw Error(invalid);
+  const notices = [];
+  if (workflow.active && data.mode==="live") {
+    const count = workflow.items.length;
+    notices.push("Apply this social reply to future matching comments on "+count+" selected "+(count===1?"post?":"posts?"));
+  }
+  if (draft.createSms) notices.push(smsConfirmation(workflow));
+  if (notices.length && !ask(notices.join("\n\n"))) return null;
+  const {workflow:saved} = await request({action:"saveWorkflow",workflow});
+  if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1) {
+    throw Error("Central couldn’t confirm the save. Refresh to check this keyword. No SMS setup was requested.");
+  }
+  if (!draft.createSms) return {saved};
+  if (saved.kind!==workflow.kind || smsBody(saved)!==smsBody(workflow)) {
+    return {saved,smsResult:"blocked"};
+  }
+  return {saved,smsResult:await createSmsReply(saved,request)};
+}
+
+export function withSmsResult(data,keyword,result) {
+  if (!result || result==="blocked") return data;
+  if (result==="verify-manually") return {...data,smsReview:{...data.smsReview,[keyword]:true}};
+  const steps = result==="verified" ? ["autoresponse"] : [];
+  return {...data,sms:{...data.sms,rows:[...data.sms.rows,{keyword,steps}]}};
 }

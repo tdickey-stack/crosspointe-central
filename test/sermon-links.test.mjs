@@ -18,13 +18,13 @@ test("one select pairs only safe matches while retaining both Meta IDs", () => {
 
 test("full video input removes tracking, refuses non-YouTube and Shorts", () => {
   for (const link of ["https://youtu.be/"+videoId+"?si=123", "https://www.youtube.com/watch?t=3&v="+videoId,
-    "https://youtube.com/live/"+videoId, "https://m.youtube.com/embed/"+videoId]) assert.equal(youtubeId(link),videoId);
-  for (const link of ["", "http://example.com/watch?v="+videoId,"https://youtube.com/shorts/"+videoId,
+    "https://m.youtube.com/embed/"+videoId]) assert.equal(youtubeId(link),videoId);
+  for (const link of ["", "https://youtube.com/live/"+videoId, "http://example.com/watch?v="+videoId,"https://youtube.com/shorts/"+videoId,
     "https://youtube.com.attacker.test/watch?v="+videoId,"https://youtu.be/invalid"]) assert.equal(youtubeId(link),"");
 });
 
-test("saved sermons remain available outside the feed and precede services", () => {
+test("only verified choices appear, even with old services in history", () => {
   const service = {videoId:"other",title:"#cponline - 9:00 AM"};
   const pilot = {videoId,title:"Full sermon"};
-  assert.deepEqual(sermonChoices([service],[pilot,pilot,fb]),[pilot,service]);
+  assert.deepEqual(sermonChoices([service,pilot,pilot],[fb,{videoId:"old",title:"Old service"}]),[pilot]);
 });

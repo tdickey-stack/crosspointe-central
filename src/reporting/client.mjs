@@ -203,6 +203,18 @@ function sampleEngagement(year) {
 
 export function exampleClient() {
   return {
+    async loadKeywords({ start, end }) {
+      if (privateHistory || end !== '2026-11-30') return { start, end, channels: {}, rows: [], partial: true };
+      const counts = (uses, unique) => ({ uses, unique });
+      return {
+        start, end, partial: false,
+        channels: { sms: counts(42, 34), facebook: counts(23, 19), instagram: counts(14, 12) },
+        rows: [
+          { keyword: 'SERMON', sms: counts(30, 25), facebook: counts(18, 16), instagram: counts(14, 12) },
+          { keyword: 'CONNECT', sms: counts(12, 11), facebook: counts(5, 5), instagram: counts(0, 0) },
+        ],
+      };
+    },
     async load(year) {
       const { metrics, observations, services = [], boardConfigs = [] } = readExample();
       const rows = observations.filter((row) =>
@@ -393,6 +405,13 @@ export function staffClient(user) {
     let confirmed;
     if (!body) {
       confirmed = data?.access && Array.isArray(data.metrics) && Array.isArray(data.observations);
+    } else if (body.action === 'analytics') {
+      if (data?.start !== body.start || data?.end !== body.end || typeof data.partial !== 'boolean' ||
+          !data.channels || typeof data.channels !== 'object' || Array.isArray(data.channels) ||
+          !Array.isArray(data.rows) || !data.rows.every((row) => typeof row?.keyword === 'string' && row.keyword.trim())) {
+        throw Error('Keyword data is unavailable for this month.');
+      }
+      return data;
     } else if (body.action === 'workflowOptions') {
       confirmed = Array.isArray(data?.workflows) && data.workflows.every((w) => typeof w?.id === 'string' && typeof w.name === 'string');
     } else if (body.action === 'boardCreate' || body.action === 'boardLayout') {
@@ -416,6 +435,7 @@ export function staffClient(user) {
   }
   return {
     load: (year) => api('/api/reporting?year=' + year),
+    loadKeywords: ({ start, end }) => api('/api/keyword-analytics', { action: 'analytics', start, end }),
     write: (body) => api('/api/reporting', body),
   };
 }

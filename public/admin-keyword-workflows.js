@@ -85,6 +85,67 @@ export function mountKeywordWorkflows(root, canWrite, request) {
   const editor = element("div", "central-admin-stack");
   root.replaceChildren(heading, intro, status, reload, list, editor);
 
+  if (canWrite) {
+    const topic = document.createElement("select");
+    topic.add(new Option("Next Steps", "next"));
+    topic.add(new Option("Newsletter List", "newsletter"));
+    const note = element("p", "central-admin-note",
+        "Only confirmed email requests from the social signup page are included. Check unsubscribes before using this private file. Downloading does not enroll anyone. A newsletter phone number is for matching only. Verify text status in Clearstream.");
+    const feedback = element("p", "central-admin-note");
+    feedback.setAttribute("role", "status");
+    const download = button("Download confirmed emails", async () => {
+      download.disabled = true;
+      feedback.textContent = "Checking confirmed requests…";
+      try {
+        const selected = topic.value;
+        const {rows} = await request("", {action:"exportConfirmed",topic:selected});
+        if (!root.isConnected) return;
+        if (!rows.length) {
+          feedback.textContent = "No confirmed emails to download.";
+          return;
+        }
+        // Quote text and neutralize spreadsheet formulas.
+        const cell = value => '"' + value.replace(/^[=+@-]/, "'$&").replaceAll('"', '""') + '"';
+        const news = selected === "newsletter";
+        const header = news ? "Email,Confirmed UTC,Mobile for matching,Text requested,Provider request" : "Email,Confirmed UTC";
+        const lines = rows.map(row => {
+          const cells = [row.address,row.confirmedAt];
+          if (news) cells.push(row.mobile,row.smsConsent ? "yes" : "no",row.smsStatus);
+          return cells.map(cell).join(",");
+        });
+        const csv = new Blob([header + "\r\n" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(csv);
+        a.download = "crosspointe-" + selected + "-confirmed-" + new Date().toISOString().slice(0,10) + ".csv";
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+        feedback.textContent = "Prepared " + rows.length + " confirmed email request(s).";
+      } catch {
+        feedback.textContent = "Couldn’t export confirmed emails. Reopen Integrations and try again.";
+      } finally { download.disabled = false; }
+    });
+    const address = document.createElement("input");
+    address.type = "email";
+    address.autocomplete = "off";
+    address.placeholder = "Email address to exclude";
+    const exclude = button("Exclude from future exports", async () => {
+      const value = address.value.trim();
+      if (!value || !address.reportValidity()) return;
+      const selected = topic.value;
+      if (!confirm("Exclude this email from " + topic.selectedOptions[0].text + " in Central? Check Clearstream separately.")) return;
+      exclude.disabled = true;
+      try {
+        await request("", {action:"suppressEmail",topic:selected,address:value});
+        address.value = "";
+        feedback.textContent = "Excluded in Central. Check the corresponding Clearstream list for any prior subscription.";
+      } catch {
+        feedback.textContent = "Couldn’t save the exclusion. Please check the address and try again.";
+      } finally { exclude.disabled = false; }
+    });
+    root.append(element("h3", "", "Social reply email requests"), note, label("List",topic), download,
+        label("Email unsubscribe request",address), exclude, feedback);
+  }
+
   function announce(message) {
     status.textContent = message;
     status.hidden = !message;

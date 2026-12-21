@@ -1,0 +1,218 @@
+import {loadPosts, loadReels} from "./sermon-catalog.js";
+import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
+import {loadVideos, verifyVideo} from "./sermon-videos.js";
+import {
+  InputError, listWorkflows, saveWorkflow,
+} from "./keyword-workflows.js";
+
+function permissions(user) {
+  const pages = user?.pageAccess || {};
+  const key = ["planner", "studio", "settings"].find((k) =>
+    Object.hasOwn(pages, k));
+  const level = pages[key];
+  if (user?.active !== true ||
+      !["admin", "approve", "edit", "view", "propose"].includes(level)) {
+    throw new InputError(403, "You need access to Central Planner.");
+  }
+  return ["admin", "approve", "edit"].includes(level);
+}
+
+function keyOf(clip) {
+  return routeKey(clip?.platform, clip?.mediaId);
+}
+
+function details({platform, mediaId, caption, url, publishedAt}) {
+  return {platform, mediaId, caption: caption.slice(0, 500), url, publishedAt};
+}
+
+function current(clip, data, env) {
+  const videoId = effectiveVideoId(clip.platform, clip.mediaId, data, env);
+  return {
+    revision: data?.revision || 0, videoId,
+    title: videoId && data?.title || "",
+  };
+}
+
+// A configured pilot remains editable if its post ages out of Meta's feed.
+function catalogItems(catalog, env) {
+  const items = new Map(catalog.clips.map((c) => [keyOf(c), c]));
+  for (const [platform, mediaId] of [
+    ["facebook", env.SERMON_FACEBOOK_POST_ID],
+    ["instagram", env.SERMON_INSTAGRAM_MEDIA_ID],
+  ]) {
+    const id = routeKey(platform, mediaId);
+    if (!items.has(id) && effectiveVideoId(platform, mediaId, undefined, env)) {
+      items.set(id, {platform, mediaId, caption: "Original SERMON test Reel",
+        publishedAt: "", url: ""});
+    }
+  }
+  return items;
+}
+
+async function historyPage(db, after) {
+  const links = db.collection(routeCollection);
+  let query = links.orderBy("updatedAt", "desc");
+  if (after !== undefined) {
+    if (typeof after !== "string" ||
+        !/^(facebook_\d+_\d+|instagram_\d+)$/.test(after) ||
+        after.length > 80) throw new InputError(400, "Invalid page.");
+    const cursor = await links.doc(after).get();
+    if (!cursor.exists) throw new InputError(409, "Refresh the list.");
+    query = query.startAfter(cursor);
+  }
+  const {docs} = await query.limit(201).get();
+  const history = new Map();
+  for (const doc of docs.slice(0, 200)) {
+    const data = doc.data();
+    if (keyOf(data) === doc.id) history.set(doc.id, data);
+  }
+  return {history, next: docs.length > 200 ? docs[199].id : ""};
+}
+
+async function list({db, env, reels, videos, verify, canEdit, after}) {
+  const first = after === undefined;
+  const [catalog, feed, {history, next}] = await Promise.all([
+    first ? reels() : {clips: [], unavailable: []},
+    first ? videos().catch(() => null) : [],
+    historyPage(db, after),
+  ]);
+  const items = first ? catalogItems(catalog, env) : new Map();
+  const refs = [];
+  for (const id of items.keys()) {
+    if (!history.has(id)) refs.push(db.collection(routeCollection).doc(id));
+  }
+  if (refs.length) {
+    for (const doc of await db.getAll(...refs)) history.set(doc.id, doc.data());
+  }
+  const clips = Array.from(history, ([id, data]) => {
+    const fresh = items.get(id);
+    const item = fresh?.publishedAt ? fresh : data || fresh;
+    const link = current(item, data, env);
+    const video = feed?.find((v) => v.videoId === link.videoId);
+    return {...details(item), thumbnail: fresh?.thumbnail || "", ...link,
+      title: link.title || video?.title || ""};
+  });
+  const missing = clips.filter((c) => c.videoId && !c.title &&
+    c.videoId === env.SERMON_YOUTUBE_VIDEO_ID);
+  if (missing.length) {
+    const pilot = await verify(missing[0].videoId).catch(() => null);
+    if (pilot) {
+      missing.forEach((c) => {
+        c.title = pilot.title;
+      });
+    }
+  }
+  clips.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+  const mode = env.SERMON_REPLY_MODE;
+  return {clips, videos: feed || [], canEdit, next,
+    mode: mode === "test" || mode === "live" ? mode : "off",
+    unavailable: [...catalog.unavailable, ...(!feed ? ["youtube"] : [])]};
+}
+
+async function checkedVideo(id, verify) {
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) {
+    throw new InputError(400, "Choose a full sermon on YouTube.");
+  }
+  const video = await verify(id);
+  if (!video) {
+    throw new InputError(400, "Use a public video from CrossPointe Church.");
+  }
+  return video;
+}
+
+async function save({db, body, uid, userRef, env, reels, verify}) {
+  const {items, videoId} = body;
+  if (!Array.isArray(items) || !items.length || items.length > 50 ||
+      items.some((item) => !keyOf(item) ||
+        !Number.isSafeInteger(item.revision) || item.revision < 0) ||
+      new Set(items.map(keyOf)).size !== items.length) {
+    throw new InputError(400, "Choose between 1 and 50 different Reels.");
+  }
+  const [video, catalog] = await Promise.all([
+    videoId === "" ? null : checkedVideo(videoId, verify),
+    items.some((i) => i.revision === 0) ? reels() : {clips: []},
+  ]);
+  const clips = catalogItems(catalog, env);
+  const refs = items.map((i) => db.collection(routeCollection).doc(keyOf(i)));
+  return db.runTransaction(async (tx) => {
+    const [user, ...docs] = await tx.getAll(userRef, ...refs);
+    if (!permissions(user.data())) throw new InputError(403, "View only.");
+    const updates = docs.map((doc, index) => {
+      const item = items[index];
+      const stored = doc.data();
+      const clip = stored || clips.get(doc.id);
+      if (!clip || keyOf(clip) !== doc.id) {
+        throw new InputError(409, "Couldn’t verify a Reel. Refresh and retry.");
+      }
+      const before = current(clip, stored, env);
+      if (before.revision !== item.revision ||
+          before.videoId !== item.videoId) {
+        throw new InputError(409, "Links have changed. Refresh and try again.");
+      }
+      const update = {...details(clip), active: Boolean(video),
+        videoId, title: video?.title || "", revision: item.revision + 1};
+      tx.set(doc.ref, {...update, updatedAt: new Date(), updatedBy: uid});
+      return update;
+    });
+    return {updates};
+  });
+}
+
+export function createSermonLinksApi({
+  db, verifyToken, pageToken, env = process.env,
+  catalog = loadReels, postCatalog = loadPosts, videos = loadVideos,
+  verify = verifyVideo, latest,
+}) {
+  const reels = () => catalog({pageToken: pageToken()});
+  const posts = () => postCatalog({pageToken: pageToken()});
+  return async (req, res) => {
+    res.set("Cache-Control", "private, no-store");
+    try {
+      if (req.method !== "POST") throw new InputError(405, "Use POST.");
+      const token = /^Bearer (\S+)$/.exec(req.headers.authorization)?.[1];
+      const auth = token && await verifyToken(token).catch(() => null);
+      if (!auth?.uid || auth.approvalsGuest) {
+        throw new InputError(401, "Sign in with your Central account.");
+      }
+      const {uid} = auth;
+      const userRef = db.collection("centralAdmin/root/users").doc(uid);
+      const canEdit = permissions((await userRef.get()).data());
+      const body = req.body;
+      if (body?.action === "list") {
+        const [result, sermon] = await Promise.all([
+          list({db, env, reels, videos, verify, canEdit, after: body.after}),
+          latest && body.after === undefined ?
+            latest().catch(() => null) : null,
+        ]);
+        return res.json({...result, latest: sermon,
+          fallback: env.SOCIAL_SERMON_FALLBACK === "true",
+          direct: env.SOCIAL_SERMON_DMS === "true"});
+      }
+      if (body?.action === "listWorkflows") {
+        return res.json(await listWorkflows({db, posts, canEdit, env}));
+      }
+      if (!canEdit) throw new InputError(403, "You need Planner edit access.");
+      if (body?.action === "saveWorkflow") {
+        return res.json(await saveWorkflow({
+          db, posts, input: body.workflow, uid, userRef, permissions, verify,
+        }));
+      }
+      if (body?.action === "verify") {
+        return res.json(await checkedVideo(body.videoId, verify));
+      }
+      if (body?.action === "save") {
+        return res.json(await save({
+          db, body, uid, userRef, env, reels, verify,
+        }));
+      }
+      throw new InputError(400, "Unknown action.");
+    } catch (err) {
+      if (err instanceof InputError) {
+        return res.status(err.status).json({error: err.message});
+      }
+      return res.status(503).json({
+        error: "Couldn’t reach the video or link service. Try again.",
+      });
+    }
+  };
+}

@@ -271,6 +271,16 @@
       externalRoute: true,
     },
     {
+      id: "sermon-links",
+      label: "Keyword Manager",
+      route: "/keyword-manager",
+      pageAccessKey: "planner",
+      summary: "Manage social replies, view Clearstream keywords and track usage across channels.",
+      collectionPath: "",
+      status: "Planner workspace",
+      externalRoute: true,
+    },
+    {
       id: "annual-planner",
       label: "Annual Planner",
       route: "/annual-planner",
@@ -449,6 +459,7 @@
     {type: "page", id: "embeds"},
     {type: "page", id: "studio"},
     {type: "page", id: "planner"},
+    {type: "page", id: "sermon-links"},
     {type: "page", id: "annual-planner"},
     {type: "page", id: "scoreboard"},
     {type: "page", id: "reporting"},
@@ -6098,14 +6109,16 @@
     }
     var view = {root: root, user: user, permission: permission};
     keywordWorkflowView = view;
-    import("/admin-keyword-workflows.js?v=1").then(function(module) {
+    import("/admin-keyword-workflows.js?v=2").then(function(module) {
       if (keywordWorkflowView !== view) return;
       module.mountKeywordWorkflows(root, permission === "admin", async function(query, payload) {
         var token = await user.getIdToken();
         if (adminState.user !== user || keywordWorkflowView !== view) {
           throw new Error("Reopen Integrations to manage keyword workflows.");
         }
-        var response = await fetch("/api/admin/keyword-workflows" + query, {
+        var destination = payload && ["exportConfirmed", "suppressEmail"].includes(payload.action) ?
+          "/api/social-emails" : "/api/admin/keyword-workflows" + query;
+        var response = await fetch(destination, {
           method: payload ? "POST" : "GET",
           cache: "no-store",
           headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},

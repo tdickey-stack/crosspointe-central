@@ -4,10 +4,14 @@ export const accounts = Object.freeze({
   facebook: "62276858269",
   instagram: "17841400574553798",
 });
+const youtube = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/;
 
-export function replyText(sermonUrl) {
-  return "Here’s the full sermon you requested from CrossPointe Church:\n" +
-    sermonUrl + "\n\nThis is an automated reply. " +
+export function replyText(sermonUrl, workflow, link) {
+  const intro = workflow ?
+    [workflow.message, link || workflow.url].filter(Boolean).join("\n") :
+    "Here’s the full sermon you requested from CrossPointe Church:\n" +
+    (link || sermonUrl);
+  return intro + "\n\nThis is an automated reply. " +
     "If you’d like to talk with someone, email central@crosspointe.tv.";
 }
 
@@ -16,7 +20,8 @@ function epochMs(value) {
   return Number(value) * (String(value).length === 10 ? 1000 : 1);
 }
 
-function fresh(time, env, now) {
+function fresh(time, env, now, workflow) {
+  if (workflow && !(time >= workflow.since)) return false;
   const value = env.SERMON_REPLY_FROM;
   const start = Date.parse(value || "");
   if (!Number.isFinite(start) || start > now ||
@@ -34,24 +39,32 @@ export function eligibleForReply(match, env, now) {
   const {platform, authorId, commentId, eventTime, createdTime} = match;
   if (!Object.hasOwn(accounts, platform) ||
       typeof authorId !== "string" || !/^\d+$/.test(authorId) ||
-      authorId === accounts[platform] ||
-      !/^\d+(?:_\d+)?$/.test(commentId)) return false;
+      authorId === accounts[platform]) return false;
+  if (match.direct === true) {
+    if (env.SOCIAL_SERMON_DMS !== "true" || match.keyword !== "SERMON" ||
+        match.workflow || commentId !== undefined ||
+        match.mediaId !== undefined || authorId.startsWith("0") ||
+        Object.values(accounts).includes(authorId) ||
+        !Number.isSafeInteger(createdTime)) return false;
+  } else if (!/^\d+(?:_\d+)?$/.test(commentId)) return false;
   if (mode === "test") {
     const tester = platform === "facebook" ?
       env.SERMON_TEST_FACEBOOK_AUTHOR_ID : env.SERMON_TEST_INSTAGRAM_AUTHOR_ID;
     if (tester !== authorId) return false;
   }
 
-  if (platform === "facebook") return fresh(epochMs(createdTime), env, now);
-  return fresh(epochMs(eventTime), env, now);
+  // Both messaging webhooks report the message's own timestamp in ms.
+  if (match.direct === true) return fresh(createdTime, env, now);
+  const time = platform === "facebook" ? createdTime : eventTime;
+  return fresh(epochMs(time), env, now, match.workflow);
 }
 
 // Instagram entry.time is notification time. Check the actual creation time
-// against the selected Reel before any send. One read per signed batch.
+// against the selected Reel before any send. One read per Reel per batch.
 // If a comment is absent from this bounded window, skip it rather than
 // guessing or traversing a viewer's history.
 export function instagramTimes(fetchImpl) {
-  let pending;
+  const pending = new Map();
   async function read(mediaId, token) {
     if (!/^\d+$/.test(mediaId)) return null;
     try {
@@ -71,8 +84,8 @@ export function instagramTimes(fetchImpl) {
     }
   }
   return (mediaId, token) => {
-    if (!pending) pending = read(mediaId, token);
-    return pending;
+    if (!pending.has(mediaId)) pending.set(mediaId, read(mediaId, token));
+    return pending.get(mediaId);
   };
 }
 
@@ -80,12 +93,18 @@ export function instagramTimes(fetchImpl) {
 // automatically send a second message, even if Meta redelivers the webhook.
 export async function sendPrivateReply(match, token, context) {
   const {fetchImpl, now, env, deadline, times} = context;
-  const account = accounts[match.platform];
-  if (!token || !account) return {status: "unconfigured"};
-  if (match.platform === "instagram") {
+  const direct = match.direct === true;
+  if (!token || !Object.hasOwn(accounts, match.platform)) {
+    return {status: "unconfigured"};
+  }
+  if (direct && (typeof match.sermonUrl !== "string" ||
+      !youtube.test(match.sermonUrl))) {
+    return {status: "unconfigured"};
+  }
+  if (!direct && match.platform === "instagram") {
     const created = await times(match.mediaId, token);
     if (!created) return {status: "lookup_failed"};
-    if (!fresh(created.get(match.commentId), env, now())) {
+    if (!fresh(created.get(match.commentId), env, now(), match.workflow)) {
       return {status: "unverified_time"};
     }
   }
@@ -98,7 +117,17 @@ export async function sendPrivateReply(match, token, context) {
       return {status: "expired"};
     }
   }
+  // With Facebook Login, Instagram DMs use the linked Page's Send API
+  // and an Instagram-scoped recipient ID. Comment replies retain their route.
+  const account = direct ? accounts.facebook : accounts[match.platform];
   const url = "https://graph.facebook.com/v27.0/" + account + "/messages";
+  const payload = {
+    recipient: direct ? {id: match.authorId} : {comment_id: match.commentId},
+    message: {text: replyText(match.sermonUrl, match.workflow, context.link)},
+  };
+  if (direct && match.platform === "facebook") {
+    payload.messaging_type = "RESPONSE";
+  }
   try {
     const response = await fetchImpl(url, {
       method: "POST",
@@ -108,10 +137,7 @@ export async function sendPrivateReply(match, token, context) {
         "Authorization": "Bearer " + token,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        recipient: {comment_id: match.commentId},
-        message: {text: replyText(match.sermonUrl)},
-      }),
+      body: JSON.stringify(payload),
     });
     const body = await response.json();
     if (response.ok && !body?.error &&

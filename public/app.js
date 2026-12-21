@@ -226,6 +226,7 @@ function renderCentralAppNavigation_(user, userRecord) {
   }
   if (getCentralNavigationPermission_(pageAccess, "planner") !== "none") {
     destinations.push({href: "/planner", label: "Planner"});
+    destinations.push({href: "/keyword-manager", label: "Keyword Manager"});
     destinations.push({href: "/annual-planner", label: "Annual Planner"});
   }
   if (getCentralNavigationPermission_(pageAccess, "approvals") !== "none") {

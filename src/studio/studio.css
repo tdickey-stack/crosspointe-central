@@ -8752,6 +8752,30 @@ a {
   text-align: right;
 }
 
+/* Widescreen event details occupy the bottom corners. Use the open
+   upper corner opposite the headline. Bold Opener has its own logo row. */
+.studio-event-graphic.is-screen:not(.is-template-event-bold-opener)
+  .event-graphic-footer:has(.is-bug) {
+  position: static;
+  justify-content: flex-end;
+}
+
+.studio-event-graphic.is-screen:not(.is-template-event-bold-opener)
+  .event-graphic-footer .studio-preview-brand.is-bug {
+  position: absolute;
+  top: 6.667%;
+  left: 5.2%;
+  padding: 0;
+  border-radius: 50%;
+  --pointe-glass-radius: 50%;
+}
+
+.studio-event-graphic.is-screen.is-text-left:not(.is-template-event-bold-opener)
+  .event-graphic-footer .studio-preview-brand.is-bug {
+  right: 5.2%;
+  left: auto;
+}
+
 @media (max-width: 1280px) {
   .studio-workspace {
     grid-template-columns: 185px minmax(400px, 1fr) minmax(370px, 0.95fr);

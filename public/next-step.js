@@ -2,14 +2,17 @@
   "use strict";
   const el = id => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const newsletter = params.get("topic") === "newsletter";
-  const topic = newsletter ? {topic:"newsletter"} : {};
-  const version = newsletter ? "newsletter-v1" : "next-v1";
+  const workflow = params.getAll("topic").includes("workflow");
+  const newsletter = !workflow && params.get("topic") === "newsletter";
+  const topic = workflow ? {topic:"workflow"} : newsletter ? {topic:"newsletter"} : {};
+  const version = workflow ? "workflow-v1" : newsletter ? "newsletter-v1" : "next-v1";
   const query = params.get("source");
-  const source = /^[A-Z][A-Z0-9_]{1,23}$/.test(query || "") ? query : newsletter ? "NEWSLETTER" : "NEXT";
+  const validSource = /^[A-Z][A-Z0-9_]{1,23}$/.test(query || "");
+  const source = validSource ? query : newsletter ? "NEWSLETTER" : "NEXT";
   const cooldown = "We’ve received several requests. Wait a few minutes and try again.";
-  async function call(data) {
-    const endpoint = "/api/social-optin" + (newsletter && !data ? "?topic=newsletter" : "");
+  const closed = "This follow-up is unavailable. Please contact us for help.";
+  async function call(data, search = newsletter ? "?topic=newsletter" : "") {
+    const endpoint = "/api/social-optin" + (data ? "" : search);
     const response = await fetch(endpoint, {
       method: data ? "POST" : "GET", credentials:"omit", cache:"no-store",
       redirect:"error", signal:AbortSignal.timeout(15000),
@@ -19,21 +22,33 @@
     if (!response.ok) throw new Error();
     return response.json();
   }
+  if (workflow) document.title = "Follow-up · CrossPointe Church";
   if (newsletter) document.title = "Newsletter · CrossPointe Church";
   // Link scanners and page loads never confirm consent.
   if (location.hash.startsWith("#confirm=")) {
     const token = location.hash.slice(9);
     el("welcome").hidden = true;
     el("confirm").hidden = false;
-    if (newsletter) {
+    if (workflow) {
+      el("confirm").querySelector("h1").textContent = "Confirm your follow-up";
+      el("confirm").querySelector("p").textContent = "Confirm your email to start the CrossPointe follow-up you requested. If you didn’t request this, close this page.";
+      el("verify").textContent = "Confirm follow-up";
+    } else if (newsletter) {
       el("confirm").querySelector("h1").textContent = "Confirm your newsletter signup";
       el("confirm").querySelector("p").textContent = "Confirm your email to request the CrossPointe newsletter. If you also chose texts, we’ll request a confirmation text from Clearstream. You can unsubscribe at any time.";
     }
-    history.replaceState(null,"",location.pathname + (newsletter ? "?topic=newsletter" : ""));
+    history.replaceState(null,"",location.pathname + (topic.topic ? "?topic=" + topic.topic : ""));
     el("verify").onclick = async () => {
       el("verify").disabled = true;
       try {
         if (!/^[\w-]{43}$/.test(token)) throw new Error();
+        if (workflow) {
+          const result = await call({action:"confirm",version,token});
+          if (result.status !== "enrolled") throw new Error();
+          el("verified").textContent = "You’re signed up for the follow-up you requested.";
+          el("verify").hidden = true;
+          return;
+        }
         const result = await call({action:"confirm",token});
         if (!result.confirmed) throw new Error();
         el("verified").textContent = "Thanks! Your email preference is confirmed." +
@@ -41,13 +56,74 @@
           result.sms === "unavailable" ? " We couldn’t verify text signup. Please contact us for help." : "");
         el("verify").hidden = true;
       } catch (err) {
-        el("verified").textContent = err.message === cooldown ? cooldown : "We couldn’t confirm your address. Links expire after 24 hours. Try again or contact us for help.";
+        el("verified").textContent = err.message === cooldown ? cooldown : workflow ? closed : "We couldn’t confirm your address. Links expire after 24 hours. Try again or contact us for help.";
         el("verify").disabled = false;
       }
     };
     return;
   }
   const form = el("preferences");
+  if (workflow) {
+    const hero = document.querySelector(".hero");
+    const title = hero.querySelector("h1"), intro = hero.querySelector("p");
+    hero.querySelector(".primary").hidden = true;
+    hero.querySelector("small").hidden = true;
+    title.textContent = "CrossPointe follow-up";
+    intro.textContent = "Checking availability…";
+    async function showWorkflow() {
+      const revision = Number(params.get("revision"));
+      if (!validSource || !Number.isSafeInteger(revision) || revision < 1 ||
+          String(revision) !== params.get("revision") ||
+          ["topic","source","revision"].some(key => params.getAll(key).length !== 1)) throw new Error();
+      const settings = await call(null, "?" + new URLSearchParams({...topic,source,revision}));
+      const {enabled,name,channel} = settings;
+      if (enabled !== true || typeof name !== "string" || !name.trim() ||
+          !["email","sms"].includes(channel)) throw new Error();
+
+      const texts = channel === "sms";
+      title.textContent = name.trim();
+      intro.textContent = texts ? "Receive this follow-up by text." : "Receive this follow-up by email.";
+      el("updates").querySelector("h2").textContent = "Confirm your details";
+      el("updates").querySelector("p").textContent = "Enter the mobile number already subscribed to CrossPointe texts and the email on your account. We’ll use them to find your account and verify your request by email.";
+      const fields = form.querySelector("fieldset");
+      fields.prepend(el("mobile-field"),el("address-field"));
+      for (const key of ["mobile","address"]) {
+        el(key+"-field").hidden = el(key).disabled = false;
+      }
+      const consent = document.createElement("input");
+      consent.type = "checkbox";
+      consent.required = true;
+      consent.checked = false;
+      el("workflow-choice").querySelector("label").prepend(consent);
+      el("workflow-consent").textContent = "I agree to receive " + (texts ? "texts" : "emails") + " from CrossPointe about “" + name.trim() + "”.";
+      el("workflow-details").textContent = texts ?
+        "Messages may be automated. Frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help." :
+        "I can unsubscribe at any time.";
+      el("workflow-choice").hidden = false;
+      el("submit").textContent = "Send verification email";
+      consent.onchange = () => {el("submit").disabled = !consent.checked;};
+      form.onsubmit = async event => {
+        event.preventDefault();
+        if (fields.disabled || !consent.checked) return;
+        fields.disabled = true;
+        el("result").textContent = "Sending your request…";
+        try {
+          const result = await call({action:"request",version,source,revision,consent:true,
+            address:el("address").value.trim(),mobile:el("mobile").value.trim()});
+          if (result.status !== "requested") throw new Error();
+          el("result").textContent = "If your details match an existing subscription, check your inbox and confirm your email to start this follow-up.";
+        } catch (err) {
+          el("result").textContent = err.message === cooldown ? cooldown : closed;
+        }
+        form.reset();
+        form.hidden = true;
+        el("result").focus();
+      };
+      el("updates").hidden = false;
+    }
+    showWorkflow().catch(() => {intro.textContent = closed;});
+    return;
+  }
   const channels = [["sms","mobile"],["email","address"]];
   const selected = name => !el(name+"-choice").hidden && el(name).checked;
   if (newsletter) {

@@ -162,7 +162,7 @@ export async function keywordAccess(req, db, auth, env) {
 }
 
 export function createKeywordAnalytics({db, auth, readSms, env = process.env,
-  now = Date.now, readOutcomes = keywordOutcomes}) {
+  now = Date.now, readOutcomes = keywordOutcomes, listAutomations}) {
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     const fail = (status) => res.status(status).json({error:
@@ -176,9 +176,13 @@ export function createKeywordAnalytics({db, auth, readSms, env = process.env,
       const {action, start, end} = req.body || {};
       if (action === "catalog") {
         if (!planner) return fail(403);
-        const result = await readSms();
+        const [result, catalog] = await Promise.all([
+          readSms(), listAutomations ? listAutomations().catch(() => null) : [],
+        ]);
+        const automations = (catalog || []).map(({id, name}) => ({id, name}));
         const rows = result.rows.map(({keyword, steps}) => ({keyword, steps}));
-        return res.json({canCreateSms, rows, partial: result.partial});
+        return res.json({canCreateSms, rows, partial: result.partial,
+          automations, automationError: !catalog});
       }
       if (!planner && !access.view) return fail(403);
       if (action !== "analytics") return fail(400);

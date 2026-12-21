@@ -247,3 +247,10 @@ test("ambiguous results keep the review lock across retries", async () => {
     assert.equal(f.writes.length, 1);
   }
 });
+
+test("an enrollment draft cannot be published as an SMS autoresponse",
+    async () => {
+      const f = fixture({saved: {...saved, kind: "workflow"}});
+      assert.equal((await f.run()).code, 400);
+      assert.equal(f.writes.length + f.calls.length, 0);
+    });

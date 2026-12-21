@@ -83,6 +83,8 @@ function resolveReceipts(candidates, env, routes, workflows, defaults) {
     const {platform, mediaId, keyword} = match;
     if (keyword !== "SERMON") {
       const workflow = workflows?.get(keyword);
+      if (workflow?.kind === "workflow" &&
+          env.KEYWORD_WORKFLOW_ENROLLMENT !== "true") continue;
       if (workflow?.kind === "newsletter" && !newsletterConfigured(env)) {
         continue;
       }

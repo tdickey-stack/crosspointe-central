@@ -1,3 +1,4 @@
+import {workflowGuest} from "./workflow.js";
 import {validId, newsletterConfigured} from "./config.js";
 import {createHash, createHmac, randomBytes} from "node:crypto";
 import {isIP} from "node:net";
@@ -349,6 +350,7 @@ function readiness(env, apiKey, emailReady, sendEmail, fetchImpl) {
 }
 
 export function createSocialOptIn({db, env = process.env, apiKey, sendEmail,
+  automations,
   emailReady = () => true, fetchImpl = fetch, now = Date.now}) {
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
@@ -356,6 +358,13 @@ export function createSocialOptIn({db, env = process.env, apiKey, sendEmail,
     const unavailable = () => error(503, "Please try again later.");
     const invalid = () => error(400, "Check your selections and try again.");
     try {
+      const workflow = () => workflowGuest({
+        db, req, res, env, automations, sendEmail, emailReady, now,
+        contactHasher, allowNetwork, normalizeMobile, normalizeEmail,
+      });
+      if (req.method === "GET" && req.query?.topic === "workflow") {
+        return await workflow();
+      }
       const config = readiness(env, apiKey, emailReady, sendEmail, fetchImpl);
       const {sms, email} = config;
       if (req.method === "GET") {
@@ -377,6 +386,7 @@ export function createSocialOptIn({db, env = process.env, apiKey, sendEmail,
       }
       if (req.rawBody?.length > 2048) return error(413, "Request too large.");
       const body = req.body;
+      if (body?.topic === "workflow") return await workflow();
       const confirming = body?.action === "confirm";
       const submission = parseRequest(body);
       if (confirming) {

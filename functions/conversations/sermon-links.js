@@ -161,7 +161,7 @@ async function save({db, body, uid, userRef, env, reels, verify}) {
 export function createSermonLinksApi({
   db, verifyToken, pageToken, env = process.env,
   catalog = loadReels, postCatalog = loadPosts, videos = loadVideos,
-  verify = verifyVideo, latest,
+  verify = verifyVideo, latest, listAutomations,
 }) {
   const reels = () => catalog({pageToken: pageToken()});
   const posts = () => postCatalog({pageToken: pageToken()});
@@ -195,6 +195,7 @@ export function createSermonLinksApi({
       if (body?.action === "saveWorkflow") {
         return res.json(await saveWorkflow({
           db, posts, input: body.workflow, uid, userRef, permissions, verify,
+          listAutomations, env,
         }));
       }
       if (body?.action === "verify") {

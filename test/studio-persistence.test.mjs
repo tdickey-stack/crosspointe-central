@@ -1,6 +1,6 @@
 import {existsSync} from "node:fs";
 import {
-  CP27_ID, changeSet, collectionSource, editCard, formats, foundationRows, normalizeCollection,
+  CP27_ID, activeArtwork, changeSet, collectionSource, editCard, formats, foundationRows, normalizeCollection,
   presets, setCards, setName, sets, thumb, topicRows, usesPhoto,
 } from "../src/studio/cp27-model.js";
 import assert from "node:assert/strict";
@@ -521,7 +521,7 @@ test("graphics expose official brand marks, logo colors, and global font weights
 
   assert.deepEqual(
     GRAPHIC_BRAND_MARK_OPTIONS.map((option) => option.value),
-    ["central", "heart", "full"],
+    ["central", "heart", "full", "bug"],
   );
   assert.deepEqual(
     GRAPHIC_BRAND_COLOR_OPTIONS.map((option) => option.value),
@@ -933,6 +933,39 @@ test("valid Logo Library references remain attached during migration", () => {
   assert.equal(payload.content.heroMode, "logo");
   assert.equal(payload.content.heroLogoSource, "library");
   assert.equal(payload.content.heroLogoLibraryId, "bids-for-kids");
+});
+
+test("the built-in bug survives event and social saves without an uploaded asset", () => {
+  const event = eventProject();
+  event.content.brandMark = "bug";
+  const payload = projectForCloud(event, "studio-admin");
+  assert.equal(payload.content.brandMark, "bug");
+  assert.equal(payload.content.heroLogoStoragePath, "");
+  assert.equal(migrateLegacyStudioProject(event).content.brandMark, "bug");
+  const post = createStudioProject("social-quote");
+  post.content.brandMark = "bug";
+  const slide = socialSlideForCloud({content: post.content}, post.templateId, post.id);
+  assert.equal(slide.content.brandMark, "bug");
+});
+
+test("2027 bug choices stay on their own card and only affect visible artwork", () => {
+  const project = createStudioProject(CP27_ID, 0);
+  const original = project.content;
+  assert.equal(original.cards[0].logo, "full");
+  assert.ok(!Object.hasOwn(activeArtwork(original), "logo"));
+  for (const logo of ["bug", "bug-white"]) {
+    const content = editCard(original, {logo});
+    const saved = projectForCloud({...project, content}, "studio-admin").content;
+    const restored = normalizeCollection({...saved, cards: saved.cards.map((c) => JSON.parse(c.settings))});
+    assert.equal(restored.cards[0].logo, logo);
+    assert.equal(restored.cards[1].logo, "full");
+    for (const format of Object.keys(formats)) {
+      assert.equal(activeArtwork({...restored, format}).logo, logo);
+    }
+    assert.deepEqual(activeArtwork(editCard(restored, {plate: true})), activeArtwork(editCard(original, {plate: true})));
+    assert.deepEqual(editCard(restored, null), original);
+  }
+  assert.deepEqual(editCard(original, {logo: "constructor"}), original);
 });
 
 test("2027 is one independent collection with all 21 starting cards and four sizes", () => {

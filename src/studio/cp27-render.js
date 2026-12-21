@@ -191,17 +191,31 @@ export async function renderArtwork(design, format) {
   const poster = d.art === "poster";
   const block = d.art === "block";
   const condensed = (cover || poster || cohort) && d.face === "condensed";
+  const bugFile = d.logo === "bug" ? "bug-Red.png" : d.logo === "bug-white" ? "bug-White-Ink.png" : "";
 
   const [photo, mark, texture, montserrat, barlow] = await Promise.all([
     cover || poster || cohort || d.art === "photo" ? photoSource(d) : null,
-    d.plate ? null : asset(`logo-${p.logo}.png`),
+    d.plate ? null : asset(bugFile || `logo-${p.logo}.png`),
     d.grain !== false ? asset("texture.jpg") : null,
     asset("Montserrat-VariableFont_wght.ttf", "Montserrat", "100 900"),
     condensed && !d.plate ? asset("BarlowCondensed-ExtraBold.ttf", "Barlow Condensed", "800") : "",
   ]);
 
   const rect = (fill) => `<rect width="${width}" height="${height}" fill="${fill}"/>`;
-  const logo = (x, y, size) => (mark ? image(mark, x, y, size, (size * 472) / 2588, "CrossPointe") : "");
+  function logo(x, y, size) {
+    if (!mark) return "";
+    if (!bugFile) return image(mark, x, y, size, (size * mark.h) / mark.w, "CrossPointe");
+
+    // Keep the circle clear of the headline, including in the narrow band below a photo.
+    const bug = (left, top, diameter) => image(mark, left, top, diameter, diameter, "CrossPointe");
+    if (block || d.art === "type") {
+      const diameter = wide ? 136 : 144;
+      return bug((width - diameter) / 2, wide ? 54 : y, diameter);
+    }
+    if (wide) return bug(x, 72, 144);
+    if (d.art === "photo") return story ? bug(x, y, 144) : bug(x, y - 20, square ? 96 : 120);
+    return bug(x, y - (poster ? 10 : 18), square ? 96 : story ? 108 : 100);
+  }
   const text = lettering(wide, p.fg);
   const {measure, label} = text;
   const lines = [d.one.trim(), d.two.trim()];

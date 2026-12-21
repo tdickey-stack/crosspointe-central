@@ -127,7 +127,7 @@
   padding:8px 10px; border-radius:10px;
 }
 .cp27-inspector .studio-field select {cursor:pointer;font-size:.74rem;padding:7px;}
-.cp27-inspector .studio-field input:disabled {opacity:.54;}
+.cp27-inspector .studio-field :is(input,select):disabled {opacity:.54;cursor:default;}
 .cp27-copy, .cp27-look,.cp27-photo {display:grid;grid-template-columns:1fr 1fr;gap:12px;}
 .cp27-look {grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr);}
 .cp27-look label:only-child,.cp27-copy label:nth-child(n+3) {grid-column:1/-1;}

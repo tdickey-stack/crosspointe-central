@@ -315,6 +315,11 @@ export const layouts = {
   poster: "Angled poster",
   cohort: "Cohort",
 };
+export const logos = {
+  full: "Full logo",
+  bug: "CrossPointe Bug",
+  "bug-white": "Bug · White ink",
+};
 export const usesPhoto = (card) => ["photo", "cover", "poster", "cohort"].includes(card.art);
 export const setName = (index) => sets[setColumn(index)];
 export const thumb = (index) => "/studio-assets/cp27/thumb-" + index + ".jpg";
@@ -332,6 +337,7 @@ function normalizeCard(value, index) {
     color:
       typeof input.color === "string" && Object.hasOwn(palettes, input.color) ? input.color : base.color,
     face: ["condensed", "standard"].includes(input.face) ? input.face : base.face || "standard",
+    logo: typeof input.logo === "string" && Object.hasOwn(logos, input.logo) ? input.logo : "full",
     photo: indexIn(input.photo, photoNames) ? input.photo : base.photo,
     mono: typeof input.mono === "boolean" ? input.mono : Boolean(base.mono),
     grain: input.grain !== false,
@@ -380,7 +386,9 @@ export function editCard(content, changes, index = content.active) {
 
 export function activeArtwork(content) {
   const {active, format, cards} = content;
-  const {backgroundImage, backgroundImageStoragePath, crops, ...fields} = cards[active];
+  const {backgroundImage, backgroundImageStoragePath, crops, logo, ...fields} = cards[active];
+  // Keep existing approval fingerprints when the artwork hasn't changed.
+  if (!fields.plate && logo !== "full") fields.logo = logo;
   return {
     active,
     format,

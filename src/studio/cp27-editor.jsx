@@ -5,6 +5,7 @@ import {
   editCard,
   formats,
   layouts,
+  logos,
   palettes,
   photoNames,
   presets,
@@ -480,6 +481,16 @@ export function CollectionEditor({
             </label>
           )}
         </div>
+        <label className="studio-field">
+          <span>Logo</span>
+          <select disabled={card.plate} value={card.logo} onChange={(e) => change({logo: e.target.value})}>
+            {Object.entries(logos).map(([id, label]) => (
+              <option key={id} value={id}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="cp27-row">
           <strong>Color</strong>
           <div role="group" aria-label="Color" className="cp27-palette">

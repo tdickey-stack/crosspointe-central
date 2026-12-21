@@ -1158,6 +1158,32 @@ function mixedPortraitCarousel() {
   return project;
 }
 
+test("a built-in bug saves on events and social slides, but unknown marks are rejected", async () => {
+  const context = environment.authenticatedContext("owner");
+  const ref = context.firestore().doc("centralStudioProjects/event-bug");
+  const event = eventProjectPayload();
+  event.content.brandMark = "bug";
+  await assertSucceeds(ref.set(event));
+  await assertFails(ref.update({
+    "content.brandMark": "bug-other", revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp(),
+  }));
+  const cloud = createStudioCloud({
+    auth: {}, firestore: context.firestore(), storage: context.storage(), user: {uid: "owner"},
+  });
+  const project = mixedPortraitCarousel();
+  project.carouselSlides[0].content.brandMark = "bug";
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    await assertSucceeds(cloud.saveProject(project));
+    const loaded = await cloud.loadProject(project.id);
+    assert.equal(loaded.carouselSlides[0].content.brandMark, "bug");
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
+});
+
 test("mixed portrait carousel saves multiline titles and subtitles without permission errors", async () => {
   const context = environment.authenticatedContext("owner");
   const cloud = createStudioCloud({

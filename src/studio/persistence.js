@@ -1,5 +1,6 @@
 import {
   DOCUMENT_PROJECT_TEMPLATE_ID,
+  GRAPHIC_BRAND_MARK_OPTIONS,
   MAX_SOCIAL_CAROUSEL_SLIDES,
   getSocialProjectSlides,
   getSocialSwipeCue,
@@ -473,7 +474,7 @@ function eventContentForCloud(content, templateId, projectId, postMode = "single
     ),
     brandMark: enumValue(
       content.brandMark,
-      ["central", "heart", "full"],
+      GRAPHIC_BRAND_MARK_OPTIONS.map((option) => option.value),
       "central",
     ),
     brandColor: enumValue(

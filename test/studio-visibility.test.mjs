@@ -68,6 +68,18 @@ function renderPreview(content, editorMode) {
   );
 }
 
+test("the bug uses official files in both preview and export", () => {
+  for (const [brandColor, file] of [["auto", "White-Ink"], ["red", "Red"], ["charcoal", "Charcoal"], ["white", "White-Ink"]]) {
+    for (const editor of [true, false]) {
+      const html = renderPreview({...visibleContent, brandMark: "bug", brandColor}, editor);
+      assert.ok(html.includes(`src="/studio-assets/cp27/bug-${file}.png"`));
+      assert.doesNotMatch(html, /is-central|is-full|is-heart/u);
+    }
+  }
+  const paper = renderPreview({...visibleContent, brandMark: "bug", palette: "paper-red"}, false);
+  assert.ok(paper.includes('src="/studio-assets/cp27/bug-Red.png"'));
+});
+
 test("hidden optional fields leave the editor canvas and export while preserving saved copy", () => {
   const hiddenContent = {
     ...visibleContent,

@@ -7544,6 +7544,23 @@ a {
   transform: translate(-1.8cqw, 1.8cqw);
 }
 
+/* The circular mark needs a square slot, including in the glass footer. */
+.studio-event-graphic .studio-preview-brand.is-official.is-bug {
+  width: 13.3333cqw;
+  height: 13.3333cqw;
+  padding: 0;
+}
+
+.studio-event-graphic.is-screen .studio-preview-brand.is-official.is-bug,
+.studio-event-graphic .editorial-brand .studio-preview-brand.is-official.is-bug {
+  width: 7.5cqw;
+  height: 7.5cqw;
+}
+
+.studio-event-graphic.is-template-simple-statement .social-post-layout:has(.is-bug) {
+  grid-template-rows: minmax(0, 1fr) 13.3333cqw;
+}
+
 .studio-preview-brand.is-official img,
 .studio-preview-brand-loading {
   display: block;
@@ -8733,6 +8750,30 @@ a {
   right: 6.2%;
   left: auto;
   text-align: right;
+}
+
+/* Widescreen event details occupy the bottom corners. Use the open
+   upper corner opposite the headline. Bold Opener has its own logo row. */
+.studio-event-graphic.is-screen:not(.is-template-event-bold-opener)
+  .event-graphic-footer:has(.is-bug) {
+  position: static;
+  justify-content: flex-end;
+}
+
+.studio-event-graphic.is-screen:not(.is-template-event-bold-opener)
+  .event-graphic-footer .studio-preview-brand.is-bug {
+  position: absolute;
+  top: 6.667%;
+  left: 5.2%;
+  padding: 0;
+  border-radius: 50%;
+  --pointe-glass-radius: 50%;
+}
+
+.studio-event-graphic.is-screen.is-text-left:not(.is-template-event-bold-opener)
+  .event-graphic-footer .studio-preview-brand.is-bug {
+  right: 5.2%;
+  left: auto;
 }
 
 @media (max-width: 1280px) {

@@ -98,6 +98,7 @@ export const GRAPHIC_BRAND_MARK_OPTIONS = [
   {value: "central", label: "CrossPointe Central"},
   {value: "heart", label: "CrossPointe Heart"},
   {value: "full", label: "CrossPointe Full Logo"},
+  {value: "bug", label: "CrossPointe Bug"},
 ];
 
 export const GRAPHIC_BRAND_COLOR_OPTIONS = [

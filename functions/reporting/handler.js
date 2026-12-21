@@ -11,7 +11,7 @@ function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
 }
 
-async function verifySignIn(request, auth) {
+export async function verifySignIn(request, auth) {
   const match = /^Bearer ([^\s]+)$/i.exec(
       String(request.headers && request.headers.authorization || ""),
   );
@@ -36,7 +36,7 @@ async function verifySignIn(request, auth) {
   return {uid, email};
 }
 
-function getAccess(snapshot, actor) {
+export function getAccess(snapshot, actor) {
   const user = snapshot.data();
   const email = normalizeEmail(user && user.email);
   if (!user || user.active !== true || (email && email !== actor.email)) {

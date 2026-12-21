@@ -1,0 +1,36 @@
+# Keyword Manager
+
+Open **Keyword Manager** from Central or Planner. The directory at `/keyword-manager` groups matching Facebook, Instagram and Clearstream keywords. Expand a row to see the social action, the channels configured, and the types of steps in the existing SMS workflow. Clearstream remains responsible for SMS execution. Its own workflow editor shows the complete sequence, settings and list destinations.
+
+## Prepare a keyword
+
+1. Search for the word first. If it already works by text, use **Set up social reply** on that row. Otherwise choose **New keyword**.
+2. Choose the action, write the reply, and select the posts. A paired post can include both networks. Save paused until the wording and destination have been checked. See the [social reply guide](social-replies.md) for each action, guest consent and the delivery switches.
+3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
+4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
+
+## Read the counts
+
+- A use is a keyword request. One phone texting twice produces two uses, one distinct phone and one repeat. Distinct accounts are measured separately on each network. Someone using three channels could appear in all three counts. Central does not join personal identifiers across channels.
+- Date boundaries follow America/Chicago. Select up to 366 days. Comparing a whole month uses the previous calendar month. Other ranges use an equal number of preceding days. Comparisons require complete readings for the selected channel.
+- Clearstream supplies both account and per-keyword totals through read-only calls. Account totals can include archived keywords. Duplicate active names on multiple numbers share a row. Distinct phones for that row are unavailable because the groups might overlap. The catalog and statistics may be cached for two minutes.
+- Social measurement counts eligible live replies once per receipt. Webhook retries and tester traffic are excluded. Acceptance is an API result. It cannot prove delivery or that the recipient saw the message. Ranking lists up to eight posts for the selected filters. An optional link open counts once per tracked reply against its request date. Some preview tools can trigger opens.
+- Confirmed emails and requests for texts reflect retained guest choices by signup source. A source label can also come from a direct visit. The numbers cannot establish which channel caused a signup. Confirmed SMS enrollments and completed Planning Center forms stay unavailable until a reliable match exists.
+- Zero means a measured zero. A dash means unavailable. A partial result may still contain useful readings. Check the coverage notice before drawing conclusions. Historical social activity before activation cannot be reconstructed. Changing the Meta app secret can split repeat accounts across the rotation.
+
+## Preserve existing SMS workflows
+
+Browsing, measuring, saving and pausing social replies never update Clearstream. No SMS synchronization job runs. Existing keyword replies, lists, delays, tags and Planning Center steps stay in Clearstream. The existing Next Steps integration and monthly SMS metric keep their original data paths.
+
+Optional new SMS creation defaults off. Enabling it requires a separate release decision. An Integrations admin who can edit Planner must confirm the specific word before Central creates a live, one-link response. The server checks the saved revision, the active catalog across numbers and the church default number ending in 4740. A matching word blocks creation. A new reply has no list enrollment. Social edits never update an existing text response.
+
+If verification fails, inspect the keyword in Clearstream before any further action. Central keeps a reservation in `centralKeywordSmsSetups` for ambiguous results. It does not retry the write. Keep the separate command-line SERMON setup out of use while staff setup is enabled.
+
+## Release and verification
+
+1. Build Planner, sermon links and Reporting. Run `test:social-replies` with the Firestore emulator, `test:reporting` and the existing Next Steps tests. Include [social reply release checks](social-replies.md#release-checks).
+2. Release Hosting and the matching functions together, including `centralKeywordAnalytics`, `centralKeywordLink` and `centralKeywordSetup`. Use the existing `REPORTING_CLEARSTREAM_API_KEY` secret and `REPORTING_CLEARSTREAM_ACCOUNT_ID`. Verify the private collections are inaccessible to clients. Apply the Firestore TTL policy on `centralKeywordActivity.expiresAt`.
+3. Verify Planner access to the directory and Reporting or Scoreboard access to aggregates. Only Planner users can retrieve SMS step types and post rankings. Test a signed-out request and a user without access. Compare a closed month to Clearstream. Verify existing SMS steps in Clearstream without editing them.
+4. Keep `KEYWORD_SMS_CREATION=false`, `KEYWORD_TRACK_LINKS=false` and `KEYWORD_ANALYTICS_FROM` empty during initial read-only verification. Social delivery and guest signups have independent switches. No release should turn them on implicitly.
+5. After privacy review, set the same UTC measurement start on the receiver and analytics reader. Use an ISO timestamp with a trailing Z at the actual live start. Only live requests after this point generate activity. The activity collection uses a platform-specific keyed identifier, records no raw sender ID or message body and schedules expiry after 400 days. Monitor for gaps if delivery is paused.
+6. Only enable tracked links after verifying the Hosting redirect and the public disclosure. Destinations have separate records so old links can work after activity expires. A slow tracking setup falls back to the original destination. To stop new tracked links, turn off `KEYWORD_TRACK_LINKS` and keep serving the redirect for existing links.

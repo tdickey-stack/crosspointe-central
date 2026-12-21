@@ -24,6 +24,14 @@ export async function prepareSermonRelease({
   const source = await readFile(envFile, "utf8");
   const {envs: local, errors} = parseFirebaseEnv(source);
   if (errors.length) throw new ReleaseError("Could not parse the Functions environment.");
+  // Shared releases must never activate SMS creation, subscription writes
+  // or guest emails as a side effect of deploying the staff directory.
+  for (const key of ["KEYWORD_SMS_CREATION", "SOCIAL_OPTIN_SMS_ENABLED",
+    "SOCIAL_OPTIN_EMAIL_ENABLED", "SOCIAL_OPTIN_NEWSLETTER_ENABLED"]) {
+    if (local[key] && local[key] !== "false") {
+      throw new ReleaseError("Shared releases require keyword delivery and signup writes disabled.");
+    }
+  }
   const mode = "SERMON_REPLY_MODE";
   for (const key of Object.keys(local)) {
     if (!key.startsWith("SERMON_") || Object.hasOwn(filters, key)) continue;

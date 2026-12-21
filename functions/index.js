@@ -150,6 +150,16 @@ import {onRequest} from "firebase-functions/v2/https";
 import {onSchedule} from "firebase-functions/v2/scheduler";
 import {info as logInfo} from "firebase-functions/logger";
 import {defineSecret} from "firebase-functions/params";
+import {createSocialOptIn} from "./social-optin/index.js";
+import {createConsentExport} from "./social-optin/export.js";
+import {createLatestRedirect,
+  latestResolver} from "./conversations/sermon-latest.js";
+import {createKeywordAnalytics,
+  keywordAccess} from "./conversations/keyword-analytics.js";
+import {createKeywordLink} from "./conversations/keyword-activity.js";
+import {createSmsReader} from "./conversations/keyword-sms.js";
+import {createKeywordSetup} from "./conversations/keyword-create.js";
+import {createSermonLinksApi} from "./conversations/sermon-links.js";
 import {createSermonWebhook} from "./conversations/sermon-webhook.js";
 
 import {mergePreviewSingletonPayload} from "./preview-publish.js";
@@ -2346,12 +2356,78 @@ const sermonPageToken = defineSecret("SERMON_META_PAGE_TOKEN");
 const sermonAppSecret = defineSecret("SERMON_META_APP_SECRET");
 const sermonVerifyToken = defineSecret("SERMON_META_VERIFY_TOKEN");
 
+export const centralSocialOptIn = onRequest({
+  region: "us-central1",
+  invoker: "public",
+  maxInstances: 2,
+  secrets: [...GMAIL_SECRETS, nextStepsClearstreamKey],
+}, createSocialOptIn({
+  db: firestore,
+  apiKey: () => nextStepsClearstreamKey.value(),
+  emailReady: () => Boolean(getCentralGmailConfig_()),
+  sendEmail: (message) => sendCentralEmail_(message),
+}));
+
+export const centralSocialEmails = onRequest({
+  region: "us-central1", maxInstances: 2, invoker: "public",
+}, createConsentExport({
+  db: firestore,
+  authorize: async (request) => {
+    const actor = await verifyCentralAdminRequest_(request);
+    return getManagedAdminSectionPermission_(
+        actor.userData.pageAccess || {}, "integrations", "settings",
+    ) === "admin";
+  },
+}));
+
+const latestSermon = latestResolver();
+const keywordSmsReader = createSmsReader({
+  apiKey: () => nextStepsClearstreamKey.value(),
+  accountId: process.env.REPORTING_CLEARSTREAM_ACCOUNT_ID,
+});
+export const centralKeywordAnalytics = onRequest({
+  region: "us-central1", invoker: "public", maxInstances: 2,
+  secrets: [nextStepsClearstreamKey],
+}, createKeywordAnalytics({
+  db: firestore, auth: admin.auth(), readSms: keywordSmsReader,
+}));
+export const centralKeywordLink = onRequest({
+  region: "us-central1", invoker: "public", maxInstances: 3,
+}, createKeywordLink(firestore));
+export const centralKeywordSetup = onRequest({
+  region: "us-central1", invoker: "public", maxInstances: 1,
+  secrets: [nextStepsClearstreamKey],
+}, createKeywordSetup({
+  db: firestore, latest: latestSermon,
+  apiKey: () => nextStepsClearstreamKey.value(),
+  authorize: async (req) => (await keywordAccess(req, firestore,
+      admin.auth(), process.env)).canCreateSms,
+}));
+
+export const centralLatestSermon = onRequest({
+  region: "us-central1", invoker: "public", maxInstances: 2,
+}, createLatestRedirect(latestSermon));
+
+export const centralSermonLinksApi = onRequest({
+  region: "us-central1",
+  invoker: "public",
+  maxInstances: 2,
+  secrets: [sermonPageToken],
+}, createSermonLinksApi({
+  latest: latestSermon,
+  db: firestore,
+  verifyToken: (id) => admin.auth().verifyIdToken(id),
+  pageToken: () => sermonPageToken.value(),
+}));
+
 export const centralSermonWebhook = onRequest({
   region: "us-central1",
   invoker: "public",
   maxInstances: 2,
   secrets: [sermonAppSecret, sermonVerifyToken, sermonPageToken],
 }, createSermonWebhook({
+  latest: latestSermon,
+  useRoutes: true,
   db: firestore,
   pageToken: () => sermonPageToken.value(),
   appSecret: () => sermonAppSecret.value(),

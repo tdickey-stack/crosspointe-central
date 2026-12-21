@@ -388,6 +388,22 @@
         ]
       },
       {
+        "source": "/next-step{,.html,.css,.js}",
+        "headers": [
+          {"key": "Cache-Control", "value": "no-store"},
+          {"key": "Referrer-Policy", "value": "no-referrer"},
+          {"key": "X-Robots-Tag", "value": "noindex, nofollow"},
+          {"key": "Content-Security-Policy", "value": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"}
+        ]
+      },
+      {
+        "source": "/@(keyword-manager|sermon-links){,.html,.css,.js}",
+        "headers": [
+          {"key": "Cache-Control", "value": "no-store"},
+          {"key": "X-Robots-Tag", "value": "noindex, nofollow"}
+        ]
+      },
+      {
         "source": "/annual-planner{,/**,.html,.css,.js}",
         "headers": [
           {
@@ -460,6 +476,19 @@
       }
     ],
     "rewrites": [
+      {"source": "/keyword-manager", "destination": "/sermon-links.html"},
+      {"source": "/api/keyword-analytics", "function": {"functionId": "centralKeywordAnalytics", "region": "us-central1"}},
+      {"source": "/api/keyword-setup", "function": {"functionId": "centralKeywordSetup", "region": "us-central1"}},
+      {"source": "/k/**", "function": {"functionId": "centralKeywordLink", "region": "us-central1"}},
+      {"source": "/sermon", "function": {"functionId": "centralLatestSermon", "region": "us-central1"}},
+      {"source": "/next-step", "destination": "/next-step.html"},
+      {"source": "/api/social-optin", "function": {"functionId": "centralSocialOptIn", "region": "us-central1"}},
+      {"source": "/api/social-emails", "function": {"functionId": "centralSocialEmails", "region": "us-central1"}},
+      {
+        "source": "/api/sermon-links",
+        "function": {"functionId": "centralSermonLinksApi", "region": "us-central1"}
+      },
+      {"source": "/sermon-links", "destination": "/sermon-links.html"},
       {
         "source": "/api/reporting{,/**}",
         "function": {"functionId": "centralReportingApi", "region": "us-central1"}

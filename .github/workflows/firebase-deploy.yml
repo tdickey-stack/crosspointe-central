@@ -117,7 +117,7 @@ jobs:
         run: pnpm run build:studio
 
       - name: Build Promotion Planner
-        run: pnpm run build:planner
+        run: pnpm run build:planner && pnpm run build:sermon-links
 
       - name: Test Promotion Planner and notifications
         run: pnpm run test:planner
@@ -144,7 +144,7 @@ jobs:
         run: ./node_modules/.bin/firebase emulators:exec --project demo-next-steps --only firestore "node --test functions/next-steps/*.test.js functions/planner/pco-form-webhook.test.js"
 
       - name: Test SERMON webhook, replay protection and release settings
-        run: ./node_modules/.bin/firebase emulators:exec --project demo-sermon --only firestore "node --test functions/conversations/*.test.js test/sermon-release.test.mjs"
+        run: ./node_modules/.bin/firebase emulators:exec --project demo-sermon --only firestore "pnpm run test:social-replies"
 
       - name: Test approval access and workflow
         run: pnpm run test:approvals-rules
@@ -322,7 +322,7 @@ jobs:
         run: pnpm run build:studio
 
       - name: Build Promotion Planner
-        run: pnpm run build:planner
+        run: pnpm run build:planner && pnpm run build:sermon-links
 
       - name: Test Promotion Planner and notifications
         run: pnpm run test:planner

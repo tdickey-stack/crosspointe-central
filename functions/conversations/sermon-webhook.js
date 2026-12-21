@@ -1,8 +1,14 @@
+import {startActivity} from "./keyword-activity.js";
+import {directCandidates} from "./sermon-direct.js";
+import {watchUrl} from "./sermon-latest.js";
+import {newsletterConfigured} from "../social-optin/config.js";
 import {createHash, createHmac, timingSafeEqual} from "node:crypto";
 
 import {
   accounts, eligibleForReply, instagramTimes, sendPrivateReply,
 } from "./sermon-reply.js";
+import {effectiveVideoId, readRoutes, routeKey} from "./sermon-routes.js";
+import {workflowLookup, workflowMode} from "./keyword-workflows.js";
 
 const collection = "centralSermonReceipts";
 
@@ -13,7 +19,7 @@ function equalText(left, right) {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-function matchComment(platform, accountId, change, env, eventTime) {
+function matchComment(platform, accountId, change, eventTime, keywords) {
   const fb = platform === "page";
   const value = change?.value;
   if (!value || value.from?.id === accountId) return;
@@ -24,16 +30,15 @@ function matchComment(platform, accountId, change, env, eventTime) {
     return;
   }
 
-  const expected = fb ? env.SERMON_FACEBOOK_POST_ID :
-    env.SERMON_INSTAGRAM_MEDIA_ID;
   const mediaId = fb ? value.post_id : value.media?.id;
-  if (!expected || mediaId !== expected) return;
+  if (!routeKey(fb ? "facebook" : "instagram", mediaId)) return;
   // Page top-level comments can include the post itself as parent.
   if (value.parent_id && !(fb && value.parent_id === mediaId)) return;
   const text = fb ? value.message : value.text;
-  if (typeof text !== "string" || !/^SERMON$/i.test(text.trim())) {
-    return;
-  }
+  if (typeof text !== "string" || !/^[a-z][a-z0-9_]{1,23}$/i.test(
+      text.trim())) return;
+  const keyword = text.trim().toUpperCase();
+  if (!keywords && keyword !== "SERMON") return;
   const commentId = fb ? value.comment_id : value.comment_id || value.id;
   if (typeof commentId !== "string" || !commentId.trim()) return;
 
@@ -41,18 +46,13 @@ function matchComment(platform, accountId, change, env, eventTime) {
   const key = createHash("sha256")
       .update(JSON.stringify([platform, accountId, commentId])).digest("hex");
   return {
-    key, platform: fb ? "facebook" : "instagram", mediaId,
+    key, keyword, platform: fb ? "facebook" : "instagram", mediaId,
     commentId, authorId: value.from?.id, eventTime,
     createdTime: value.created_time,
   };
 }
 
-export function sermonReceipts(payload, env) {
-  const videoId = env.SERMON_YOUTUBE_VIDEO_ID;
-  if (typeof videoId !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
-    return [];
-  }
-  const sermonUrl = "https://www.youtube.com/watch?v=" + videoId;
+function commentCandidates(payload, keywords = false) {
   const matches = new Map();
   for (const event of Array.isArray(payload) ? payload : [payload]) {
     const platform = event?.object;
@@ -63,19 +63,61 @@ export function sermonReceipts(payload, env) {
     for (const entry of event.entry) {
       if (entry?.id !== accountId || !Array.isArray(entry.changes)) continue;
       for (const change of entry.changes) {
-        const match = matchComment(platform, accountId, change, env,
-            entry.time);
-        if (match) matches.set(match.key, {...match, sermonUrl});
+        const match = matchComment(platform, accountId, change, entry.time,
+            keywords);
+        if (!match) continue;
+        // Ignore conflicting posts or keywords for a single comment.
+        const prior = matches.get(match.key);
+        matches.set(match.key, prior === undefined ||
+          prior?.mediaId === match.mediaId &&
+          prior.keyword === match.keyword ? match : null);
       }
     }
   }
-  return [...matches.values()];
+  return [...matches.values()].filter(Boolean);
+}
+
+function resolveReceipts(candidates, env, routes, workflows, defaults) {
+  const receipts = [];
+  for (const match of candidates) {
+    const {platform, mediaId, keyword} = match;
+    if (keyword !== "SERMON") {
+      const workflow = workflows?.get(keyword);
+      if (workflow?.kind === "newsletter" && !newsletterConfigured(env)) {
+        continue;
+      }
+      if (workflow?.items.some((item) => item.platform === platform &&
+          item.mediaId === mediaId)) {
+        receipts.push({...match, workflow});
+      }
+      continue;
+    }
+    const data = routes?.get(routeKey(platform, mediaId));
+    const videoId = effectiveVideoId(platform, mediaId, data, env);
+    if (!videoId) {
+      // Unlink explicitly removes a clip override, even for the original
+      // pilot. A paused link or damaged record must never silently reroute.
+      const unlinked = data === undefined || (data?.platform === platform &&
+        data.mediaId === mediaId && data.active === false &&
+        data.videoId === "" && data.revision > 0);
+      if (defaults && unlinked) defaults.push(match);
+      continue;
+    }
+    const sermonUrl = "https://www.youtube.com/watch?v=" + videoId;
+    receipts.push({...match, sermonUrl});
+  }
+  return receipts;
+}
+
+// Local operator checks use only their explicit pilot configuration.
+export function sermonReceipts(payload, env) {
+  return resolveReceipts(commentCandidates(payload), env);
 }
 
 // Internal processor shared with a local operator test. No unsigned HTTP
 // endpoint is exposed. A test session allows only one attempt per platform.
 export function sermonRecorder({
-  db, env, pageToken, fetchImpl = fetch, now = Date.now,
+  db, env, pageToken, fetchImpl = fetch, now = Date.now, analyticsKey,
 }) {
   async function claimTest(platform) {
     const session = createHash("sha256")
@@ -95,14 +137,23 @@ export function sermonRecorder({
   const context = {deadline: now() + 10000, fetchImpl, env, now, claimTest,
     times: instagramTimes(fetchImpl)};
   async function record(match) {
-    const {key, platform, mediaId, sermonUrl} = match;
+    const {key, platform, mediaId, sermonUrl, workflow} = match;
     const ref = db.collection(collection).doc(key);
     const eligible = eligibleForReply(match, env, now());
+    if ((workflow || match.direct) && !eligible) return;
     const token = eligible ? pageToken() : "";
     if (eligible && (!token || now() >= context.deadline)) {
       throw new Error("Reply service unavailable");
     }
-    const receipt = {platform, mediaId, sermonUrl, receivedAt: new Date(now())};
+    const receipt = {platform, receivedAt: new Date(now())};
+    if (match.direct) receipt.source = "dm";
+    else receipt.mediaId = mediaId;
+    if (workflow) {
+      receipt.keyword = workflow.keyword;
+      receipt.revision = workflow.revision;
+    } else {
+      receipt.sermonUrl = sermonUrl;
+    }
     if (eligible) receipt.reply = {status: "claimed"};
     try {
       // This single atomic create is also the permission to attempt a send.
@@ -117,9 +168,35 @@ export function sermonRecorder({
       return;
     }
 
-    const reply = await sendPrivateReply(match, token, context);
-    console.info("SERMON private reply", platform, reply.status, reply.code);
-    await ref.update({reply});
+    const activity = startActivity(db, match, env, analyticsKey,
+        now()).catch(() => {
+      console.warn("Keyword analytics unavailable");
+      return null;
+    });
+    // Direct links never wait for analytics. Tracked links get a small
+    // preparation window, leaving time for Instagram verification and send.
+    let link;
+    if (env.KEYWORD_TRACK_LINKS === "true" && context.deadline - now() > 8500) {
+      let timer;
+      try {
+        const timeout = new Promise((resolve) => {
+          timer = setTimeout(resolve, 400);
+        });
+        link = (await Promise.race([activity, timeout]))?.link;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const reply = await sendPrivateReply(match, token, {...context, link});
+    console.info(workflow ? "Keyword private reply" : "SERMON private reply",
+        platform, reply.status, reply.code);
+    await Promise.all([ref.update({reply}), activity.then((metric) => {
+      if (!metric) return;
+      const update = {status: reply.status};
+      if (!link && metric.link) update.target = null;
+      return metric.ref.update(update).catch(() =>
+        console.warn("Keyword outcome unavailable"));
+    })]);
     return reply.status;
   }
 
@@ -128,8 +205,9 @@ export function sermonRecorder({
 
 export function createSermonWebhook({
   db, appSecret, verifyToken, env = process.env, pageToken = () => "",
-  fetchImpl = fetch, now = Date.now,
+  fetchImpl = fetch, now = Date.now, useRoutes = false, latest,
 }) {
+  const lookup = workflowLookup(db, now);
   return async (req, res) => {
     res.set("Cache-Control", "no-store");
     if (req.method === "GET") {
@@ -163,9 +241,46 @@ export function createSermonWebhook({
       return res.status(400).end();
     }
     const {record, deadline} = sermonRecorder({
-      db, env, pageToken, fetchImpl, now,
+      db, env, pageToken, fetchImpl, now, analyticsKey: secret,
     });
-    const receipts = sermonReceipts(payload, env);
+    const keywords = useRoutes && workflowMode(env) !== "off";
+    const candidates = commentCandidates(payload, keywords)
+        .filter((m) => m.keyword === "SERMON" ||
+          eligibleForReply(m, env, now()));
+    let routes;
+    let workflows;
+    // Production opts in at composition. A storage outage must never be
+    // mistaken for a missing override (especially a paused pilot clip).
+    if (useRoutes) {
+      try {
+        const sermons = candidates.filter((m) => m.keyword === "SERMON");
+        const other = candidates.filter((m) => m.keyword !== "SERMON");
+        [routes, workflows] = await Promise.all([
+          readRoutes(db, sermons), lookup(other),
+        ]);
+      } catch {
+        return res.status(503).end();
+      }
+    }
+    const missing = useRoutes && env.SOCIAL_SERMON_FALLBACK === "true" ?
+      [] : null;
+    const receipts = resolveReceipts(candidates, env, routes, workflows,
+        missing);
+    const waiting = (missing || []).filter((m) =>
+      eligibleForReply(m, env, now()));
+    if (useRoutes) waiting.push(...directCandidates(payload, env, now()));
+    let unavailable = false;
+    if (waiting.length) {
+      try {
+        const sermonUrl = watchUrl(await latest());
+        if (!sermonUrl) throw new Error("No full sermon.");
+        for (const m of waiting) receipts.push({...m, sermonUrl});
+      } catch {
+        // Still deliver unrelated linked replies. Atomic receipts make a
+        // retry of this mixed batch safe once the playlist is available.
+        unavailable = true;
+      }
+    }
     // Bound write concurrency. A failed delivery can safely be replayed.
     for (let i = 0; i < receipts.length; i += 20) {
       if (now() >= deadline) return res.status(503).end();
@@ -175,6 +290,6 @@ export function createSermonWebhook({
         return res.status(503).end();
       }
     }
-    return res.status(200).end();
+    return res.status(unavailable ? 503 : 200).end();
   };
 }

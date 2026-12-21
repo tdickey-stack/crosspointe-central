@@ -17,6 +17,7 @@ import ScoreboardPlacement from './ScoreboardPlacement.jsx';
 import { canEditBoard } from '../../functions/reporting/board-model.js';
 import GridDashboard from './GridDashboard.jsx';
 import { childrenAttendanceDifference, reportCadenceLabel } from './history.mjs';
+import KeywordPerformance from './KeywordPerformance.jsx';
 import PeriodDetails, { ReadingDelta } from './PeriodComparisons.jsx';
 import { budgetDescriptions, budgetStatus, changeStatus } from './ScoreStatus.jsx';
 import { shiftReportingDays } from './weeks.mjs';
@@ -657,7 +658,7 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], services = [], engagement = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [] }) {
+export default function Scoreboard({ metrics = [], observations = [], services = [], engagement = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [], loadKeywords }) {
   const [selectedBoard, setSelectedBoard] = useState('');
   const [view, setView] = useState('player');
   const [weeklyBaseline, setWeeklyBaseline] = useState('four-week');
@@ -696,6 +697,7 @@ export default function Scoreboard({ metrics = [], observations = [], services =
           <h2><time dateTime={creativeMonth}>{monthLabel(creativeMonth)}</time></h2>
         </div>
       )}
+      {creativeMonth && loadKeywords && <KeywordPerformance key={creativeMonth} end={creativeMonth} loadKeywords={loadKeywords} />}
       {view === 'player' && board.metrics.some((metric) => featuredOnBoard(metric, board.label) && metric.cadence === 'weekly' && !isYtd(metric)) && (
         <label className="scoreboard-weekly-baseline">
           <span>Compare weekly values with</span>

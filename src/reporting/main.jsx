@@ -22,6 +22,7 @@ import { boardKey, isFinanceMetric, isReportingDate } from '../../functions/repo
 import './workspace.css';
 import './history.css';
 import './engagement.css';
+import './keywords.css';
 
 function workspaceToday() {
   return preview ? exampleToday : centralToday();
@@ -367,6 +368,7 @@ function Workspace({ client, auth }) {
               onWrite={write}
               boardConfigs={snapshot.boardConfigs}
               creativeSources={snapshot.creativeSources}
+              loadKeywords={data && !loadError ? client.loadKeywords : undefined}
               access={snapshot.access}
             />
           </div>
@@ -379,6 +381,7 @@ function Workspace({ client, auth }) {
             observations={data?.observations || []}
             engagement={data?.engagement || []}
             services={data?.services || []}
+            loadKeywords={data && !loadError ? client.loadKeywords : undefined}
             historyObservations={data ? [...data.previous, ...data.observations] : []}
             access={snapshot.access}
             loadError={loadError}

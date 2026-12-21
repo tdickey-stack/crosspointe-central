@@ -1333,7 +1333,10 @@ function ContentView({workspace, canEdit, onNewContent, onOpenContent}) {
         eyebrow="Content"
         title="Social and video plan"
         copy="Plan one-time or recurring social posts, YouTube videos, Shorts, Reels, and other content alongside event campaigns."
-        actions={canEdit && <button className="planner-button is-primary" onClick={onNewContent}>＋ Add content</button>}
+        actions={<div className="planner-heading-action-group">
+          <a className="planner-button is-secondary" href="/keyword-manager">Keyword Manager</a>
+          {canEdit && <button className="planner-button is-primary" onClick={onNewContent}>＋ Add content</button>}
+        </div>}
       />
       <section className="planner-panel planner-content-list">
         {content.length ? content.map(({item, series}) => {

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Take your next step · CrossPointe Church</title>
+  <link rel="icon" href="/favicon.svg">
+  <link rel="stylesheet" href="/next-step.css">
+  <script src="/next-step.js" defer></script>
+</head>
+<body>
+<main>
+  <header><img width="34" height="34" src="/favicon.svg" alt="">CrossPointe Church</header>
+  <section id="confirm" hidden>
+    <h1>Confirm your email</h1>
+    <p>Choose Confirm to receive occasional CrossPointe emails about church news and events. You can unsubscribe at any time.</p>
+    <button type="button" id="verify">Confirm email</button>
+    <p id="verified" role="status"></p>
+    <a href="/next-step">Back to Next Steps</a>
+  </section>
+  <div id="welcome">
+    <section class="hero">
+      <h1>Take your next step</h1>
+      <p>Interested in baptism, finding a group or serving at CrossPointe? Tell us what’s on your mind.</p>
+      <a class="primary" target="_blank" rel="noopener noreferrer" href="https://crosspointetv.churchcenter.com/people/forms/324465">Open the Next Steps form <span aria-hidden="true">↗</span></a>
+      <small>Opens in Church Center. No signup for updates required.</small>
+    </section>
+    <section id="updates" hidden>
+      <h2>Stay connected</h2>
+      <p>Choose text messages, emails or both. You can also skip this step.</p>
+      <form id="preferences" method="post" autocomplete="off">
+        <fieldset>
+          <div id="sms-choice" hidden>
+            <label><input type="checkbox" id="sms"><span><b>Text messages</b>
+              I agree to receive recurring automated texts from CrossPointe about church news and events. Message frequency varies. Message and data rates may apply. Reply STOP to unsubscribe or HELP for help.</span></label>
+            <label hidden id="mobile-field">Mobile number<input type="tel" id="mobile" disabled autocomplete="tel" maxlength="32" required placeholder="(405) 555-0100"></label>
+          </div>
+          <div id="email-choice" hidden>
+            <label><input type="checkbox" id="email"><span><b>Occasional emails</b>
+              I want CrossPointe emails about church news and events. I can unsubscribe at any time.</span></label>
+            <label hidden id="address-field">Email address<input type="email" id="address" disabled autocomplete="email" maxlength="254" required placeholder="you@example.com"></label>
+          </div>
+          <button id="submit" disabled>Request updates</button>
+        </fieldset>
+      </form>
+      <p id="result" role="status" tabindex="-1"></p>
+    </section>
+    <p id="unavailable" role="status"></p>
+  </div>
+  <footer><a href="mailto:central@crosspointe.tv?subject=Unsubscribe%20from%20emails">Unsubscribe</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href="mailto:central@crosspointe.tv">Contact us</a></footer>
+</main>
+</body>
+</html>

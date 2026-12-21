@@ -115,6 +115,24 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "centralKeywordActivity",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "centralSocialOptInPending",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "centralSocialOptInLimits",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "centralAssistantBetaConversations",
       "fieldPath": "expiresAt",
       "ttl": true,

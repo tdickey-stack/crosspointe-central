@@ -23,6 +23,7 @@ import { EntryDetails, SpecialServices } from './ReportDetails.jsx';
 import { EngagementReports } from './Engagement.jsx';
 import ImportPanel from './ImportPanel.jsx';
 import WeeklyHistory from './WeeklyHistory.jsx';
+import KeywordPerformance from './KeywordPerformance.jsx';
 
 const attendance = new Set(['first-service', 'second-service', 'children', 'children-check-ins', 'children-volunteers']);
 const money = new Set(['offering', 'offering-ytd', 'budget-ytd']);
@@ -67,6 +68,7 @@ function EntryForm({
   historyObservations,
   selectedDate,
   closedMonth,
+  loadKeywords,
   selectedGroup,
   groupPicker,
   channel,
@@ -218,6 +220,7 @@ function EntryForm({
           </label>
         </div>
       )}
+      {showMonth && loadKeywords && <KeywordPerformance key={closedMonth} end={closedMonth} loadKeywords={loadKeywords} />}
       {!ready && !loadError && <p role="status">Loading figures…</p>}
       <form onSubmit={submit}>
         {displayedRows.map((m) => {

@@ -56,7 +56,7 @@ jobs:
         run: pnpm run build:studio
 
       - name: Build Promotion Planner
-        run: pnpm run build:planner
+        run: pnpm run build:planner && pnpm run build:sermon-links
 
       - name: Build and test Central Reporting
         run: pnpm run build:reporting && pnpm run test:reporting

@@ -18,8 +18,8 @@ environment.
 - `SERMON_INSTAGRAM_MEDIA_ID` is the Reel's numeric media ID.
 - `SERMON_YOUTUBE_VIDEO_ID` is the 11-character ID of the full sermon.
 
-An explicit blank post or media ID disables that platform. A blank video ID
-disables both. Keep `SERMON_REPLY_MODE=off` in shared releases. Never place
+Blank IDs disable their original pilot mappings. Stored clip links and the
+optional [latest sermon routes](social-replies.md) operate independently. Keep `SERMON_REPLY_MODE=off` in shared releases. Never place
 the Meta credentials, tester identifiers or reply activation time in the
 shared release environment. The function binds `SERMON_META_APP_SECRET`,
 `SERMON_META_VERIFY_TOKEN` and `SERMON_META_PAGE_TOKEN` from Secret Manager.
@@ -48,3 +48,5 @@ The receiver uses an atomic create in `centralSermonReceipts` to skip replays.
 A duplicate receipt must not trigger another delivery. Follow the published
 [privacy and deletion instructions](https://central.crosspointe.tv/privacy#meta-data-deletion)
 for data requests. Keep the receipt collection server-only.
+
+See the [Social replies guide](social-replies.md) for the proposed editor, custom keywords, signup controls and separate launch checks.

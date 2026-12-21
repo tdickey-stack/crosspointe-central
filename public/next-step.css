@@ -1,0 +1,37 @@
+@font-face{font-family:Montserrat;src:url("/fonts/reporting/montserrat-v31-latin.woff2") format("woff2");font-weight:100 900;font-display:swap}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#121315;color:#f7f7f8;font:500 16px/1.55 Montserrat,system-ui,sans-serif}
+main{max-width:610px;margin:auto;padding:0 20px 40px}
+header,footer,label,.primary{display:flex;align-items:center;gap:12px}
+header{font-size:17px;font-weight:750;letter-spacing:-.5px;padding:32px 0}
+section{padding:26px;border-radius:20px;background:#202125;border:1px solid #36373d}
+.hero{padding:14px 0 32px;border:none;background:none}
+h1,h2,p{margin:0}
+h1,h2{line-height:1.14;letter-spacing:-.035em}
+h1{font-size:clamp(32px,6.8vw,45px);font-weight:790}
+h2{font-size:25px}
+p{margin-top:12px;color:#ced0d9}
+small,label,footer{font-size:13px;color:#c3c6d0}
+small{display:block;margin-top:12px}
+a{color:inherit;text-underline-offset:3px}
+.primary,button{font:700 15px/1.4 Montserrat,system-ui,sans-serif;cursor:pointer;text-decoration:none;text-align:center;background:#ce3024;color:white;border:none;padding:15px 20px;justify-content:center;border-radius:11px;margin-top:21px;width:100%}
+button:disabled{background:#36383e;color:#b6b8c2;cursor:default}
+:focus-visible{outline:3px solid #ff9087;outline-offset:4px}
+.primary span{font-size:19px}
+fieldset{padding:0;margin:0;border:none;min-width:0}
+fieldset>div{border-top:1px solid #404147;margin-top:18px;padding-top:17px}
+label{align-items:flex-start;cursor:pointer}
+label b{display:block;margin-bottom:5px;color:white;font-size:16px}
+label+label{margin:14px 0 0;display:grid;gap:6px}
+input[type=checkbox]{accent-color:#ce3024;width:21px;height:21px;flex:none;margin:2px 0 0}
+input:not([type=checkbox]){min-width:0;width:100%;background:#131416;border-radius:9px;border:1px solid #5d5e66;color:white;padding:12px;font:inherit;font-size:16px}
+footer{justify-content:center;gap:22px;margin-top:24px}
+#result,#verified,#unavailable{white-space:pre-line;color:#ffc8be;font-size:14px}
+#result:empty,#verified:empty,#unavailable:empty{display:none}
+#confirm>a{display:block;margin-top:18px;font-size:14px}
+@media(max-width:480px){main{padding:0 16px 32px}header{padding:22px 0}section{padding:18px}.hero{padding:10px 0 24px}.primary{padding:14px 8px}small{font-size:12px}}
+fieldset>label{display:grid;gap:5px;font-weight:650;margin-top:14px}
+fieldset>label input{font-weight:500!important}
+
+footer{flex-wrap:wrap;gap:10px 16px}

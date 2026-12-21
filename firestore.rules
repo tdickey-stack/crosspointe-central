@@ -751,7 +751,7 @@ service cloud.firestore {
         content.fontWeight.matches(
           "^(template|thin|light|medium|bold|black)$"
         ) &&
-        content.brandMark.matches("^(central|heart|full)$") &&
+        content.brandMark.matches("^(central|heart|full|bug)$") &&
         content.brandColor.matches("^(auto|white|charcoal|red)$") &&
         (
           (
@@ -895,7 +895,7 @@ service cloud.firestore {
         content.fontWeight.matches(
           "^(template|thin|light|medium|bold|black)$"
         ) &&
-        content.brandMark.matches("^(central|heart|full)$") &&
+        content.brandMark.matches("^(central|heart|full|bug)$") &&
         content.brandColor.matches("^(auto|white|charcoal|red)$") &&
         content.textAlignment.matches("^(left|center|right)$") &&
         content.textShadow is bool;

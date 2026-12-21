@@ -40,6 +40,18 @@ const BRAND_MARK_COLOR_HEX = {
 };
 
 function BrandMark({type = "central", color = "auto", usesDarkCopy = false}) {
+  if (type === "bug") {
+    // Use the supplied two-color artwork intact. Tinting its alpha would
+    // turn the white lettering and heart into a solid disk.
+    const variant = color === "auto" ? (usesDarkCopy ? "red" : "white") : color;
+    const file = variant === "white" ? "White-Ink" : variant === "charcoal" ? "Charcoal" : "Red";
+    return (
+      <div className="studio-preview-brand is-official is-bug">
+        <img src={`/studio-assets/cp27/bug-${file}.png`} alt="CrossPointe Church" />
+      </div>
+    );
+  }
+
   const resolvedColor =
     color === "auto" ? (usesDarkCopy ? "charcoal" : "white") : color;
   const colorHex = BRAND_MARK_COLOR_HEX[resolvedColor] || BRAND_MARK_COLOR_HEX.white;

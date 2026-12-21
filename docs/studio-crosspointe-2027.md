@@ -2,6 +2,10 @@
 
 The collection has one catalog entry and a dedicated tab. Each project remembers 21 editable designs. Switching sets keeps the same topic. Text and layout apply to all four sizes, and each size stores its own crop. Reset restores just the selected design. Special events and existing projects retain their editors.
 
+## Logo
+
+In **Customize graphic**, use **Logo** to replace the full logo on the current design in all four sizes. Choose **CrossPointe Bug** for the red circle or **Bug · White ink** for a red or dark background. **Art only** hides the logo and copy while keeping your choices. **Reset** restores the original design with **Full logo**.
+
 ## Foundations
 
 Use the Foundations filter in the 2027 tab to compare all six graphics. **Foundations** invites people to explore faith together for six weeks. The optional winter shortcut fills the editable invitation field with the planned Wednesdays from Feb 10 to Mar 17, 2027. It leaves custom text alone. Confirm the dates and replace the informational URL with a registration link if one is available before promotion.

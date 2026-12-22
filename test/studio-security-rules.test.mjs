@@ -16,6 +16,9 @@ import test from "node:test";
 
 import {createStudioCloud, projectForCloud} from "../src/studio/persistence.js";
 import {createStudioFolderStore, folderAudience, saveStudioFolder} from "../src/studio/project-folders.js";
+import {acceptStudioShare, leaveStudioProject} from "../studio-functions/direct-sharing.js";
+import {checkStudioSharing} from "../scripts/studio-sharing.mjs";
+import {hashShareToken} from "../studio-functions/studio-core.js";
 import {changeStudioFolder} from "../studio-functions/folder-sharing.js";
 import {duplicateStudioProject} from "../src/studio/duplicate-project.js";
 import {CP27_ID, copyLimits, formats} from "../src/studio/cp27-model.js";
@@ -29,6 +32,19 @@ const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, "..");
 const projectId = "crosspointe-central-studio-rules";
 let environment;
+let server, serverApp;
+const require = createRequire(new URL("../studio-functions/package.json", import.meta.url));
+const {initializeApp, deleteApp} = require("firebase-admin/app");
+const {getFirestore, Timestamp} = require("firebase-admin/firestore");
+
+async function issueShare(id, overrides = {}) {
+  const token = "example-link-" + id;
+  await server.doc("centralStudioShares/" + hashShareToken(token)).set({
+    projectId: id, ownerUid: "owner", permission: "edit", revoked: false,
+    expiresAt: Timestamp.fromMillis(Date.now() + 60000), ...overrides,
+  });
+  return token;
+}
 
 function policyContent() {
   return {
@@ -382,6 +398,9 @@ async function seedUser(uid, permission = "edit") {
 }
 
 test.before(async () => {
+  assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Use the local Firestore emulator.");
+  serverApp = initializeApp({projectId}, "studio-test-server");
+  server = getFirestore(serverApp);
   environment = await initializeTestEnvironment({
     projectId,
     firestore: {
@@ -408,16 +427,10 @@ test.beforeEach(async () => {
 
 test.after(async () => {
   await environment.cleanup();
+  await deleteApp(serverApp);
 });
 
-test("folder editors discover existing and future projects, lose inherited access and retain separate shares", async (t) => {
-  assert.ok(process.env.FIRESTORE_EMULATOR_HOST, "Run this test in the Firestore emulator.");
-  const require = createRequire(new URL("../studio-functions/package.json", import.meta.url));
-  const {initializeApp, deleteApp} = require("firebase-admin/app");
-  const {getFirestore} = require("firebase-admin/firestore");
-  const app = initializeApp({projectId}, "folder-tests");
-  t.after(() => deleteApp(app));
-  const server = getFirestore(app);
+test("folder editors discover existing and future projects, lose inherited access and retain separate shares", async () => {
   const owner = environment.authenticatedContext("owner");
   const db = owner.firestore();
   const member = environment.authenticatedContext("member");
@@ -513,9 +526,12 @@ test("folder editors discover existing and future projects, lose inherited acces
   await assertFails(asset.getMetadata());
   await assertFails(project(editor, "graphic").get());
   await save("move", "graphic", id);
-  await server.doc("centralStudioMemberships/member_graphic").set({
-    ownerUid: "owner", memberUid: "member", projectId: "graphic", permission: "edit",
-  });
+  const token = await issueShare("graphic");
+  await acceptStudioShare(server, "member", token);
+  await leaveStudioProject(server, "member", "graphic");
+  await assertSucceeds(asset.getMetadata());
+  assert.deepEqual(await readIds(), ["document", "graphic"]);
+  await acceptStudioShare(server, "member", token);
   assert.deepEqual(await readIds(), ["document", "graphic"]);
   await share([], ["graphic", "document"]);
   assert.equal(await cloud.canReadProject("graphic"), true);
@@ -1065,7 +1081,8 @@ test("a full eight-card directory stays within the rules budget", async () => {
 });
 
 test("a legacy policy can migrate to a document project in one batch", async () => {
-  const db = environment.authenticatedContext("owner").firestore();
+  const context = environment.authenticatedContext("owner");
+  const db = context.firestore();
   const root = db.doc("centralStudioProjects/legacy-policy");
   const legacyPayload = projectPayload();
   delete legacyPayload.revision;
@@ -1076,19 +1093,41 @@ test("a legacy policy can migrate to a document project in one batch", async () 
       updatedAt: firebase.firestore.Timestamp.now(),
     }),
   );
+  await acceptStudioShare(server, "member", await issueShare("legacy-policy"));
   const existing = await root.get();
 
-  const migration = db.batch();
-  migration.set(root, {
+  // An older tab replacing the root without carrying grants must fail
+  // atomically. Retrying through the current client keeps both the grants
+  // and the original creation timestamp.
+  const stale = db.batch();
+  stale.set(root, {
     ...documentProjectPayload("owner", ["legacy-page"]),
     revision: 1,
     createdAt: existing.data().createdAt,
   });
-  migration.set(
-    db.doc("centralStudioProjects/legacy-policy/pages/legacy-page"),
-    onePagerPagePayload(),
-  );
-  await assertSucceeds(migration.commit());
+  stale.set(root.collection("pages").doc("legacy-page"), onePagerPagePayload());
+  await assertFails(stale.commit());
+  assert.equal((await root.get()).data().schemaVersion, 1);
+  assert.equal((await server.doc(root.path + "/pages/legacy-page").get()).exists, false);
+
+  const cloud = createStudioCloud({
+    auth: {}, firestore: db, storage: context.storage(), user: {uid: "owner"},
+  });
+  const previousWindow = globalThis.window;
+  globalThis.window = {firebase};
+  try {
+    const loaded = await cloud.loadProject("legacy-policy");
+    await assertSucceeds(cloud.saveProject(loaded));
+    const upgraded = (await root.get({source: "server"})).data();
+    assert.equal(upgraded.schemaVersion, 2);
+    assert.equal(upgraded.revision, 1);
+    assert.deepEqual(upgraded.directMemberUids, ["member"]);
+    assert.ok(upgraded.createdAt.isEqual(existing.data().createdAt));
+    await assertSucceeds(root.collection("pages").doc(upgraded.pageOrder[0]).get());
+  } finally {
+    if (previousWindow === undefined) delete globalThis.window;
+    else globalThis.window = previousWindow;
+  }
 });
 
 test("the Studio client assigns revision one while migrating a legacy Social Post", async () => {
@@ -1116,6 +1155,7 @@ test("the Studio client assigns revision one while migrating a legacy Social Pos
   const previousWindow = globalThis.window;
   globalThis.window = {firebase};
   try {
+    await acceptStudioShare(server, "member", await issueShare("legacy-social"));
     const loaded = await cloud.loadProject("legacy-social");
     assert.equal(loaded._cloudRevision, 0);
     const saved = await cloud.saveProject(loaded);
@@ -1124,6 +1164,7 @@ test("the Studio client assigns revision one while migrating a legacy Social Pos
       "centralStudioProjects/legacy-social",
     ).get({source: "server"});
     assert.equal(root.data().schemaVersion, 3);
+    assert.deepEqual(root.data().directMemberUids, ["member"]);
     assert.equal(root.data().revision, 1);
     await assertSucceeds(root.ref.collection("slides").doc("primary").get());
   } finally {
@@ -1238,11 +1279,7 @@ test("an admin can expand a saved portrait cover to four slides and a teammate c
     assert.equal((await cloud.loadProject(project.id)).carouselSlides[2].content.title, "Another\nclosing slide");
 
     // A direct editor grant takes the longest authorization path.
-    await environment.withSecurityRulesDisabled(async (server) => {
-      await server.firestore().doc(`centralStudioMemberships/member_${project.id}`).set({
-        ownerUid: "studio-admin", memberUid: "member", projectId: project.id, permission: "edit",
-      });
-    });
+    await acceptStudioShare(server, "member", await issueShare(project.id, {ownerUid: "studio-admin"}));
     const member = environment.authenticatedContext("member");
     const editor = createStudioCloud({
       auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
@@ -1374,11 +1411,7 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
       assert.equal(current.content.active, 20);
       assert.deepEqual(current.content.cards, original.content.cards);
     }
-    await environment.withSecurityRulesDisabled(async admin => {
-      await admin.firestore().doc(`centralStudioMemberships/member_${id}`).set({
-        ownerUid: user.uid, memberUid: "member", projectId: id, permission: "edit",
-      });
-    });
+    await acceptStudioShare(server, "member", await issueShare(id, {ownerUid: user.uid}));
     const member = environment.authenticatedContext("member");
     const shared = createStudioCloud({
       auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
@@ -2466,6 +2499,33 @@ test("membership queries return only the signed-in member's records", async () =
   );
 });
 
+test("Studio owner image access follows current account and page permissions", async () => {
+  const owner = environment.authenticatedContext("owner");
+  await owner.firestore().doc("centralStudioProjects/owned").set(eventProjectPayload());
+  const storage = owner.storage();
+  const image = storage.ref("studio-projects/owned/image.png");
+  const another = storage.ref("studio-projects/owned/another.png");
+  const upload = (file) => file.put(new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"});
+  await assertSucceeds(upload(image));
+  for (const [active, permission, canRead] of [
+    [true, "view", true],
+    [true, "none", false],
+    [false, "admin", false],
+  ]) {
+    await environment.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().doc("centralAdmin/root/users/owner").set({
+        active, pageAccess: {studio: permission, settings: "admin"},
+      });
+    });
+    await (canRead ? assertSucceeds : assertFails)(image.getMetadata());
+    await assertFails(upload(another));
+    await assertFails(upload(image));
+    await assertFails(image.delete());
+  }
+  await seedUser("owner");
+  await assertSucceeds(image.delete());
+});
+
 test("Storage enforces project image access and tighter logo limits", async () => {
   await environment.withSecurityRulesDisabled(async (context) => {
     await context
@@ -2651,4 +2711,181 @@ test("private folder rules enforce schema, bounds and valid destinations", async
   });
   const snapshot = (await ref.get()).data();
   await assertFails(ref.set({...snapshot, folders: {...snapshot.folders, extra: {name: "Extra", slug: ""}}, change: {kind: "folder", id: "extra"}}));
+});
+
+test("direct Studio image access follows the current account and ends on leave", async () => {
+  const owner = environment.authenticatedContext("owner");
+  const member = environment.authenticatedContext("member");
+  const project = "centralStudioProjects/direct";
+  const account = server.doc("centralAdmin/root/users/member");
+  await owner.firestore().doc(project).set(eventProjectPayload());
+  const before = (await server.doc(project).get()).data();
+  const token = await issueShare("direct");
+  const membership = server.doc("centralStudioMemberships/member_direct");
+  assert.deepEqual(await acceptStudioShare(server, "member", token), {projectId: "direct"});
+  const accepted = (await membership.get()).data();
+  await acceptStudioShare(server, "member", token);
+  assert.deepEqual((await membership.get()).data(), accepted);
+  assert.deepEqual((await server.doc(project).get()).data(), {...before, directMemberUids: ["member"]});
+  const image = member.storage().ref("studio-projects/direct/photo.png");
+  const next = member.storage().ref("studio-projects/direct/new.png");
+  const upload = (ref) => ref.put(new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"});
+  await assertSucceeds(upload(image));
+  await assertSucceeds(upload(image));
+  await assertSucceeds(image.getDownloadURL());
+  await assertFails(environment.unauthenticatedContext().storage().ref(image.fullPath).getMetadata());
+  await assertFails(environment.authenticatedContext("other").storage().ref(image.fullPath).getMetadata());
+
+  for (const [user, canRead] of [
+    [{active: true, pageAccess: {studio: "view", settings: "admin"}}, true],
+    [{active: true, pageAccess: {studio: "none", settings: "admin"}}, false],
+    [{active: false, pageAccess: {studio: "edit"}}, false],
+    [null, false],
+  ]) {
+    if (user) await account.set(user);
+    else await account.delete();
+    const read = canRead ? assertSucceeds : assertFails;
+    await read(member.firestore().doc(project).get({source: "server"}));
+    await read(image.getMetadata());
+    await read(image.getDownloadURL());
+    await assertFails(upload(next));
+    await assertFails(upload(image));
+    await assertFails(image.delete());
+    await assert.rejects(acceptStudioShare(server, "member", token), {status: 403});
+  }
+  await account.set({active: true, pageAccess: {settings: "edit"}});
+  await assertSucceeds(upload(next));
+  await assertSucceeds(next.delete());
+  await leaveStudioProject(server, "member", "direct");
+  await leaveStudioProject(server, "member", "direct");
+  assert.equal((await membership.get()).exists, false);
+  assert.deepEqual((await server.doc(project).get()).data(), before);
+  await assertFails(member.firestore().doc(project).get({source: "server"}));
+  await assertFails(image.getMetadata());
+  await assertFails(upload(image));
+  await assertFails(image.delete());
+  await acceptStudioShare(server, "member", token);
+  await assertSucceeds(image.delete());
+});
+
+test("only the server can add, replace or remove direct grants", async () => {
+  const owner = environment.authenticatedContext("owner").firestore();
+  const member = environment.authenticatedContext("member").firestore();
+  const path = "centralStudioProjects/protected";
+  const root = owner.doc(path);
+  await assertFails(root.set({...projectPayload(), directMemberUids: []}));
+  await assertFails(root.set({...projectPayload(), directMemberUids: ["other"]}));
+  await root.set(projectPayload());
+  const update = {revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp()};
+  await assertFails(root.update({...update, directMemberUids: ["other"]}));
+  await acceptStudioShare(server, "member", await issueShare("protected"));
+  for (const db of [owner, member]) {
+    const reference = db.doc(path);
+    const {directMemberUids, ...rest} = (await reference.get()).data();
+    assert.deepEqual(directMemberUids, ["member"]);
+    await assertFails(reference.set({...rest, ...update}));
+    for (const value of [["other"], {other: true}, firebase.firestore.FieldValue.arrayUnion("other"),
+      firebase.firestore.FieldValue.delete()]) {
+      await assertFails(reference.update({...update, directMemberUids: value}));
+    }
+    await assertFails(reference.delete());
+  }
+  await assertSucceeds(member.doc(path).update({...update, name: "Shared edits"}));
+  assert.deepEqual((await root.get()).data().directMemberUids, ["member"]);
+});
+
+test("link acceptance and concurrent membership changes preserve independent editors", async () => {
+  const root = server.doc("centralStudioProjects/shared");
+  await environment.authenticatedContext("owner").firestore().doc(root.path).set(projectPayload());
+  await assert.rejects(acceptStudioShare(server, "other", "missing"), {status: 404});
+  for (const [changes, status] of [
+    [{ownerUid: "other"}, 404],
+    [{expiresAt: Timestamp.fromMillis(1)}, 410],
+    [{revoked: true}, 410],
+    [{permission: "view"}, 410],
+  ]) {
+    const invalid = await issueShare("shared", changes);
+    await assert.rejects(acceptStudioShare(server, "member", invalid), {status});
+  }
+  const token = await issueShare("shared");
+  await acceptStudioShare(server, "owner", token);
+  assert.equal((await root.get()).get("directMemberUids"), undefined);
+  assert.equal((await server.collection("centralStudioMemberships").get()).size, 0);
+  await Promise.all(["member", "other"].map((uid) => acceptStudioShare(server, uid, token)));
+  assert.deepEqual((await root.get()).get("directMemberUids").sort(), ["member", "other"]);
+  await leaveStudioProject(server, "member", "shared");
+  assert.deepEqual((await root.get()).get("directMemberUids"), ["other"]);
+  await assertSucceeds(environment.authenticatedContext("other").firestore().doc(root.path).get());
+  await assertFails(environment.authenticatedContext("member").firestore().doc(root.path).get());
+  await root.delete();
+  await leaveStudioProject(server, "other", "shared");
+  assert.equal((await root.get()).exists, false);
+  assert.equal((await server.collection("centralStudioMemberships").get()).size, 0);
+});
+
+test("a sharing check finds legacy members and the optional repair preserves creative data", async () => {
+  const root = server.doc("centralStudioProjects/older");
+  const owner = environment.authenticatedContext("owner");
+  const editor = environment.authenticatedContext("member");
+  await owner.firestore().doc(root.path).set(eventProjectPayload());
+  await root.update({folderMemberUids: ["other"]});
+  const before = (await root.get()).data();
+  const image = owner.storage().ref("studio-projects/older/file.png");
+  await image.put(new Uint8Array([137, 80, 78, 71]), {contentType: "image/png"});
+  const membership = server.doc("centralStudioMemberships/member_older");
+  const grant = {memberUid: "member", ownerUid: "owner", projectId: "older", permission: "edit"};
+  await membership.set(grant);
+  const editorImage = editor.storage().ref(image.fullPath);
+  await assertSucceeds(editor.firestore().doc(root.path).get());
+  await assertFails(editorImage.getMetadata());
+  const expected = {
+    projects: 1, memberships: 1, missing: 1, conflicts: 0, updatedProjects: 0, ready: false,
+  };
+  assert.deepEqual(await checkStudioSharing(server), expected);
+  assert.deepEqual((await root.get()).data(), before);
+  const invalid = server.doc("centralStudioMemberships/approver_older");
+  await invalid.set({...grant, memberUid: "approver", ownerUid: "wrong-owner"});
+  const outsider = environment.authenticatedContext("approver").firestore().doc(root.path);
+  await assertFails(outsider.get());
+  await assertFails(outsider.update({revision: 2, updatedAt: firebase.firestore.FieldValue.serverTimestamp()}));
+  assert.deepEqual(await checkStudioSharing(server, {apply: true}), {
+    ...expected, memberships: 2, conflicts: 1,
+  });
+  assert.deepEqual((await root.get()).data(), before);
+  await invalid.delete();
+  assert.equal((await checkStudioSharing(server, {apply: true})).updatedProjects, 1);
+  assert.deepEqual((await root.get()).data(), {...before, directMemberUids: ["member"]});
+  assert.deepEqual((await membership.get()).data(), grant);
+  await assertSucceeds(editorImage.getMetadata());
+  const retry = await checkStudioSharing(server, {apply: true});
+  assert.deepEqual(retry, {...expected, missing: 0, ready: true});
+  await leaveStudioProject(server, "member", "older");
+  await assertFails(editorImage.getMetadata());
+  assert.deepEqual((await root.get()).data(), before);
+});
+
+test("ambiguous record keys and invalid direct grant lists never overwrite another grant", async () => {
+  const root = server.doc("centralStudioProjects/a_b");
+  const grantRef = server.doc("centralStudioMemberships/member_a_b");
+  const grant = {memberUid: "member_a", projectId: "b", ownerUid: "other", permission: "edit"};
+  await grantRef.set(grant);
+  await environment.authenticatedContext("owner").firestore().doc(root.path).set(projectPayload());
+  const token = await issueShare("a_b");
+  for (const action of [
+    () => acceptStudioShare(server, "member", token),
+    () => leaveStudioProject(server, "member", "a_b"),
+  ]) {
+    await assert.rejects(action(), {status: 409});
+    assert.deepEqual((await grantRef.get()).data(), grant);
+    assert.equal((await root.get()).get("directMemberUids"), undefined);
+  }
+  await grantRef.delete();
+  await root.update({directMemberUids: {member: true}});
+  await assert.rejects(acceptStudioShare(server, "member", token), {status: 409});
+  assert.equal((await grantRef.get()).exists, false);
+  const result = await checkStudioSharing(server, {apply: true});
+  assert.equal(result.ready, false);
+  assert.equal(result.conflicts, 1);
+  assert.equal(result.updatedProjects, 0);
+  assert.deepEqual((await root.get()).get("directMemberUids"), {member: true});
 });

@@ -484,9 +484,13 @@ Central Studio keeps creative content separate from account identity:
   be a One Pager, Checklist, or Branded Content Page. The project root and its
   page changes are written atomically so clients cannot create an unlisted
   page or leave a deleted page in the active page order.
-- `centralStudioMemberships/{uid_projectId}` grants one signed-in Central user
-  edit access to a shared project. Only the Studio backend writes membership
-  records.
+- `centralStudioMemberships/{uid_projectId}` identifies a direct collaborator
+  for discovery and Firestore authorization. The Studio backend updates it
+  atomically with the project root's optional `directMemberUids` array.
+  Folder access is tracked separately in `folderMemberUids`. Both fields
+  are server-managed and immutable to browser clients. Image access uses the
+  project and current account. See the [Studio rollout guide](studio-sharing.md)
+  before deploying these rules.
 - `centralStudioShares/{sha256Token}` stores a 30-day, server-only share grant.
   The raw token appears only in the share URL and is never stored.
 - `centralStudioLogoLibrary/{logoId}` stores reusable event-logo metadata

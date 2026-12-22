@@ -278,6 +278,57 @@ test("carousel slide identities survive reordering and removing the original fir
   });
 });
 
+for (const [templateId, schemaVersion, directMemberUids] of [
+  ["policy-document", 2, ["current-direct-member"]],
+  ["social-scripture", 3, []],
+]) {
+  test(`converting legacy ${templateId} preserves the latest sharing grants`, async () => {
+    await withFirebaseTimestamp(async () => {
+      const harness = projectOperationHarness();
+      const projectId = "legacy-project";
+      const root = `centralStudioProjects/${projectId}`;
+      harness.records.set(root, {
+        schemaVersion: 1,
+        templateId,
+        ownerUid: "owner",
+        name: "Legacy project",
+        status: "draft",
+        sourceType: "manual",
+        content: {title: "Legacy title"},
+        createdAt: "original-created-at",
+        folderMemberUids: ["old-folder-member"],
+        directMemberUids: ["old-direct-member"],
+      });
+      const folderMemberUids = ["current-folder-member"];
+      const cloud = createStudioCloud({
+        auth: {},
+        firestore: {
+          ...harness.firestore,
+          runTransaction(run) {
+            // Sharing changes on the server independently of the content revision.
+            harness.records.set(root, {
+              ...harness.records.get(root), folderMemberUids, directMemberUids,
+            });
+            return harness.firestore.runTransaction(run);
+          },
+        },
+        storage: {},
+        user: {uid: "owner"},
+      });
+      const loaded = await cloud.loadProject(projectId);
+      await cloud.saveProject(loaded);
+
+      const saved = harness.records.get(root);
+      assert.equal(saved.schemaVersion, schemaVersion);
+      assert.equal(saved.revision, 1);
+      assert.equal(saved.createdAt, "original-created-at");
+      assert.deepEqual(saved.folderMemberUids, folderMemberUids);
+      assert.deepEqual(saved.directMemberUids, directMemberUids);
+      assert.equal(Object.hasOwn(saved, "content"), false);
+    });
+  });
+}
+
 test("new document root and pages commit as one atomic batch", async () => {
   await withFirebaseTimestamp(async () => {
     const harness = firestoreHarness();

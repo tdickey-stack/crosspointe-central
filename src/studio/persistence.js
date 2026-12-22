@@ -1149,6 +1149,7 @@ export function createStudioCloud({
           writer.set(reference, {
             ...payload,
             ...(currentData.folderMemberUids && {folderMemberUids: currentData.folderMemberUids}),
+            ...(currentData.directMemberUids && {directMemberUids: currentData.directMemberUids}),
             revision: nextRevision,
             createdAt: currentData.createdAt,
             updatedAt: serverTimestamp,
@@ -1271,6 +1272,7 @@ export function createStudioCloud({
           writer.set(reference, {
             ...payload,
             ...(currentData.folderMemberUids && {folderMemberUids: currentData.folderMemberUids}),
+            ...(currentData.directMemberUids && {directMemberUids: currentData.directMemberUids}),
             revision: nextRevision,
             createdAt: currentData.createdAt,
             updatedAt: serverTimestamp,

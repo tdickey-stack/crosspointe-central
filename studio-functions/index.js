@@ -1,6 +1,6 @@
 import {getApps, initializeApp} from "firebase-admin/app";
 import {getAuth} from "firebase-admin/auth";
-import {FieldValue, getFirestore, Timestamp} from "firebase-admin/firestore";
+import {getFirestore, Timestamp} from "firebase-admin/firestore";
 import {getStorage} from "firebase-admin/storage";
 import {defineSecret} from "firebase-functions/params";
 import {onRequest} from "firebase-functions/v2/https";
@@ -16,11 +16,11 @@ import {
   isSafePlanningCenterGroupImageUrl,
   isSafePlanningCenterGroupsUrl,
   isSafeUnsplashDownloadUrl,
-  membershipId,
   planningCenterGroupResult,
   unsplashPhotoResult,
 } from "./studio-core.js";
 import {deleteStudioProjectRecords} from "./project-deletion.js";
+import {acceptStudioShare, leaveStudioProject} from "./direct-sharing.js";
 import {changeStudioFolder} from "./folder-sharing.js";
 
 if (!getApps().length) initializeApp();
@@ -393,51 +393,7 @@ export const studioAcceptShare = onRequest(
     try {
       const user = await requireStudioUser(request, true);
       const token = String(request.body?.token || "");
-      const shareRef = db.doc(`centralStudioShares/${hashShareToken(token)}`);
-      const result = await db.runTransaction(async (transaction) => {
-        const share = await transaction.get(shareRef);
-        if (!share.exists) {
-          const error = new Error("This Studio share link is invalid.");
-          error.status = 404;
-          throw error;
-        }
-        const shareData = share.data();
-        if (
-          shareData.revoked === true ||
-          !shareData.expiresAt ||
-          shareData.expiresAt.toMillis() <= Date.now()
-        ) {
-          const error = new Error("This Studio share link has expired.");
-          error.status = 410;
-          throw error;
-        }
-        const projectRef = db.doc(`centralStudioProjects/${shareData.projectId}`);
-        const project = await transaction.get(projectRef);
-        if (!project.exists || project.data().ownerUid !== shareData.ownerUid) {
-          const error = new Error("The shared Studio project no longer exists.");
-          error.status = 404;
-          throw error;
-        }
-        if (shareData.ownerUid !== user.uid) {
-          transaction.set(
-            db.doc(
-              `centralStudioMemberships/${membershipId(
-                user.uid,
-                shareData.projectId,
-              )}`,
-            ),
-            {
-              projectId: shareData.projectId,
-              ownerUid: shareData.ownerUid,
-              memberUid: user.uid,
-              permission: "edit",
-              createdAt: FieldValue.serverTimestamp(),
-            },
-            {merge: false},
-          );
-        }
-        return {projectId: shareData.projectId};
-      });
+      const result = await acceptStudioShare(db, user.uid, token);
       sendJson(response, 200, result);
     } catch (error) {
       handleError(response, error, "Studio share acceptance failed");
@@ -451,11 +407,8 @@ export const studioLeaveProject = onRequest(
     if (!allowRequest(request, response, ["POST"])) return;
     try {
       const user = await requireStudioUser(request);
-      const projectId = String(request.body?.projectId || "").trim();
-      await db
-        .doc(`centralStudioMemberships/${membershipId(user.uid, projectId)}`)
-        .delete();
-      sendJson(response, 200, {projectId});
+      const result = await leaveStudioProject(db, user.uid, request.body?.projectId);
+      sendJson(response, 200, result);
     } catch (error) {
       handleError(response, error, "Studio project leave failed");
     }

@@ -81,6 +81,41 @@ test("main preserves the original live cutoff and only the three approved reply 
     "SOCIAL_KEYWORD_REPLIES=true", ""].join("\n"));
 });
 
+test("main preserves measurement independently of reply restarts and pauses", async t => {
+  const start = "2025-01-02T03:04:05.678Z";
+  const settings = {...live, KEYWORD_ANALYTICS_FROM: start, KEYWORD_TRACK_LINKS: "true"};
+  for (const mode of ["live", "off", "test"]) {
+    const env = await fixture(t);
+    await env.run(async () => metadata({...settings, SERMON_REPLY_MODE: mode}), preserve);
+    const saved = await env.saved();
+    assert.deepEqual(saved.match(/^KEYWORD_.*$/gm), ["KEYWORD_ANALYTICS_FROM=" + start]);
+    assert.ok(saved.includes("SERMON_REPLY_MODE=" + (mode === "live" ? "live" : "off")));
+  }
+  const local = await fixture(t);
+  await local.run(async () => metadata(settings));
+  assert.doesNotMatch(await local.saved(), /^KEYWORD_/m);
+  const disabled = await fixture(t);
+  await disabled.run(async () => metadata({...live, KEYWORD_ANALYTICS_FROM: ""}), preserve);
+  assert.doesNotMatch(await disabled.saved(), /^KEYWORD_/m);
+});
+
+test("invalid or conflicting analytics settings fail before writing the release", async t => {
+  const env = await fixture(t, "OTHER=keep");
+  for (const value of [null, 123, "2025-02-30T00:00:00.000Z", "9999-01-01T00:00:00.000Z",
+    live.SERMON_REPLY_FROM + "\nOTHER=private"]) {
+    await assert.rejects(env.run(async () => metadata({...live, KEYWORD_ANALYTICS_FROM: value}),
+      preserve), {message: "Invalid or missing deployed KEYWORD_ANALYTICS_FROM."});
+    assert.equal(await env.saved(), "OTHER=keep");
+  }
+  for (const source of ["KEYWORD_ANALYTICS_FROM=", "KEYWORD_ANALYTICS_FROM=" + live.SERMON_REPLY_FROM,
+    "KEYWORD_TRACK_LINKS=true"]) {
+    const conflict = await fixture(t, source);
+    await assert.rejects(conflict.run(async () => metadata({...live,
+      KEYWORD_ANALYTICS_FROM: live.SERMON_REPLY_FROM}), preserve), /preserve deployed|cannot start/);
+    assert.equal(await conflict.saved(), source);
+  }
+});
+
 test("preservation never starts a session or promotes a test", async t => {
   for (const mode of [undefined, "off", "test", "LIVE", "live\nOTHER=private"]) {
     const env = await fixture(t);

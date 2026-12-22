@@ -101,6 +101,11 @@ export async function prepareSermonRelease({
       throw new ReleaseError("Omit KEYWORD_ANALYTICS_FROM to preserve deployed measurement.");
     }
     additions.push(analytics + "=" + checkedStart(deployed, analytics));
+    // Preserve an explicit opt-in only after measurement has started.
+    // An explicit local false remains an emergency stop for new links.
+    if (deployed.KEYWORD_TRACK_LINKS === "true" && !Object.hasOwn(local, "KEYWORD_TRACK_LINKS")) {
+      additions.push("KEYWORD_TRACK_LINKS=true");
+    }
   }
   if (preserveLiveSermon === true && deployed[mode] === "live" &&
       !Object.hasOwn(local, mode) && !Object.hasOwn(local, "SERMON_REPLY_FROM")) {

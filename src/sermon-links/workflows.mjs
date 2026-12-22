@@ -16,6 +16,38 @@ export const templates = [
   {keyword:"NEWSLETTER", kind:"newsletter", title:"Newsletter signup"},
 ];
 
+// The reserved keyword has its own revision, independent of Reel links and SMS.
+export const defaultSermonIntro = "Here’s the full sermon you requested from CrossPointe Church:";
+export function sermonIntroError(value) {
+  const text = typeof value === "string" ? value.trim() : "";
+  if (!text) return "Enter a message before the sermon link.";
+  if (text.length>240) return "Use up to 240 characters.";
+  if (/[<>\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(text)) return "Use one line of plain text.";
+  if (/\/\/|[a-z]:\S|[.。][\p{L}\p{N}]/iu.test(text.normalize("NFKC"))) {
+    return "Leave out links. Central adds the sermon link automatically.";
+  }
+  return "";
+}
+export function hasSermonReply(reply) {
+  return Number.isSafeInteger(reply?.revision) && reply.revision>=0 &&
+    reply.revision<Number.MAX_SAFE_INTEGER && !sermonIntroError(reply.message);
+}
+export async function saveSermonReply(draft,data,request) {
+  if (data.canEdit!==true) throw Error("View only.");
+  if (!hasSermonReply(data.sermonReply) || draft.revision!==data.sermonReply.revision) {
+    throw Error("Refresh the keyword list to check the current SERMON reply.");
+  }
+  const invalid = sermonIntroError(draft.message);
+  if (invalid) throw Error(invalid);
+  const message = draft.message.trim();
+  const {revision} = draft;
+  const result = await request({action:"saveSermonReply",message,revision});
+  if (result?.sermonReply?.revision!==revision+1 || result.sermonReply.message!==message) {
+    throw Error("Central couldn’t confirm the save. Refresh the keyword list to check the SERMON reply.");
+  }
+  return result.sermonReply;
+}
+
 export function newWorkflow(keyword = "") {
   const template = templates.find(t => t.keyword === keyword);
   const kind = template?.kind || "message";
@@ -32,7 +64,7 @@ export function switchAction(w,kind) {
 
 export function keywordError(word, existing) {
   if (!/^[A-Z][A-Z0-9_]{1,23}$/.test(word)) return "Use 2–24 letters, numbers or underscores. Start with a letter.";
-  if (word === "SERMON") return "Choose the full video in Sermon links.";
+  if (word === "SERMON") return "Open SERMON in All keywords to edit the reply or manage sermon links.";
   if (existing.some(w => w.keyword === word)) return "Open the saved keyword to edit it.";
   return "";
 }

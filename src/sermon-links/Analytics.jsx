@@ -126,9 +126,12 @@ export function Analytics({user,request,filter,clips}) {
       </section>
       <div className="km-cards">
         {channel!=="sms"&&<Detail title="Social replies" rows={[["Comments",sum("comments")],["Direct messages",sum("dms")],
-          ["Accepted by Meta",sum("accepted")],["Rejected by Meta",sum("failed")],["Unconfirmed",sum("unknown")],
-          ["Tracked links opened",sum("clicks")]]}
-          note="Acceptance doesn’t guarantee delivery. One open per tracked reply, attributed to the request date. Automated previews may count."/>}
+          ["Accepted by Meta",sum("accepted")],["Rejected by Meta",sum("failed")],["Unconfirmed",sum("unknown")]]}
+          note="Meta acceptance doesn’t guarantee delivery."/>}
+        {channel!=="sms"&&<Detail title="Link activity" rows={[
+          ["Tracked links sent",sum("tracked")],["Links opened",sum("clicks")],
+          ["Distinct accounts with opens",sum("uniqueOpens")]]}
+          note="Each link counts once on the request date. We count the original recipient once per platform. Previews and forwarded links can count as opens."/>}
         {!channel&&<Detail title="Signup activity" rows={[["Confirmed emails",outcomes?.emails],["Text requests",outcomes?.smsRequests],
           ["Confirmed text signups",null],["Matched form submissions",outcomes?.forms]]}
           note="Retained signup choices use the form’s keyword label. They can include direct visits or tests. A text request doesn’t confirm a subscription."/>}

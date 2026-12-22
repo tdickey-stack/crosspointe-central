@@ -283,24 +283,26 @@ const guide = {keyword: "GUIDE", revision: 0, active: true, kind: "link",
 
 function workflowFixture(user = editor, options = {}) {
   const records = new Map();
-  const state = {user, feeds: 0, records};
+  const settings = new Map();
+  const state = {user, feeds: 0, records, settings};
   const db = {
     collection(name) {
       if (name === "centralAdmin/root/users") {
         return {doc: () => ({get: async () => ({data: () => state.user})})};
       }
-      assert.equal(name, "centralSocialWorkflows");
-      const doc = (id) => ({id, get: async () => ({
-        id, data: () => records.get(id), exists: records.has(id),
+      const store = name === "centralSermonSettings" ? settings : records;
+      if (store === records) assert.equal(name, "centralSocialWorkflows");
+      const doc = (id) => ({id, store, get: async () => ({
+        id, data: () => store.get(id), exists: store.has(id),
       })});
       return {doc, get: async () => ({docs: await Promise.all(
-          Array.from(records.keys(), (id) => doc(id).get()))})};
+          Array.from(store.keys(), (id) => doc(id).get()))})};
     },
     runTransaction(work) {
       if (state.revoke) state.user = {...user, active: false};
       return work({
         getAll: (...refs) => Promise.all(refs.map((ref) => ref.get())),
-        set: (ref, data) => records.set(ref.id, data),
+        set: (ref, data) => ref.store.set(ref.id, data),
       });
     },
   };
@@ -309,11 +311,58 @@ function workflowFixture(user = editor, options = {}) {
     throw Error("Keyword management must work without the Meta feed.");
   }, ...options});
   state.list = (...args) => run(workflows, ...args);
+  state.reply = (updates, ...args) => run({
+    action: "saveSermonReply", revision: 0, message: "Your sermon!", ...updates,
+  }, ...args);
   state.save = (updates, ...args) => run({
     action: "saveWorkflow", workflow: {...guide, ...updates},
   }, ...args);
   return state;
 }
+
+test("SERMON intro requires Planner edit access through commit", async () => {
+  const f = workflowFixture();
+  await f.reply({}, 401, "Bearer guest");
+  f.user = {active: true, pageAccess: {planner: "view", studio: "admin"}};
+  assert.deepEqual((await f.list()).sermonReply, {revision: 0,
+    message: "Here’s the full sermon you requested from CrossPointe Church:"});
+  await f.reply({}, 403);
+  f.user = editor;
+  f.revoke = true;
+  await f.reply({}, 403);
+  assert.equal(f.settings.size, 0);
+});
+
+test("SERMON edits validate one line, isolate settings and reject stale saves",
+    async () => {
+      const f = workflowFixture();
+      for (const message of [null, "", "x".repeat(241), "Two\nlines",
+        "See example.org", "https://evil.test", "site。com", "<b>Hi</b>"]) {
+        await f.reply({message}, 400);
+      }
+      for (const revision of ["0", -1, 0.5, null, Number.MAX_SAFE_INTEGER]) {
+        await f.reply({revision}, 400);
+      }
+      await f.reply({revision: 1}, 409);
+      assert.equal(f.settings.size, 0);
+      const created = await f.reply({message: " Your sermon! ",
+        url: "https://evil.test", updatedBy: "other", active: true});
+      assert.deepEqual(created, {sermonReply: {
+        revision: 1, message: "Your sermon!",
+      }});
+      const {updatedBy, updatedAt, ...stored} = f.settings.get("socialReply");
+      assert.equal(updatedBy, "editor");
+      assert.ok(updatedAt instanceof Date);
+      assert.deepEqual(stored, created.sermonReply);
+      await f.reply({}, 409);
+      const message = "Thanks for watching!";
+      const updated = await f.reply({revision: 1, message});
+      assert.deepEqual(updated.sermonReply, {revision: 2, message});
+      const result = await f.list();
+      assert.deepEqual(result.sermonReply, updated.sermonReply);
+      assert.deepEqual(result.workflows, []);
+      assert.equal(f.feeds, 0);
+    });
 
 test("workflows require authenticated Planner access even on commit",
     async () => {
@@ -461,18 +510,20 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       assert.deepEqual(list.workflows.find((w) => w.keyword === keyword),
           {...workflow, revision: 1});
       const messages = [];
+      const config = {...env, SERMON_REPLY_MODE: "live",
+        SOCIAL_KEYWORD_REPLIES: "true",
+        SERMON_REPLY_FROM: new Date(Date.now() - 60000).toISOString()};
       const handle = createSermonWebhook({
         db, useRoutes: true, pageToken: () => "mock", appSecret: () => "mock",
-        env: {SERMON_REPLY_MODE: "live", SOCIAL_KEYWORD_REPLIES: "true",
-          SERMON_REPLY_FROM: new Date(Date.now() - 60000).toISOString()},
+        env: config,
         fetchImpl: async (url, init) => {
           messages.push(JSON.parse(init.body).message.text);
           return Response.json({message_id: "fake"});
         },
       });
-      const send = (id) => {
+      const send = (id, message = keyword) => {
         const value = {item: "comment", verb: "add", post_id: fb.mediaId,
-          comment_id: id, from: {id: "111"}, message: keyword,
+          comment_id: id, from: {id: "111"}, message,
           created_time: Date.now()};
         const rawBody = Buffer.from(JSON.stringify({object: "page",
           entry: [{id: "62276858269", changes: [{field: "feed", value}]}]}));
@@ -487,6 +538,22 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       await run({...save, workflow: {...workflow, active: false, revision: 1}});
       assert.equal(await send(id + "0"), 200);
       assert.equal(messages.length, 1);
+
+      const reply = {action: "saveSermonReply", message: "Enjoy the sermon!",
+        revision: list.sermonReply.revision};
+      await run(reply);
+      await run(reply, 409);
+      Object.assign(config, {KEYWORD_TRACK_LINKS: "true",
+        KEYWORD_ANALYTICS_FROM: config.SERMON_REPLY_FROM});
+      assert.equal(await send(id + "1", "SERMON"), 200);
+      const [intro, link, , footer] = messages[1].split("\n");
+      assert.equal(intro, reply.message);
+      assert.match(link, /^https:\/\/central\.crosspointe\.tv\/k\//);
+      assert.match(footer, /^This is an automated reply\./);
+      const destination = await db.collection("centralKeywordDestinations")
+          .doc(new URL(link).pathname.split("/")[2]).get();
+      assert.equal(destination.data().url,
+          "https://www.youtube.com/watch?v=" + pilot.videoId);
     });
 
 test("custom words support plain messages, forms, newsletter and one guide",

@@ -3,6 +3,7 @@ import React, {useEffect, useState} from "react";
 import {
   actions, guideUrl, switchAction, channelNames, destination, keywordError, linkError, workflowError,
   channelSubmission, selectedChannels, socialChannels, smsBlock, smsBody, smsStatus, saveChannels, withSmsResult,
+  defaultSermonIntro, sermonIntroError, saveSermonReply,
 } from "./workflows.mjs";
 
 const closed = (w, data) => w.kind === "newsletter" && !data.newsletterEnabled;
@@ -106,22 +107,41 @@ function ReplyFields({draft, patch, data, channels}) {
   </section>;
 }
 
-function ReplyPreview({draft, channels}) {
+function SermonReplyFields({message, invalid, patch, canEdit}) {
+  return <section className="panel reply-fields">
+    <h2>SERMON reply</h2>
+    <p className="hint">Central adds the sermon link and contact information automatically.</p>
+    <label>Message before the link
+      <textarea rows="4" readOnly={!canEdit} value={message} aria-invalid={!!invalid}
+        aria-describedby="sermon-intro-help" onChange={e=>patch({message:e.target.value})}/>
+    </label>
+    <div className="km-buttons km-sermon-options">
+      <small id="sermon-intro-help" role="status" className={invalid?"notice":""}>{invalid || "One line, up to 240 characters. Leave out links."}</small>
+      {canEdit && <button className="text" disabled={message===defaultSermonIntro}
+        onClick={()=>patch({message:defaultSermonIntro})}>Restore default</button>}
+    </div>
+  </section>;
+}
+
+function ReplyPreview({draft, channels, sermon}) {
   const social = channels.length>0;
   const label = draft.keyword || "KEYWORD";
-  const url = destination(draft);
+  const url = sermon ? "" : destination(draft);
   return <section className="panel km-preview">
     <h2>{social ? channelNames(channels) : draft.createSms ? "SMS only" : "Choose a reply channel"}</h2>
     {social ? <>
-      <p>Guests can send <strong>{label}</strong> by itself in a direct message or as a top-level comment on any post or Reel.</p>
+      {sermon ? <p>Linked Reels open the selected sermon. Other posts, unlinked Reels and direct messages use the latest sermon.</p> :
+        <p>Guests can send <strong>{label}</strong> by itself in a direct message or as a top-level comment on any post or Reel.</p>}
       <div className="sample">
         <div className="reels-heading"><strong>DM preview</strong><small>{draft.message.length}/240</small></div>
         <span className="bubble guest">{label}</span>
-        <div className="bubble church">{draft.message || "Your reply"}<br/>
-          {draft.kind !== "message" && (url && !linkError(draft.url,draft.kind) ? <a target="_blank" rel="noopener noreferrer" href={["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url}>{url}</a> : <span>Link goes here</span>)}
+        <div className="bubble church">{draft.message.trim() || "Your reply"}<br/>
+          {sermon ? <span className="km-sermon-link">Full sermon on YouTube</span> :
+            draft.kind !== "message" && (url && !linkError(draft.url,draft.kind) ? <a target="_blank" rel="noopener noreferrer" href={["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url}>{url}</a> : <span>Link goes here</span>)}
           <p>This is an automated reply. If you’d like to talk with someone, email central@crosspointe.tv.</p>
         </div>
       </div>
+      {(sermon || url && !linkError(draft.url,draft.kind)) && <p className="hint">Preview shows the destination. Eligible links go through Central to count clicks.</p>}
     </> : <p>{draft.createSms ? "Check the text before confirming live setup." :
       "Choose Facebook, Instagram or SMS to preview your reply."}</p>}
     {draft.createSms && <SmsPreview draft={draft}/>}
@@ -144,11 +164,14 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const changed = draft && (draft.createSms || JSON.stringify(channelSubmission(start)) !== JSON.stringify(channelSubmission(draft)));
+  // Check the originally opened row. Typing SERMON in a new keyword never edits it.
+  const sermon = start?.keyword === "SERMON";
+  const changed = draft && (sermon ? draft.message.trim() !== start.message :
+    draft.createSms || JSON.stringify(channelSubmission(start)) !== JSON.stringify(channelSubmission(draft)));
   useEffect(()=>{ setEditing(!!changed); },[!!changed]);
   function open(w, sms = false) {
     setStart(w);
-    setDraft(w && {...w,
+    setDraft(w?.keyword==="SERMON" ? w : w && {...w,
       channels:sms && !w.revision ? [] : w.smsOnly && !sms ? Object.keys(socialChannels) : selectedChannels(w),
       createSms:sms && !smsBlock(w,data),
     });
@@ -157,19 +180,28 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
   }
   if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setData,busy,setBusy}}/>;
   const enrollment = draft.kind === "workflow";
-  const canSave = changed || (!draft.revision && !!draft.keyword);
-  const channels = selectedChannels(draft);
+  const invalid = sermon && sermonIntroError(draft.message);
+  const canEdit = data.canEdit===true;
+  const canSave = sermon ? changed && !invalid : changed || (!draft.revision && !!draft.keyword);
+  const channels = sermon ? Object.keys(socialChannels) : selectedChannels(draft);
   const patch = delta => {
     setError("");
     const next = {...draft,...delta};
-    if (smsBlock(next,data)) next.createSms = false;
+    if (!sermon && smsBlock(next,data)) next.createSms = false;
     if (delta.channels?.length===0) next.active = false;
     setDraft(next);
   };
   async function save() {
-    if (busy) return;
+    if (busy || !canEdit || !canSave) return;
     setBusy("Saving…");setError("");
     try {
+      if (sermon) {
+        const sermonReply = await saveSermonReply(draft,data,request);
+        setData({...data,sermonReply});
+        open(null);
+        setSaved({keyword:"SERMON",text:"SERMON reply saved for Facebook and Instagram. Sermon links and SMS are unchanged."});
+        return;
+      }
       const result = await saveChannels(draft,data,request,confirm);
       if (!result) return;
       const {saved:w,smsResult} = result;
@@ -188,16 +220,17 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     {closed(draft,data) && <p className="notice">Newsletter signup is closed. You can save this keyword now. Replies will wait until signup opens.</p>}
     {enrollment && start.active && <p className="notice">Saving this draft will pause the current social reply for {draft.keyword}.</p>}
     <fieldset className="grid keyword-grid" disabled={!!busy}>
-      <ReplyFields {...{draft,patch,data,channels}}/>
-      <ReplyPreview draft={draft} channels={channels}/>
+      {sermon ? <SermonReplyFields message={draft.message} {...{invalid,patch,canEdit}}/> :
+        <ReplyFields {...{draft,patch,data,channels}}/>}
+      <ReplyPreview {...{draft,channels,sermon}}/>
     </fieldset>
     <footer><div className="container">
       {error && <div className="toast error" role="alert">{error}<button aria-label="Dismiss" onClick={()=>setError("")}>×</button></div>}
       <div className="bar keyword-bar">
         <div className="summary"><strong>{draft.keyword || "New keyword"} · {channels.length ? channelNames(channels) : draft.createSms ? "SMS only" : "No channels"}</strong>
-          <small>{replyStatus(draft,channels,data)}</small></div>
-        {channels.length>0 && <label><input type="checkbox" checked={!enrollment && draft.active} disabled={enrollment || !!busy || !data.canEdit} onChange={e=>patch({active:e.target.checked})}/> Enable social replies</label>}
-        {data.canEdit && <button className="primary" onClick={save} disabled={!!busy || !canSave}>{busy || (draft.createSms ? "Review & save" : enrollment ? "Save paused draft" : "Save keyword")}</button>}
+          <small>{sermon ? "Sermon links and Clearstream SMS stay unchanged." : replyStatus(draft,channels,data)}</small></div>
+        {!sermon && channels.length>0 && <label><input type="checkbox" checked={!enrollment && draft.active} disabled={enrollment || !!busy || !data.canEdit} onChange={e=>patch({active:e.target.checked})}/> Enable social replies</label>}
+        {canEdit && <button className="primary" onClick={save} disabled={!!busy || !canSave}>{busy || (sermon ? "Save SERMON reply" : draft.createSms ? "Review & save" : enrollment ? "Save paused draft" : "Save keyword")}</button>}
       </div>
     </div></footer>
   </>;

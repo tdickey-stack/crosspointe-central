@@ -38,9 +38,17 @@ function fixture(routes, settings = {}, firestore, latest) {
   const sends = [];
   const docs = new Map();
   const timestamps = new Map();
+  const replySettings = {reads: 0};
   const db = {
     collection(name) {
       if (name === "centralSermonLinks") return {doc: (id) => ({id})};
+      if (name === "centralSermonSettings") {
+        return {doc: (id) => ({get: async () => {
+          replySettings.reads++;
+          if (replySettings.offline) throw new Error("offline");
+          return {data: () => replySettings[id]};
+        }})};
+      }
       if (name === "centralSocialWorkflows") {
         return {
           doc: (id) => ({id, social: true}),
@@ -103,7 +111,7 @@ function fixture(routes, settings = {}, firestore, latest) {
     return handler(req, {set() {}, status: (code) => ({end: () => code})});
   }
   return {run, reads, lookups, sends, docs, timestamps, db, env,
-    workflows, messages, keywordReads};
+    workflows, messages, keywordReads, replySettings};
 }
 
 test("only canonical clip IDs and matching active destinations resolve", () => {
@@ -416,6 +424,40 @@ function inbox(platform, text = "SERMON", mid = "opaque-mid",
       timestamp, message: {text, mid}}]}]};
 }
 
+test("SERMON intro follows linked, latest and DM sends without changing links",
+    async () => {
+      const f = fixture([fb], enabled, null, async () => latestSermon);
+      const message = "Thanks for watching!";
+      f.replySettings.socialReply = {message, revision: 1, url: "https://evil.test"};
+      const batch = [comment(fb, "301"),
+        comment({...fb, mediaId: "62276858269_202"}, "302"),
+        inbox("instagram")];
+      const expected = (intro, video) => intro +
+        "\nhttps://www.youtube.com/watch?v=" + video.videoId +
+        "\n\nThis is an automated reply. " +
+        "If you’d like to talk with someone, email central@crosspointe.tv.";
+      assert.equal(await f.run(batch), 200);
+      assert.equal(await f.run(batch), 200);
+      assert.equal(f.replySettings.reads, 1);
+      assert.equal(f.messages.get("301"), expected(message, fb));
+      assert.equal(f.messages.get("302"), expected(message, latestSermon));
+      assert.equal(f.messages.get("dm-8877331122"),
+          expected(message, latestSermon));
+      f.replySettings.socialReply = {message: "Enjoy!", revision: 2};
+      assert.equal(await f.run(comment(fb, "303")), 200);
+      assert.equal(f.messages.get("303"), expected("Enjoy!", fb));
+      const original =
+        "Here’s the full sermon you requested from CrossPointe Church:";
+      f.replySettings.socialReply.message = "Visit evil.test";
+      assert.equal(await f.run(comment(fb, "304")), 200);
+      assert.equal(f.messages.get("304"), expected(original, fb));
+      f.replySettings.offline = true;
+      assert.equal(await f.run(comment(fb, "305")), 200);
+      assert.equal(f.messages.get("305"), expected(original, fb));
+      assert.doesNotMatch(JSON.stringify([...f.docs.values()]),
+          /Thanks|Enjoy|evil/);
+    });
+
 test("global actions work on unseen posts and DMs on enabled channels only",
     async () => {
       const f = keywordFixture();
@@ -445,6 +487,7 @@ test("global actions work on unseen posts and DMs on enabled channels only",
       assert.deepEqual(f.reads, []);
       assert.deepEqual(f.lookups, [photo.mediaId]);
       assert.equal(f.sends.length, 6);
+      assert.equal(f.replySettings.reads, 0);
       assert.deepEqual([...f.messages.keys()].sort(),
           ["101", "102", "105", "dm-111", "dm-222", "dm-555"]);
       for (const id of ["101", "102", "105", "dm-111", "dm-555"]) {

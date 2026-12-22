@@ -83,7 +83,7 @@ test("main preserves the original live cutoff and only the three approved reply 
 
 test("main preserves measurement independently of reply restarts and pauses", async t => {
   const start = "2025-01-02T03:04:05.678Z";
-  const settings = {...live, KEYWORD_ANALYTICS_FROM: start, KEYWORD_TRACK_LINKS: "true"};
+  const settings = {...live, KEYWORD_ANALYTICS_FROM: start};
   for (const mode of ["live", "off", "test"]) {
     const env = await fixture(t);
     await env.run(async () => metadata({...settings, SERMON_REPLY_MODE: mode}), preserve);
@@ -97,6 +97,23 @@ test("main preserves measurement independently of reply restarts and pauses", as
   const disabled = await fixture(t);
   await disabled.run(async () => metadata({...live, KEYWORD_ANALYTICS_FROM: ""}), preserve);
   assert.doesNotMatch(await disabled.saved(), /^KEYWORD_/m);
+});
+
+test("only main with existing measurement preserves an explicit tracking opt-in", async t => {
+  const settings = {...live, KEYWORD_ANALYTICS_FROM: live.SERMON_REPLY_FROM, KEYWORD_TRACK_LINKS: "true"};
+  const main = await fixture(t);
+  await main.run(async () => metadata(settings), preserve);
+  assert.match(await main.saved(), /^KEYWORD_TRACK_LINKS=true$/m);
+  for (const [deployed, options, source = ""] of [
+    [settings, {}], [settings, preserve, "KEYWORD_TRACK_LINKS=false"],
+    [{...settings, KEYWORD_ANALYTICS_FROM: ""}, preserve],
+    ...[true, "false", "true\nOTHER=private"].map(value =>
+      [{...settings, KEYWORD_TRACK_LINKS: value}, preserve]),
+  ]) {
+    const env = await fixture(t, source);
+    await env.run(async () => metadata(deployed), options);
+    assert.doesNotMatch(await env.saved(), /KEYWORD_TRACK_LINKS=true|private/);
+  }
 });
 
 test("invalid or conflicting analytics settings fail before writing the release", async t => {

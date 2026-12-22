@@ -9,16 +9,19 @@ const filters = {
   SERMON_INSTAGRAM_MEDIA_ID: /^\d{1,32}$/,
   SERMON_YOUTUBE_VIDEO_ID: /^[A-Za-z0-9_-]{11}$/,
 };
-const pilotOnly = new Set([
+const routes = ["SOCIAL_SERMON_FALLBACK", "SOCIAL_SERMON_DMS", "SOCIAL_KEYWORD_REPLIES"];
+const blankOnly = new Set([
   "SERMON_REPLY_FROM", "SERMON_TEST_FACEBOOK_AUTHOR_ID", "SERMON_TEST_INSTAGRAM_AUTHOR_ID",
 ]);
 
 class ReleaseError extends Error {}
 
 // A Firebase deploy with a dotenv file replaces the deployed environment.
-// Carry over only the public clip selectors. Never inherit a sending session.
+// Public clip selectors are preserved by default. Only the production workflow
+// opts into retaining an already live social reply configuration.
 export async function prepareSermonRelease({
   enableKeywordCreation = false,
+  preserveLiveSermon = false,
   envFile = new URL("../.env", import.meta.url),
   auth = new GoogleAuth({scopes: ["https://www.googleapis.com/auth/cloud-platform"]}),
 } = {}) {
@@ -37,11 +40,16 @@ export async function prepareSermonRelease({
     }
   }
   const mode = "SERMON_REPLY_MODE";
+  for (const key of routes) {
+    if (local[key] && local[key] !== "false") {
+      throw new ReleaseError("Shared releases support only disabled social replies in local settings.");
+    }
+  }
   for (const key of Object.keys(local)) {
     if (!key.startsWith("SERMON_") || Object.hasOwn(filters, key)) continue;
     if (key === mode && local[key] === "off") continue;
-    if (pilotOnly.has(key) && local[key] === "") continue;
-    throw new ReleaseError("Shared releases support only the three SERMON filters and reply mode off.");
+    if (blankOnly.has(key) && local[key] === "") continue;
+    throw new ReleaseError("Shared releases support only SERMON filters and disabled replies in local settings.");
   }
 
   let response;
@@ -73,7 +81,21 @@ export async function prepareSermonRelease({
     }
     if (!Object.hasOwn(local, key)) additions.push(key + "=" + value);
   }
-  if (!Object.hasOwn(local, mode)) additions.push(mode + "=off");
+  if (preserveLiveSermon === true && deployed[mode] === "live" &&
+      !Object.hasOwn(local, mode) && !Object.hasOwn(local, "SERMON_REPLY_FROM")) {
+    // Match the receiver's freshness check. Never invent or reset a cutoff.
+    const value = deployed.SERMON_REPLY_FROM;
+    const start = typeof value === "string" ? Date.parse(value) : NaN;
+    if (!Number.isFinite(start) || start > Date.now() || new Date(start).toISOString() !== value) {
+      throw new ReleaseError("Invalid or missing deployed SERMON_REPLY_FROM.");
+    }
+    additions.push(mode + "=live", "SERMON_REPLY_FROM=" + value);
+    for (const key of routes) {
+      if (!Object.hasOwn(local, key) && deployed[key] === "true") additions.push(key + "=true");
+    }
+  } else if (!Object.hasOwn(local, mode)) {
+    additions.push(mode + "=off");
+  }
   if (!additions.length) return;
   const newline = source.includes("\r\n") ? "\r\n" : "\n";
   const prefix = source && !source.endsWith("\n") ? newline : "";
@@ -84,8 +106,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     await prepareSermonRelease({
       enableKeywordCreation: process.argv.includes("--enable-keyword-creation"),
+      preserveLiveSermon: process.argv.includes("--preserve-live-sermon"),
     });
-    console.log("SERMON settings prepared with automatic replies off.");
+    console.log("SERMON release settings prepared.");
   } catch (error) {
     console.error(error instanceof ReleaseError ? error.message : "Could not prepare SERMON settings.");
     process.exitCode = 1;

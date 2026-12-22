@@ -82,8 +82,11 @@ service cloud.firestore {
     // and an editor-controlled conversion or dismissal outcome.
 
     // ===============================================================
-    // Studio event project source model
+    // Studio project source and sharing model
     // ===============================================================
+    // All root versions may carry server-only folderMemberUids and
+    // directMemberUids lists. Treat both as immutable on client writes,
+    // including schema upgrades. Direct grants mirror server memberships.
     // centralStudioProjects/{projectId} schemaVersion 1 event and social
     // projects retain their strict creative-content schema. sourceType is
     // required.
@@ -191,10 +194,11 @@ service cloud.firestore {
     }
 
     // Both callers have already checked the account and its Studio access.
-    function hasStudioMembership(projectId) {
+    function hasStudioMembership(projectId, ownerUid) {
       let membership = get(studioMembershipPath(projectId));
       return membership != null &&
         membership.data.memberUid == request.auth.uid &&
+        membership.data.ownerUid == ownerUid &&
         membership.data.projectId == projectId &&
         membership.data.permission == "edit";
     }
@@ -203,7 +207,7 @@ service cloud.firestore {
       return canUseStudio() && (
         data.ownerUid == request.auth.uid ||
         request.auth.uid in data.get('folderMemberUids', []) ||
-        hasStudioMembership(projectId)
+        hasStudioMembership(projectId, data.ownerUid)
       );
     }
 
@@ -211,7 +215,7 @@ service cloud.firestore {
       return canEditStudio() && (
         data.ownerUid == request.auth.uid ||
         request.auth.uid in data.get('folderMemberUids', []) ||
-        hasStudioMembership(projectId)
+        hasStudioMembership(projectId, data.ownerUid)
       );
     }
 
@@ -998,7 +1002,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           "schemaVersion", "ownerUid", "templateId", "name", "status",
           "sourceType", "sourceId", "sourceEventId", "sourceUrl",
-          "sourceUpdatedAt", "content", "revision", "createdAt", "updatedAt", "folderMemberUids"
+          "sourceUpdatedAt", "content", "revision", "createdAt", "updatedAt", "folderMemberUids", "directMemberUids"
         ]) &&
         validStudioString(data.ownerUid, 128) &&
         data.templateId.matches(
@@ -1048,7 +1052,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           "schemaVersion", "ownerUid", "templateId", "name", "status",
           "sourceType", "postMode", "slideOrder",
-          "revision", "createdAt", "updatedAt", "folderMemberUids"
+          "revision", "createdAt", "updatedAt", "folderMemberUids", "directMemberUids"
         ]) &&
         validStudioString(data.ownerUid, 128) &&
         isSocialTemplateId(data.templateId) &&
@@ -1069,7 +1073,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           "schemaVersion", "ownerUid", "templateId", "name", "status",
           "sourceType", "pageOrder", "documentSettings", "revision",
-          "createdAt", "updatedAt", "folderMemberUids"
+          "createdAt", "updatedAt", "folderMemberUids", "directMemberUids"
         ]) &&
         validStudioString(data.ownerUid, 128) &&
         data.templateId == "document-project" &&
@@ -1952,7 +1956,7 @@ service cloud.firestore {
 
       allow read: if canReadStudioProject(projectId, resource.data);
       allow create: if canEditStudio() &&
-        !('folderMemberUids' in request.resource.data) &&
+        !request.resource.data.keys().hasAny(['folderMemberUids', 'directMemberUids']) &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.revision == 1 &&
         request.resource.data.createdAt == request.time &&
@@ -1997,7 +2001,7 @@ service cloud.firestore {
         validStudioProject(request.resource.data, projectId) &&
         hasFirstSocialSlide(request.resource.data);
       allow delete: if canEditStudio() &&
-        !('folderMemberUids' in resource.data) &&
+        !resource.data.keys().hasAny(['folderMemberUids', 'directMemberUids']) &&
         resource.data.ownerUid == request.auth.uid;
 
       match /slides/{slideId} {

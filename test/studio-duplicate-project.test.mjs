@@ -67,6 +67,8 @@ test("a browser copy preserves the editable document and starts a separate draft
     status: "approved",
     ownerUid: "source-owner",
     shared: true,
+    directMemberUids: ["another-editor"],
+    folderMemberUids: ["folder-editor"],
     cloudBacked: true,
     approvalPackageId: "original-approval",
     revision: 17,
@@ -88,6 +90,8 @@ test("a browser copy preserves the editable document and starts a separate draft
   assert.equal(copy.status, "draft");
   assert.equal(copy.ownerUid, user.uid);
   assert.equal(copy.shared, false);
+  assert.equal(Object.hasOwn(copy, "directMemberUids"), false);
+  assert.equal(Object.hasOwn(copy, "folderMemberUids"), false);
   assert.equal(copy.cloudBacked, false);
   assert.notEqual(copy.createdAt, project.createdAt);
   assert.equal(copy.updatedAt, copy.createdAt);

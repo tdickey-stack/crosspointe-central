@@ -10,10 +10,6 @@ service firebase.storage {
       return /databases/(default)/documents/centralStudioProjects/$(projectId);
     }
 
-    function membershipPath(projectId) {
-      return /databases/(default)/documents/centralStudioMemberships/$(request.auth.uid + "_" + projectId);
-    }
-
     function studioUserPath() {
       return /databases/(default)/documents/centralAdmin/root/users/$(request.auth.uid);
     }
@@ -22,8 +18,8 @@ service firebase.storage {
       return /databases/(default)/documents/centralStudioLogoLibrary/$(logoId);
     }
 
-    function studioPermission() {
-      let access = firestore.get(studioUserPath()).data.get("pageAccess", {});
+    function studioPermission(account) {
+      let access = account.get("pageAccess", {});
       let explicit = access.get("studio", null);
       return explicit != null ? explicit : access.get("settings", "none");
     }
@@ -32,7 +28,7 @@ service firebase.storage {
       return isSignedIn() &&
         firestore.exists(studioUserPath()) &&
         firestore.get(studioUserPath()).data.active == true &&
-        studioPermission() in [
+        studioPermission(firestore.get(studioUserPath()).data) in [
           "view", "propose", "edit", "approve", "admin"
         ];
     }
@@ -45,17 +41,18 @@ service firebase.storage {
     }
 
     function canUseStudioProject(projectId, writing) {
-      // At most two distinct reads: the project and either the account or
-      // the direct membership. Never fall through to a third read.
+      // The server maintains direct and folder grants independently. This
+      // keeps all three access paths within two Firestore document reads.
       let project = firestore.get(projectPath(projectId)).data;
-      return project.ownerUid == request.auth.uid ||
-          (request.auth.uid in project.get('folderMemberUids', []) ?
-            canUseStudio() && (!writing || studioPermission() != 'view') :
-            firestore.exists(membershipPath(projectId)) &&
-            firestore.get(membershipPath(projectId)).data.memberUid == request.auth.uid &&
-            firestore.get(membershipPath(projectId)).data.projectId == projectId &&
-            firestore.get(membershipPath(projectId)).data.permission == "edit"
-          );
+      let account = firestore.get(studioUserPath()).data;
+      let permission = studioPermission(account);
+      let direct = project.get('directMemberUids', []);
+      return account.active == true &&
+        (permission in ["propose", "edit", "approve", "admin"] ||
+          (!writing && permission == "view")) &&
+        (project.ownerUid == request.auth.uid ||
+          request.auth.uid in project.get('folderMemberUids', []) ||
+          (direct is list && request.auth.uid in direct));
     }
 
     // Bulletin images are written only by the permission-checked Admin API.

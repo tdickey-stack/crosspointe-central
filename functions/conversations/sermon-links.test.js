@@ -517,7 +517,7 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
         db, useRoutes: true, pageToken: () => "mock", appSecret: () => "mock",
         env: config,
         fetchImpl: async (url, init) => {
-          messages.push(JSON.parse(init.body).message.text);
+          messages.push(JSON.parse(init.body).message.attachment.payload);
           return Response.json({message_id: "fake"});
         },
       });
@@ -534,7 +534,11 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       const id = String(Date.now());
       assert.deepEqual(await Promise.all([send(id), send(id)]), [200, 200]);
       assert.equal(messages.length, 1);
-      assert.ok(messages[0].includes(guide.url));
+      assert.deepEqual(messages[0], {
+        template_type: "button", text: guide.message, buttons: [
+          {type: "web_url", title: "Open resource", url: guide.url},
+        ],
+      });
       await run({...save, workflow: {...workflow, active: false, revision: 1}});
       assert.equal(await send(id + "0"), 200);
       assert.equal(messages.length, 1);
@@ -546,10 +550,13 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       Object.assign(config, {KEYWORD_TRACK_LINKS: "true",
         KEYWORD_ANALYTICS_FROM: config.SERMON_REPLY_FROM});
       assert.equal(await send(id + "1", "SERMON"), 200);
-      const [intro, link, , footer] = messages[1].split("\n");
-      assert.equal(intro, reply.message);
+      const {text, buttons} = messages[1];
+      assert.equal(text, reply.message);
+      const link = buttons[0].url;
+      assert.deepEqual(buttons, [
+        {type: "web_url", title: "Watch sermon", url: link},
+      ]);
       assert.match(link, /^https:\/\/central\.crosspointe\.tv\/k\//);
-      assert.match(footer, /^This is an automated reply\./);
       const destination = await db.collection("centralKeywordDestinations")
           .doc(new URL(link).pathname.split("/")[2]).get();
       assert.equal(destination.data().url,

@@ -11,7 +11,11 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 
 ## Customize a social reply
 
-Expand SERMON to edit the message sent before the video link. Central still chooses the linked sermon for a matching clip and the latest sermon for other requests. For GUIDE and other saved keywords, choose **Edit keyword** and change the message. Preview the reply before saving. Use one line of up to 240 characters and leave links out of the message. Central adds the destination and the automated reply notice. Changes apply to future social replies and leave existing Clearstream workflows alone.
+Expand SERMON to edit the message sent before the video link. Central still chooses the linked sermon for a matching clip and the latest sermon for other requests. For GUIDE and other saved keywords, choose **Edit keyword** and change the message. Preview the reply before saving. Use one line of up to 240 characters and leave links out of the message. Changes apply to future social replies and leave existing Clearstream workflows alone.
+
+Messenger displays one button for a resource, such as **Watch sermon** or **Open booklet**. Instagram includes the link below your message so people can open it on the web too. Both formats use the same destination and link tracking. Message-only actions send just your text. People can reply in the same thread.
+
+When promoting a keyword, let people know delivery is automatic. For example, “Comment SERMON and we’ll automatically send you the full message.” See [Meta’s disclosure guidance](https://developers.facebook.com/documentation/business-messaging/messenger-platform/send-messages).
 
 ## Prepare a Clearstream follow-up
 

@@ -139,7 +139,7 @@ test("signed requests dedupe, count repeats and link opens without raw users",
         now: () => now, latest: async () => ({videoId: "abcdefghijk"}),
         pageToken: () => "mock", appSecret: () => "fixture-secret",
         fetchImpl: async (url, init) => {
-          bodies.push(JSON.parse(init.body).message.text);
+          bodies.push(JSON.parse(init.body).message.attachment.payload);
           return Response.json({message_id: "ok"});
         }});
       const id = accounts.facebook;
@@ -161,7 +161,12 @@ test("signed requests dedupe, count repeats and link opens without raw users",
       };
       await Promise.all([send(message.mid), send(message.mid)]);
       assert.equal(bodies.length, 3);
-      const links = bodies.map((s) => new URL(s.split("\n")[1]));
+      const links = bodies.map((s) => new URL(s.buttons[0].url));
+      assert.equal(new Set(links.map((u) => u.href)).size, 3);
+      for (const card of bodies) {
+        assert.equal(card.buttons[0].title, "Watch sermon");
+        assert.doesNotMatch(card.text, /https:|automated reply|@/);
+      }
       const go = createKeywordLink(db);
       const open = async (method, ua, i = 0, extra = {}) => {
         const res = response();
@@ -247,7 +252,7 @@ test("destination outages retain GUIDE counts and delivery", async () => {
   const {record} = sermonRecorder({db, env, analyticsKey: "mock",
     now: () => time, pageToken: () => "fixture",
     fetchImpl: async (_, req) => {
-      sent = JSON.parse(req.body).message.text;
+      sent = JSON.parse(req.body).message.attachment.payload;
       return Response.json({message_id: "ok"});
     }});
   await record({key: "sample", platform: "facebook", authorId: "21",
@@ -255,7 +260,10 @@ test("destination outages retain GUIDE counts and delivery", async () => {
     workflow: {keyword: "GUIDE", active: true, channels: ["facebook"],
       revision: 1, since: time - 50000, kind: "link",
       url: guideUrl, message: "Here is the booklet."}});
-  assert.equal(sent.split("\n")[1], guideUrl);
+  assert.deepEqual(sent, {template_type: "button",
+    text: "Here is the booklet.",
+    buttons: [{type: "web_url", title: "Open booklet", url: guideUrl}],
+  });
   assert.equal(metric.keyword, "GUIDE");
   assert.equal(metric.status, "accepted");
   assert.equal(metric.target, undefined);
@@ -280,7 +288,7 @@ test("slow destination setup falls back to a direct untracked link",
       const {record} = sermonRecorder({db, env, analyticsKey: "mock",
         now: () => time, pageToken: () => "fixture",
         fetchImpl: async (_, req) => {
-          bodies.push(JSON.parse(req.body).message.text);
+          bodies.push(JSON.parse(req.body).message.attachment.payload);
           release();
           return Response.json({message_id: "ok"});
         }});
@@ -289,7 +297,7 @@ test("slow destination setup falls back to a direct untracked link",
         const sermonUrl = "https://www.youtube.com/watch?v=abcdefghijk";
         await record({key: "sample", platform: "facebook", authorId: "21",
           mediaId: "123", commentId: "123_1", createdTime: time, sermonUrl});
-        assert.equal(bodies[0].split("\n")[1], sermonUrl);
+        assert.equal(bodies[0].buttons[0].url, sermonUrl);
         assert.ok(updates.some((u) => u.target === null &&
           u.status === "accepted"));
       } finally {

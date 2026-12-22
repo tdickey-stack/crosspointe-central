@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {directCandidates} from "./sermon-direct.js";
 import {accounts, eligibleForReply, sendPrivateReply} from "./sermon-reply.js";
+import {guideUrl} from "./social-button.js";
 
 const now = 1800000000000;
 const live = {
@@ -157,9 +158,50 @@ test("both scoped recipients use the linked Page without comment lookups",
         const body = JSON.parse(init.body);
         assert.deepEqual(body.recipient, {id: i === 0 ? "9001" : "9002"});
         assert.equal(body.messaging_type, i === 0 ? "RESPONSE" : undefined);
-        assert.ok(body.message.text.includes(sermonUrl));
-        assert.match(body.message.text, /automated reply/);
+        const text = "Here’s the full sermon you requested from " +
+          "CrossPointe Church:";
+        assert.deepEqual(body.message, i === 0 ? {
+          attachment: {type: "template", payload: {
+            template_type: "button", text, buttons: [
+              {type: "web_url", title: "Watch sermon", url: sermonUrl},
+            ],
+          }},
+        } : {text: text + "\n" + sermonUrl});
       }
+    });
+
+test("GUIDE keeps its tracked URL and label, plain replies stay text only",
+    async () => {
+      const env = {...live, SOCIAL_KEYWORD_REPLIES: "true"};
+      const channels = ["facebook", "instagram"];
+      const link = "https://central.crosspointe.tv/k/" + "a".repeat(24) +
+        "/" + "b".repeat(24);
+      const text = "Enjoy your booklet!";
+      const sent = [];
+      const context = {env, now: () => now, deadline: now + 10000,
+        fetchImpl: async (_, init) => {
+          sent.push(JSON.parse(init.body).message);
+          return Response.json({message_id: "ok"});
+        }};
+      for (const platform of channels) {
+        for (const keyword of ["GUIDE", "HELLO"]) {
+          const [match] = directCandidates(event(platform, {}, {text: keyword}),
+              env, now);
+          const guide = keyword === "GUIDE";
+          const workflow = {active: true, keyword, channels, since: now - 2000,
+            kind: guide ? "link" : "message", url: guide ? guideUrl : "",
+            message: guide ? text : "Welcome!"};
+          await sendPrivateReply({...match, workflow}, "token",
+              {...context, link: guide ? link : undefined});
+        }
+      }
+      assert.deepEqual(sent, [
+        {attachment: {type: "template", payload: {
+          template_type: "button", text,
+          buttons: [{type: "web_url", title: "Open booklet", url: link}],
+        }}},
+        {text: "Welcome!"}, {text: text + "\n" + link}, {text: "Welcome!"},
+      ]);
     });
 
 test("rechecks eligibility, destination and shared test budget before sending",

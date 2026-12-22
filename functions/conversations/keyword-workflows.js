@@ -1,9 +1,8 @@
 import {newsletterConfigured} from "../social-optin/config.js";
 import {routeKey} from "./sermon-routes.js";
+import {guideUrl} from "./social-button.js";
 
 const collection = "centralSocialWorkflows";
-const guideUrl = "https://drive.google.com/file/d/" +
-  "13FuUH4oLTGUPZSeJrNisjW65Tzz42198/view?usp=sharing";
 const nextUrl = "https://central.crosspointe.tv/next-step?";
 const youtube = "https://www.youtube.com/watch?v=";
 const hosts = new Set(["crosspointe.tv", "www.crosspointe.tv",

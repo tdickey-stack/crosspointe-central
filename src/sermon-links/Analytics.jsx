@@ -50,7 +50,17 @@ export function Analytics({user,request,filter,clips}) {
   const cards = sections(focus,channel);
   const max = Math.max(1,...cards.map(r=>r.uses||0));
   const top = (report?.top||[]).filter(p=>(!word||p.keyword===word)&&(!channel||p.platform===channel)).slice(0,8);
-  const posts = new Map(clips.map(c=>[key(c),c]));
+  const [labels,setLabels] = useState([]);
+  const showPosts = top.length > 0;
+  useEffect(()=>{
+    if (!showPosts) return;
+    let current = true;
+    request(user,{action:"postLabels"}).then(r=>{
+      if (current) setLabels(r.clips || []);
+    }).catch(()=>{}); // The post ID remains available when Meta is offline.
+    return ()=>{current=false;};
+  },[showPosts,user,request]);
+  const posts = new Map([...labels,...clips].map(c=>[key(c),c]));
   const outcomes = word ? focus : report?.outcomes;
   const sum = field => {
     const values=cards.filter(c=>c.k!=="sms").map(c=>c[field]).filter(Number.isSafeInteger);

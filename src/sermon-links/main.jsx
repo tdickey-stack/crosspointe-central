@@ -119,7 +119,7 @@ function VideoList({choices, selected, choose, canEdit, paste}) {
   </section>;
 }
 
-function ClipRow({group, chosen, toggle, canEdit, post=false}) {
+function ClipRow({group, chosen, toggle, canEdit}) {
   const first = group[0];
   const count = group.filter(c => chosen.has(key(c))).length;
   return <div className="clip" data-selected={count > 0}>
@@ -137,7 +137,7 @@ function ClipRow({group, chosen, toggle, canEdit, post=false}) {
       <button disabled={!canEdit} aria-label={platformName[c.platform] + " · " + caption(c)} aria-pressed={chosen.has(key(c))} onClick={() => toggle([c])}
         title={"Toggle " + platformName[c.platform] + " for " + caption(c)}><span className={c.platform} aria-hidden="true"/>
         {platformName[c.platform]}{chosen.has(key(c)) && <Icon name="check"/>}</button>
-      <Preview url={c.url} label={platformName[c.platform] + (post ? " post" : " Reel")}/>
+      <Preview url={c.url} label={platformName[c.platform] + " Reel"}/>
     </div>)}</div>
     {first.videoId && <a className="destination" href={watch(first.videoId)} target="_blank" rel="noreferrer">
       <Icon name="link"/>{first.title || "View full sermon on YouTube"}</a>}
@@ -273,13 +273,12 @@ function Editor({user}) {
         </span>}
       </div>
       {tab === "analytics" ? <Analytics user={user} request={request} filter={filter}
-        clips={[...(library?.clips || []), ...(data?.clips || [])]}/> : words ? <>
+        clips={data?.clips || []}/> : words ? <>
         {message && <p className="notice" role="alert">{message.text}</p>}
         {!library ? <div className="placeholder">{busy || <button onClick={loadLibrary}>Try again</button>}</div> :
           <>
             {!library.canEdit && <p className="notice">View only. Planner editors can edit keywords.</p>}
-            {!!library.unavailable.length && <p className="notice">Couldn’t refresh {library.unavailable.map(k=>platformName[k]).join(" or ")}. Saved posts are still available.</p>}
-            <Keywords data={library} navigate={switchPage} request={body=>request(user,body)} ClipRow={ClipRow} refresh={loadLibrary}
+            <Keywords data={library} navigate={switchPage} request={body=>request(user,body)} refresh={loadLibrary}
               setData={setLibrary} editing={editing} setEditing={setEditing} busy={busy} setBusy={setBusy}/>
           </>}
       </> : <>

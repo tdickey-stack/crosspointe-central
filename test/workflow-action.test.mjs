@@ -4,14 +4,13 @@ import {readFileSync} from "node:fs";
 import {transformSync} from "esbuild";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import * as domain from "../src/sermon-links/domain.mjs";
 import * as workflows from "../src/sermon-links/workflows.mjs";
 
-const {actions,destination,linkError,newWorkflow,submission,switchAction,workflowError} = workflows;
+const {actions,destination,linkError,newWorkflow,channelSubmission,switchAction,workflowError} = workflows;
 const sms = {rows:[],canCreateSms:true,automationError:false,
   automations:[{id:"31",name:"Guest welcome"}]};
 const post = {platform:"facebook",mediaId:"42"};
-const initial = {...newWorkflow("WELCOME"),active:true,items:[post]};
+const initial = {...newWorkflow("WELCOME"),active:true,channels:["facebook"]};
 const draft = {...initial,...switchAction(initial,"workflow")};
 const selected = {...draft,workflowId:"31",workflowChannel:"email"};
 const saved = {...selected,revision:3,workflowName:"Guest welcome"};
@@ -36,12 +35,12 @@ test("enrollment starts paused and requires a current workflow and explicit chan
 test("preview uses the next revision and submitted fields exclude display data and activation", () => {
   assert.equal(destination(selected),"https://central.crosspointe.tv/next-step?topic=workflow&source=WELCOME&revision=1");
   assert.equal(destination(saved),"https://central.crosspointe.tv/next-step?topic=workflow&source=WELCOME&revision=4");
-  const body = submission({...saved,active:true,url:"https://invalid.example/",items:[{...post,caption:"Fixture"}]});
+  const body = channelSubmission({...saved,active:true,url:"https://invalid.example/",items:[{...post,caption:"Fixture"}]});
   assert.deepEqual(body,{keyword:"WELCOME",kind:"workflow",revision:3,active:false,
-    workflowId:"31",workflowChannel:"email",message:actions.workflow.message,url:"",items:[post]});
+    workflowId:"31",workflowChannel:"email",message:actions.workflow.message,url:"",channels:["facebook"],items:[]});
   assert.equal(linkError(body.url,body.kind),"");
   for (const kind of Object.keys(actions).filter(kind=>kind!=="workflow")) {
-    const other = submission({...saved,...switchAction(saved,kind),active:true});
+    const other = channelSubmission({...saved,...switchAction(saved,kind),active:true});
     assert.equal(other.active,true);
     assert.equal(workflowError(other,null),"");
     assert.ok(!Object.keys(other).some(key=>key.startsWith("workflow")));
@@ -53,7 +52,7 @@ function render(name,states,data) {
   const jsx = readFileSync(new URL("../src/sermon-links/"+name+".jsx",import.meta.url),"utf8");
   const {code} = transformSync(jsx,{loader:"jsx",format:"cjs"});
   const modules = {react:{...React,useState:value=>React.useState(states.length?states.shift():value)},
-    "./domain.mjs":domain,"./workflows.mjs":workflows};
+    "./workflows.mjs":workflows};
   const module = {exports:{}};
   new Function("module","require",code)(module,id=>modules[id]);
   return renderToStaticMarkup(React.createElement(module.exports[name],{data}));
@@ -76,8 +75,30 @@ test("the editor warns about pausing a live reply, keeps enabling locked and sho
 test("library retains the saved name and channel without offering SMS creation for enrollment", () => {
   const html = render("Library",["","","WELCOME"],data);
   assert.match(html,/Paused draft/);
+  assert.match(html,/<h3>Facebook<\/h3>/);
+  assert.match(html,/guests send WELCOME by itself in a direct message or as a top-level comment on any post or Reel/);
+  assert.doesNotMatch(html,/selected posts?/);
   assert.match(html,/Guest welcome<\/strong> · Email · Enrollment is off/);
   assert.doesNotMatch(html,/Create SMS reply/);
   const guide = render("Library",["","","GUIDE"],{...data,workflows:[newWorkflow("GUIDE")]});
   assert.match(guide,/Create SMS reply/);
+});
+
+test("library filters by configured channel with no post data and templates describe full reach", () => {
+  const facebook = render("Library",["","facebook","WELCOME"],data);
+  assert.match(facebook,/WELCOME/);
+  const instagram = render("Library",["","instagram","WELCOME"],data);
+  assert.doesNotMatch(instagram,/WELCOME/);
+  const template = render("Library",["","","GUIDE"],data);
+  assert.match(template,/Customize this template and choose Facebook, Instagram or both/);
+  assert.match(template,/guests send GUIDE by itself/);
+  assert.doesNotMatch(template,/choose which posts|selected posts?/);
+});
+
+test("a preset can be saved paused without editing its message or choosing posts", () => {
+  const preset = newWorkflow("GUIDE");
+  const html = render("Keywords",[preset,preset],data);
+  assert.match(html,/<button class="primary">Save keyword<\/button>/);
+  assert.match(html,/Social replies are paused/);
+  assert.doesNotMatch(html,/Search posts|Clear selection/);
 });

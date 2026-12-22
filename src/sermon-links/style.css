@@ -205,7 +205,7 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
 .saved{margin-top:18px}
 .empty{padding:24px 0;text-align:center}
 .all-words{display:block;margin-top:24px}
-.keyword-grid{margin-top:16px;grid-template-columns:minmax(360px, .9fr) minmax(0,1.3fr)}
+.keyword-grid{margin-top:16px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr)}
 .reply-fields fieldset{padding:0;margin:0;border:0;min-width:0}
 .reply-fields label{display:block;margin-top:15px;font-size:13px;font-weight:650}
 .reply-fields input,.reply-fields textarea,.reply-fields select{font:500 14px/1.5 Montserrat,sans-serif;resize:vertical;background:#141518;color:#fff;border:1px solid #44464f;border-radius:9px;padding:10px 12px;width:100%;display:block;margin:6px 0}
@@ -370,6 +370,12 @@ fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
 .km-channel-picker button:disabled,.km-channel-picker label:has(:disabled) {cursor:default}
 .km-channel-picker label:has(:disabled),.actions button:disabled {color:var(--muted)}
 .km-channel-picker button:enabled:hover,.km-channel-picker label:has(:enabled):hover {border-color:#b3b8c6}
-.km-text-only .hint,.km-sms-preview .hint {margin-top:10px}
+.km-preview>p {margin-top:10px;font-size:13px;line-height:1.65}
+.km-preview strong {color:#fafafa;overflow-wrap:anywhere}
+.km-sms-preview .hint {margin:10px 0 0}
+.keyword-bar strong {overflow-wrap:anywhere}
+@media(min-width:961px) and (min-height:800px){
+  .km-preview {position:sticky;top:20px;max-height:calc(100vh - 130px);overflow:auto}
+}
 .km-sms-preview .bubble.church {background:#19392f;color:#cbfae6}
 .km-sms-preview .notice {margin:0}

@@ -30,8 +30,9 @@ Without that option, the script defaults to off.
   Keep `centralSermonLinksApi` in sync so staff see the pause.
 - To pause only the unlinked post fallback or incoming messages, set
   `SOCIAL_SERMON_FALLBACK` or `SOCIAL_SERMON_DMS` to `false` respectively.
-- Set `SOCIAL_KEYWORD_REPLIES=false` to pause other comment keywords. Each
-  enabled rule uses the action and posts configured in Keyword Manager.
+- Set `SOCIAL_KEYWORD_REPLIES=false` to pause other keywords. Each enabled
+  rule applies to top-level comments on all posts and Reels and plain DMs
+  on the platforms selected in Keyword Manager.
   SMS-only entries, draft workflows and signup delivery stay separate.
 - Omit these switches and `SERMON_REPLY_FROM` from the shared release
   environment to inherit the production settings. A local off setting takes

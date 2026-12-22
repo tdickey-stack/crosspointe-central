@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
-import {guideUrl,actions,switchAction,changeSelection, destination, keywordError, linkError, newWorkflow, submission} from "../src/sermon-links/workflows.mjs";
+import {guideUrl,actions,switchAction, destination, keywordError, linkError, newWorkflow, channelSubmission} from "../src/sermon-links/workflows.mjs";
 
 test("templates start paused, use the approved guide URL, and use the correct guest page", () => {
   const guide = newWorkflow("GUIDE");
@@ -10,7 +10,7 @@ test("templates start paused, use the approved guide URL, and use the correct gu
   const next = newWorkflow("NEXT");
   assert.equal(next.active,false);
   assert.equal(destination(next),"https://central.crosspointe.tv/next-step?source=NEXT");
-  assert.equal(submission({...next,url:"https://wrong.test"}).url,"");
+  assert.equal(channelSubmission({...next,url:"https://wrong.test"}).url,"");
   assert.equal(destination({...next,keyword:"GROUPS"}),"https://central.crosspointe.tv/next-step?source=GROUPS");
 });
 test("reserved, repeated, invalid words and unsafe destinations are rejected", () => {
@@ -21,14 +21,13 @@ test("reserved, repeated, invalid words and unsafe destinations are rejected", (
   for (const bad of ["javascript:alert(1)","https://crosspointe.tv.example.org","http://crosspointe.tv","https://user@crosspointe.tv"]) assert.ok(linkError(bad));
   assert.equal(linkError("https://crosspointe.tv/example.pdf"),"");
 });
-test("paired selection allows either copy and never submits untrusted display data", () => {
-  const a = {platform:"facebook",mediaId:"1",caption:"Test"};
-  const b = {platform:"instagram",mediaId:"2"};
-  const both = changeSelection([], [a,b]);
-  assert.equal(both.length,2);
-  assert.deepEqual(changeSelection(both,[a]),[b]);
-  assert.deepEqual(changeSelection(both,[a,b]),[]);
-  assert.equal(submission({...newWorkflow("NEXT"),items:[a]}).items[0].caption,undefined);
+test("legacy posts determine the platforms without submitting any post data", () => {
+  const items = [{platform:"instagram",mediaId:"1",caption:"Test"}, {platform:"instagram",mediaId:"2"}];
+  const legacy = {...newWorkflow("NEXT"),revision:3,items};
+  const workflow = channelSubmission(legacy);
+  assert.deepEqual(workflow.channels,["instagram"]);
+  assert.deepEqual(workflow.items,[]);
+  assert.deepEqual(channelSubmission({...legacy,channels:["facebook"]}).channels,["facebook"]);
 });
 test("guest intake stays separate, requires explicit consent, and does not load tracking", () => {
   const html=readFileSync(new URL("../public/next-step.html",import.meta.url),"utf8");
@@ -54,7 +53,7 @@ test("a custom keyword can use any action and keeps a customized intro", () => {
   assert.equal(linkError(guideUrl,"link"),"");
   assert.ok(linkError(guideUrl,"form"));
   assert.ok(linkError(guideUrl+"x","link"));
-  assert.equal(submission({...w,kind:"sermon",url:"https://youtu.be/EvSEiQsomSY"}).url,
+  assert.equal(channelSubmission({...w,kind:"sermon",url:"https://youtu.be/EvSEiQsomSY"}).url,
     "https://www.youtube.com/watch?v=EvSEiQsomSY");
 });
 

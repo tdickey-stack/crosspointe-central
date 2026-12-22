@@ -4,7 +4,6 @@ import {readFileSync} from "node:fs";
 import {transformSync} from "esbuild";
 import React from "react";
 import {renderToStaticMarkup} from "react-dom/server";
-import * as domain from "../src/sermon-links/domain.mjs";
 import * as workflows from "../src/sermon-links/workflows.mjs";
 
 const {channelError,channelSubmission,newWorkflow,saveChannels,selectedChannels,smsBlock,smsBody,
@@ -12,7 +11,7 @@ const {channelError,channelSubmission,newWorkflow,saveChannels,selectedChannels,
 const facebook = {platform:"facebook",mediaId:"1_2"};
 const instagram = {platform:"instagram",mediaId:"3"};
 const data = {sms:{rows:[],canCreateSms:true,partial:false},canEdit:true,mode:"live",clips:[],workflows:[]};
-const base = {...newWorkflow("HELLO"),message:"  Welcome to CrossPointe!  ",items:[facebook,instagram]};
+const base = {...newWorkflow("HELLO"),message:"  Welcome to CrossPointe!  ",channels:["facebook","instagram"]};
 const both = {...base,createSms:true};
 const text = {...both,channels:[],active:true};
 const yes = ()=>true;
@@ -26,19 +25,35 @@ function fixture(provider=async req=>({status:"verified",keyword:req.keyword})) 
   return {calls,request};
 }
 
-test("new keywords default to social posts and editing preserves the saved platforms", async ()=>{
-  assert.deepEqual(selectedChannels(base),["facebook","instagram"]);
-  assert.deepEqual(selectedChannels({...base,revision:2,items:[instagram]}),["instagram"]);
-  assert.deepEqual(selectedChannels({...base,revision:1,smsOnly:true,items:[]}),[]);
+test("new keywords cover both channels by default and editing preserves only the saved platforms", async ()=>{
+  assert.deepEqual(selectedChannels(newWorkflow()),["facebook","instagram"]);
+  assert.deepEqual(selectedChannels({...base,revision:2,channels:["instagram"]}),["instagram"]);
+  assert.deepEqual(selectedChannels({revision:1,smsOnly:true,items:[]}),[]);
   const {calls,request}=fixture();
   await saveChannels({...base,channels:["facebook"]},data,request,()=>assert.fail("Unexpected confirmation"));
   assert.equal(calls.length,1);
-  assert.deepEqual(calls[0].workflow.items,[facebook]);
+  assert.deepEqual(calls[0].workflow.items,[]);
   assert.equal(calls[0].workflow.createSms,undefined);
-  assert.equal(calls[0].workflow.channels,undefined);
-  assert.match(channelError({...base,items:[facebook]},data),/Instagram/);
+  assert.deepEqual(calls[0].workflow.channels,["facebook"]);
+  assert.equal(channelError(base,data),"");
   assert.match(channelError({...base,channels:[]},data),/Select/);
   assert.match(channelError({...text,revision:2},data),/Keep/);
+});
+
+test("a live change confirms only enabled platforms, all posts and exact future requests", async ()=>{
+  const {calls,request}=fixture();
+  const draft={...base,channels:["instagram"],active:true,items:[facebook,instagram]};
+  const result=await saveChannels(draft,data,request,preview=>{
+    assert.match(preview,/Instagram/);
+    assert.doesNotMatch(preview,/Facebook|selected posts/);
+    assert.match(preview,/new top-level comments on all posts and Reels/);
+    assert.match(preview,/new direct messages/);
+    assert.match(preview,/HELLO by itself/);
+    return true;
+  });
+  assert.deepEqual(result.saved.channels,["instagram"]);
+  assert.deepEqual(result.saved.items,[]);
+  assert.equal(calls.length,1);
 });
 
 test("SMS only never activates social replies or submits hidden posts", async ()=>{
@@ -47,7 +62,7 @@ test("SMS only never activates social replies or submits hidden posts", async ()
     assert.match(preview,/live HELLO SMS/);
     assert.match(preview,/CrossPointe Church: Welcome to CrossPointe!/);
     assert.match(preview,/One text per request. No list enrollment/);
-    assert.doesNotMatch(preview,/selected posts/);
+    assert.doesNotMatch(preview,/posts|direct messages/);
     return true;
   });
   assert.equal(result.smsResult,"verified");
@@ -63,14 +78,16 @@ test("combined edits save the social reply first and use the confirmed revision 
   assert.equal(await saveChannels(draft,data,request,()=>false),null);
   assert.equal(calls.length,0);
   await saveChannels(draft,data,request,preview=>{
-    assert.match(preview,/2 selected posts/);
+    assert.match(preview,/Facebook and Instagram/);
+    assert.match(preview,/all posts and Reels.*direct messages/);
     assert.match(preview,/live HELLO SMS/);
     return true;
   });
   assert.deepEqual(calls[0],{action:"saveWorkflow",workflow:channelSubmission(draft)});
   assert.deepEqual(calls[1],{action:"createSms",keyword:"HELLO",revision:6,confirm:"HELLO"});
   assert.equal(calls[0].workflow.smsOnly,undefined);
-  assert.deepEqual(calls[0].workflow.items,[facebook,instagram]);
+  assert.deepEqual(calls[0].workflow.items,[]);
+  assert.deepEqual(calls[0].workflow.channels,["facebook","instagram"]);
 });
 
 test("confirmation mirrors the provider header, canonical URL, reserved SERMON and body limits", ()=>{
@@ -142,12 +159,17 @@ test("editor renders SMS unchecked for new words, locks typed existing names and
   function render(draft,sms=data.sms) {
     const states=[base,draft];
     const modules={react:{...React,useState:value=>React.useState(states.length?states.shift():value)},
-      "./domain.mjs":domain,"./workflows.mjs":workflows};
+      "./workflows.mjs":workflows};
     const module={exports:{}};
     new Function("module","require",code)(module,id=>modules[id]);
     return renderToStaticMarkup(React.createElement(module.exports.Keywords,{data:{...data,sms}}));
   }
   assert.match(render(base),/type="checkbox"\/> SMS via Clearstream/);
+  const social=render({...base,channels:["instagram"]});
+  assert.match(social,/<h2>Instagram<\/h2>/);
+  assert.match(social,/by itself in a direct message or as a top-level comment on any post or Reel/);
+  assert.match(social,/DM preview/);
+  assert.doesNotMatch(social,/Search posts|Posts &amp; Reels|Clear selection|selected posts/);
   const existing=render(base,{...data.sms,rows:[{keyword:"HELLO"}]});
   assert.match(existing,/type="checkbox" disabled="" checked=""\/> SMS via Clearstream/);
   assert.match(existing,/Managed in Clearstream/);

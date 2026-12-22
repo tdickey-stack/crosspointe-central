@@ -1,11 +1,11 @@
-import {key,watch,youtubeId} from "./domain.mjs";
+import {watch,youtubeId} from "./domain.mjs";
 
 export const guideUrl = "https://drive.google.com/file/d/13FuUH4oLTGUPZSeJrNisjW65Tzz42198/view?usp=sharing";
 export const actions = {
   message:{title:"Message only", description:"Send a short answer on the selected channels.", message:""},
   link:{title:"Resource link", description:"Share a CrossPointe page, Church Center link or the approved booklet.", message:"Here’s the resource you requested from CrossPointe."},
   form:{title:"Form", description:"Send visitors straight to a Church Center or CrossPointe form.", message:"Use this form to get connected with CrossPointe."},
-  sermon:{title:"Full sermon", description:"Use one public CrossPointe YouTube sermon for these posts.", message:"Here’s the full sermon you requested from CrossPointe."},
+  sermon:{title:"Full sermon", description:"Share the same public CrossPointe YouTube sermon for every request.", message:"Here’s the full sermon you requested from CrossPointe."},
   next:{title:"Next Steps", description:"Open our Next Steps page with the Planning Center form and optional updates.", message:"We’d love to help you take your next step at CrossPointe. Use this link to get connected."},
   newsletter:{title:"Newsletter", description:"Ask for email and mobile for the Newsletter List. Text updates are optional.", message:"Here’s the link to sign up for the CrossPointe newsletter."},
   workflow:{title:"Enroll in Clearstream Workflow", description:"Guests must opt in on a separate page and verify their account before the workflow can start.", message:"Follow this link to review the details and sign up with CrossPointe."},
@@ -59,16 +59,6 @@ export function linkError(value,kind="link") {
   return "";
 }
 
-export function changeSelection(items, group) {
-  const picked = new Map(items.map(i => [key(i), i]));
-  const remove = group.every(c => picked.has(key(c)));
-  for (const c of group) {
-    if (remove) picked.delete(key(c));
-    else picked.set(key(c), {platform:c.platform, mediaId:c.mediaId});
-  }
-  return Array.from(picked.values());
-}
-
 export function workflowError(w,sms) {
   if (w.kind !== "workflow") return "";
   if (!sms || sms.automationError || !Array.isArray(sms.automations)) return "Clearstream workflows are unavailable. Refresh the keyword list and try again.";
@@ -78,28 +68,25 @@ export function workflowError(w,sms) {
   return "";
 }
 
-export function submission(w) {
-  const enrollment = w.kind === "workflow";
-  return {keyword:w.keyword, revision:w.revision, active:enrollment ? false : w.active, kind:w.kind,
-    ...(enrollment ? {workflowId:w.workflowId,workflowChannel:w.workflowChannel} : {}),
-    url:["link","form","sermon"].includes(w.kind) ? destination(w) : "", message:w.message.trim(),
-    items:w.items.map(({platform,mediaId}) => ({platform,mediaId})).sort((a,b) => key(a).localeCompare(key(b)))};
-}
-
 export const socialChannels = {facebook:"Facebook",instagram:"Instagram"};
 export function selectedChannels(draft) {
-  if (draft.channels) return draft.channels;
-  if (draft.smsOnly) return [];
-  if (!draft.revision) return Object.keys(socialChannels);
-  return [...new Set(draft.items.map(item=>item.platform))];
+  const platforms = Object.keys(socialChannels);
+  // Older keywords stored one or more post IDs per social channel.
+  const configured = draft.channels ?? (draft.smsOnly ? [] : !draft.revision ? platforms :
+    (draft.items || []).map(item=>item.platform));
+  return platforms.filter(id=>configured.includes(id));
+}
+export function channelNames(channels) {
+  return channels.map(id=>socialChannels[id]).join(" and ");
 }
 
-export function channelSubmission(draft) {
-  const channels = selectedChannels(draft);
-  const items = draft.items.filter(item=>channels.includes(item.platform));
-  const workflow = submission({...draft,items});
-  if (!channels.length) return {...workflow,smsOnly:true,active:false};
-  return workflow;
+export function channelSubmission(w) {
+  const enrollment = w.kind === "workflow";
+  const channels = selectedChannels(w);
+  return {keyword:w.keyword, revision:w.revision, active:!enrollment && channels.length>0 && w.active, kind:w.kind,
+    ...(enrollment ? {workflowId:w.workflowId,workflowChannel:w.workflowChannel} : {}),
+    url:["link","form","sermon"].includes(w.kind) ? destination(w) : "", message:w.message.trim(),
+    items:[], ...(channels.length ? {channels} : {smsOnly:true})};
 }
 
 export function smsBlock(draft,data) {
@@ -138,12 +125,6 @@ export function channelError(draft,data) {
     const body = smsBody(draft);
     if (!body || body.length>320) return "Enter an SMS reply of up to 320 characters, including the link.";
   }
-  if (channelSubmission(draft).items.length>50) return "Choose up to 50 posts, counting each platform separately.";
-  for (const channel of channels) {
-    if (!draft.items.some(item=>item.platform===channel)) {
-      return "Select a post for "+socialChannels[channel]+" or turn off that channel.";
-    }
-  }
   return "";
 }
 
@@ -181,8 +162,9 @@ export async function saveChannels(draft,data,request,ask) {
   if (invalid) throw Error(invalid);
   const notices = [];
   if (workflow.active && data.mode==="live") {
-    const count = workflow.items.length;
-    notices.push("Apply this social reply to future matching comments on "+count+" selected "+(count===1?"post?":"posts?"));
+    notices.push("Enable private replies on "+channelNames(workflow.channels)+"?"+
+      "\n\nThis applies to new top-level comments on all posts and Reels, and to new direct messages. "+
+      "Guests must send "+workflow.keyword+" by itself. Capitalization doesn’t matter.");
   }
   if (draft.createSms) notices.push(smsConfirmation(workflow));
   if (notices.length && !ask(notices.join("\n\n"))) return null;

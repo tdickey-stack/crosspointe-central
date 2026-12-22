@@ -30,6 +30,39 @@ function event(platform, fields = {}, message = {}) {
 const fb = event("facebook");
 const ig = event("instagram");
 
+test("custom DMs use their own switch and require plain exact words", () => {
+  const env = {...live, SOCIAL_SERMON_DMS: "false",
+    SOCIAL_KEYWORD_REPLIES: "true"};
+  const dm = (extra) => event("instagram", {}, {text: " pRaY_2\n", ...extra});
+  const matches = directCandidates([fb, dm()], env, now);
+  assert.equal(matches.length, 1);
+  const [match] = matches;
+  assert.equal(match.keyword, "PRAY_2");
+  assert.equal(match.authorId, "9002");
+  for (const bad of [{text: "PRAY 2"}, {text: "PRAY_2!"}, {text: "ſave"},
+    {text: "A".repeat(25)}, {text: "_PRAY"}, {text: "1pray"},
+    {is_echo: true}, {is_deleted: true}, {quick_reply: {}},
+    {reply_to: {mid: "other"}}, {attachments: [{}]}]) {
+    assert.deepEqual(directCandidates(dm(bad), env, now), []);
+  }
+  const conflict = dm({text: "GUIDE"});
+  assert.deepEqual(directCandidates([dm(), conflict, dm()], env, now), []);
+  assert.deepEqual(directCandidates(dm(), live, now), []);
+  const workflow = {active: true, keyword: "PRAY_2", channels: ["instagram"],
+    kind: "message", message: "Prayer team", since: now - 1000};
+  const resolved = {...match, workflow};
+  assert.ok(!eligibleForReply(match, env, now));
+  assert.ok(eligibleForReply(resolved, env, now));
+  assert.ok(!eligibleForReply(resolved, live, now));
+  assert.ok(!eligibleForReply({...resolved, sermonUrl}, env, now));
+  for (const settings of [{active: false}, {since: now}, {since: undefined},
+    {keyword: "OTHER"}, {channels: ["facebook"]}, {kind: "newsletter"},
+    {kind: "workflow"}]) {
+    const changed = {...match, workflow: {...workflow, ...settings}};
+    assert.ok(!eligibleForReply(changed, env, now));
+  }
+});
+
 test("deduplicates across batches by platform, account and message", () => {
   const batch = structuredClone(fb);
   batch.entry[0].messaging.push(null, ...fb.entry[0].messaging);

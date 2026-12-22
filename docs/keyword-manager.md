@@ -5,13 +5,13 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 ## Prepare a keyword
 
 1. Search for the word first. If it already works by text, use **Set up social reply** on that row. Otherwise choose **New keyword**.
-2. Choose Facebook, Instagram or both and select at least one post per selected network. For texts only, turn off both social channels. Select **SMS via Clearstream** to add a new text reply. Choose the action, write the reply and check the previews. **Review & save** asks for confirmation before the SMS reply goes live, even if social replies are paused. See the [social reply guide](social-replies.md) for each action, guest consent and the delivery switches.
+2. Choose Facebook, Instagram or both. When you enable social replies, the same word works in direct messages and top-level comments on any post or Reel on those platforms, including future posts. Enter the word on its own. For texts only, turn off both social channels. Select **SMS via Clearstream** to add a new text reply. Choose the action, write the reply and check the previews. **Review & save** asks for confirmation before the SMS reply goes live, even if social replies are paused. See the [social reply guide](social-replies.md) for each action, guest consent and the delivery switches.
 3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
 4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
 
 ## Prepare a Clearstream follow-up
 
-Choose **New keyword → Enroll in Clearstream Workflow**. Select a standalone automated workflow and the channel it uses. Check the actual steps in Clearstream before choosing SMS or email. The picker only lists names and cannot infer the channel. Pick the social posts, review the invitation and choose **Save paused draft**.
+Choose **New keyword → Enroll in Clearstream Workflow**. Select a standalone automated workflow and the channel it uses. Check the actual steps in Clearstream before choosing SMS or email. The picker only lists names and cannot infer the channel. Pick the social channels, review the invitation and choose **Save paused draft**.
 
 The release locks enrollment off. Saving writes a draft in Central only. Switching an existing active social reply to this action pauses it. Nobody is added to a workflow by selecting it, opening the link or commenting. Existing text keywords continue using their own Clearstream steps. The [Clearstream enrollment API](https://api-docs.clearstream.io/#add-subscriber-to-an-automated-workflow) accepts existing subscribers for standalone workflows.
 

@@ -75,10 +75,14 @@ test("the expanded row separates SERMON editing, Reel links and existing SMS",()
   assert.doesNotMatch(missing,/Edit SERMON reply/);
 });
 
-test("the preview keeps the dynamic destination and automatic footer outside the editable message",()=>{
+const legacyFooter = /automated reply|central@crosspointe\.tv|contact information/i;
+
+test("SERMON previews a Messenger button and a dynamic Instagram link without a footer",()=>{
   const html = render("Keywords",[start,draft]);
   assert.match(html,/Restore default/);
-  assert.match(html,/Thanks for joining us!<br\/>.*Full sermon on YouTube.*automated reply.*central@crosspointe.tv/);
+  assert.match(html,/Messenger DM preview.*Thanks for joining us!<span class="km-reply-button">Watch sermon<\/span>.*Destination · Full sermon on YouTube/);
+  assert.match(html,/Instagram DM preview.*Thanks for joining us!<span class="km-plain-link">Full sermon on YouTube<\/span>/);
+  assert.doesNotMatch(html,legacyFooter);
   assert.match(html,/through Central to count clicks/);
   assert.match(html,/<button class="primary">Save SERMON reply/);
   assert.doesNotMatch(html,/Enable social replies|SMS via Clearstream|type="url"/);
@@ -88,4 +92,38 @@ test("the preview keeps the dynamic destination and automatic footer outside the
   const viewer = render("Keywords",[start,start],{...data,canEdit:false});
   assert.match(viewer,/readOnly=""/i);
   assert.doesNotMatch(viewer,/Restore default|Save SERMON reply/);
+});
+
+test("resource previews open the destination on each selected channel",()=>{
+  const guide = workflows.newWorkflow("GUIDE");
+  const preview = channels=>render("Keywords",[guide,{...guide,channels}]);
+  const messenger = preview(["facebook"]);
+  assert.match(messenger,/Messenger DM preview/);
+  assert.ok(messenger.includes('href="'+guide.url+'">Open booklet</a>'));
+  assert.ok(messenger.includes("Destination · "+guide.url));
+  assert.doesNotMatch(messenger,/Instagram DM preview|km-plain-link/);
+  assert.doesNotMatch(messenger,legacyFooter);
+  const instagram = preview(["instagram"]);
+  assert.match(instagram,/Instagram DM preview/);
+  assert.ok(instagram.includes('href="'+guide.url+'">'+guide.url+'</a>'));
+  assert.doesNotMatch(instagram,/Messenger DM preview|km-reply-button|Open booklet/);
+  assert.doesNotMatch(instagram,legacyFooter);
+});
+
+test("a signup preview shows the full destination and opens the local page",()=>{
+  const next = workflows.newWorkflow("NEXT");
+  const html = render("Keywords",[next,next]);
+  assert.match(html,/href="\/next-step\?source=NEXT">Take next step<\/a>/);
+  assert.match(html,/Instagram DM preview.*href="\/next-step\?source=NEXT">https:\/\/central\.crosspointe\.tv\/next-step\?source=NEXT<\/a>/);
+});
+
+test("message-only replies and invalid destinations have no button or clickable link",()=>{
+  const word = {...workflows.newWorkflow("HELLO"),message:"Welcome!"};
+  const html = render("Keywords",[word,word]);
+  assert.equal(html.match(/<div class="bubble church">Welcome!<\/div>/g)?.length,2);
+  assert.doesNotMatch(html,/km-reply-button|km-plain-link|count clicks/);
+  assert.doesNotMatch(html,legacyFooter);
+  const invalid = render("Keywords",[word,{...word,kind:"link",url:"https://example.org"}]);
+  assert.match(invalid,/Link goes here/);
+  assert.doesNotMatch(invalid,/km-reply-button|href=|count clicks/);
 });

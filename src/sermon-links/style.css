@@ -244,7 +244,6 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
 .actions button[aria-pressed=true]{background:#402624;border-color:#da685d;color:white}
 .actions button[aria-pressed=true]:before{content:"✓ ";color:var(--soft)}
 .actions button:enabled:hover{border-color:#ff897e}
-.bubble p{font-size:12px;margin-top:10px;color:#e1e7f3}
 @media(min-width:701px) and (max-width:1000px){.starters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:420px){.starters button{padding:12px 10px;gap:5px}.starters span{font-size:11px}}
 
@@ -372,7 +371,15 @@ fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
 .km-channel-picker button:enabled:hover,.km-channel-picker label:has(:enabled):hover {border-color:#b3b8c6}
 .km-preview>p {margin-top:10px;font-size:13px;line-height:1.65}
 .km-preview strong {color:#fafafa;overflow-wrap:anywhere}
-.km-sermon-link {color:#bfe3ff}
+.km-preview .sample h3 {margin:0;font-size:13px;font-weight:650;color:var(--accent)}
+.km-preview .sample h3 + .guest {padding:6px 12px}
+.km-plain-link {display:block;margin-top:4px;color:#bfe3ff}
+.bubble .km-reply-button {
+  display:block;min-width:min(170px,100%);margin:10px -5px -1px;padding:11px 14px;
+  border-radius:10px;background:#d6e8ff;color:#15375d;text-decoration:none;text-align:center;font-weight:700
+}
+.bubble a.km-reply-button:hover {background:white}
+.km-button-target {display:block;text-align:right;margin-top:7px;overflow-wrap:anywhere}
 .km-sermon-options {margin-top:0;justify-content:space-between;gap:0 12px}
 .km-sermon-options small {margin:6px 0}
 .km-sermon-options button {min-height:42px;color:var(--soft)}

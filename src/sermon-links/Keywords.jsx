@@ -3,7 +3,7 @@ import React, {useEffect, useState} from "react";
 import {
   actions, guideUrl, switchAction, channelNames, destination, keywordError, linkError, workflowError,
   channelSubmission, selectedChannels, socialChannels, smsBlock, smsBody, smsStatus, saveChannels, withSmsResult,
-  defaultSermonIntro, sermonIntroError, saveSermonReply,
+  defaultSermonIntro, sermonIntroError, saveSermonReply, replyButtonTitle,
 } from "./workflows.mjs";
 
 const closed = (w, data) => w.kind === "newsletter" && !data.newsletterEnabled;
@@ -110,7 +110,7 @@ function ReplyFields({draft, patch, data, channels}) {
 function SermonReplyFields({message, invalid, patch, canEdit}) {
   return <section className="panel reply-fields">
     <h2>SERMON reply</h2>
-    <p className="hint">Central adds the sermon link and contact information automatically.</p>
+    <p className="hint">Central adds a button in Messenger and a YouTube link on Instagram.</p>
     <label>Message before the link
       <textarea rows="4" readOnly={!canEdit} value={message} aria-invalid={!!invalid}
         aria-describedby="sermon-intro-help" onChange={e=>patch({message:e.target.value})}/>
@@ -123,25 +123,40 @@ function SermonReplyFields({message, invalid, patch, canEdit}) {
   </section>;
 }
 
+function PreviewLink({href, target, title}) {
+  const className = title ? "km-reply-button" : "km-plain-link";
+  if (!href) return <span className={className}>{title || target || "Link goes here"}</span>;
+  return <a className={className} target="_blank" rel="noopener noreferrer" href={href}>{title || target}</a>;
+}
+
 function ReplyPreview({draft, channels, sermon}) {
   const social = channels.length>0;
   const label = draft.keyword || "KEYWORD";
-  const url = sermon ? "" : destination(draft);
+  const url = sermon || linkError(draft.url,draft.kind) ? "" : destination(draft);
+  const href = ["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url;
+  const target = sermon ? "Full sermon on YouTube" : url;
   return <section className="panel km-preview">
-    <h2>{social ? channelNames(channels) : draft.createSms ? "SMS only" : "Choose a reply channel"}</h2>
+    <div className="reels-heading">
+      <h2>{social ? channelNames(channels) : draft.createSms ? "SMS only" : "Choose a reply channel"}</h2>
+      {social && <small>{draft.message.length}/240</small>}
+    </div>
     {social ? <>
       {sermon ? <p>Linked Reels open the selected sermon. Other posts, unlinked Reels and direct messages use the latest sermon.</p> :
         <p>Guests can send <strong>{label}</strong> by itself in a direct message or as a top-level comment on any post or Reel.</p>}
-      <div className="sample">
-        <div className="reels-heading"><strong>DM preview</strong><small>{draft.message.length}/240</small></div>
-        <span className="bubble guest">{label}</span>
-        <div className="bubble church">{draft.message.trim() || "Your reply"}<br/>
-          {sermon ? <span className="km-sermon-link">Full sermon on YouTube</span> :
-            draft.kind !== "message" && (url && !linkError(draft.url,draft.kind) ? <a target="_blank" rel="noopener noreferrer" href={["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url}>{url}</a> : <span>Link goes here</span>)}
-          <p>This is an automated reply. If you’d like to talk with someone, email central@crosspointe.tv.</p>
-        </div>
-      </div>
-      {(sermon || url && !linkError(draft.url,draft.kind)) && <p className="hint">Preview shows the destination. Eligible links go through Central to count clicks.</p>}
+      {channels.map(channel=>{
+        const messenger = channel==="facebook";
+        const title = messenger && target && replyButtonTitle({...draft,url});
+        return <section key={channel} className={"sample km-"+channel}>
+          <h3>{messenger ? "Messenger" : "Instagram"} DM preview</h3>
+          <span className="bubble guest">{label}</span>
+          <div className="bubble church">
+            {draft.message.trim() || "Your reply"}
+            {draft.kind!=="message" && <PreviewLink {...{href,target,title}}/>}
+          </div>
+          {title && <small className="km-button-target">Destination · {target}</small>}
+        </section>;
+      })}
+      {target && <p className="hint">Preview shows the destination. Eligible links go through Central to count clicks.</p>}
     </> : <p>{draft.createSms ? "Check the text before confirming live setup." :
       "Choose Facebook, Instagram or SMS to preview your reply."}</p>}
     {draft.createSms && <SmsPreview draft={draft}/>}

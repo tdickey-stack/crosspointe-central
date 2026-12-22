@@ -266,10 +266,17 @@ test("one comment-addressed private reply per platform under replay",
         const body = JSON.parse(init.body);
         assert.deepEqual(Object.keys(body), ["recipient", "message"]);
         assert.deepEqual(body.recipient, {comment_id: comment});
-        assert.deepEqual(Object.keys(body.message), ["text"]);
-        assert.ok(body.message.text.includes(
-            "https://www.youtube.com/watch?v=abc123_-XYZ"));
-        assert.ok(Buffer.byteLength(body.message.text) < 1000);
+        const link = "https://www.youtube.com/watch?v=abc123_-XYZ";
+        const text = "Here’s the full sermon you requested from " +
+          "CrossPointe Church:";
+        if (i === 0) {
+          assert.deepEqual(body.message, {attachment: {
+            type: "template", payload: {template_type: "button", text,
+              buttons: [{type: "web_url", title: "Watch sermon", url: link}]},
+          }});
+        } else {
+          assert.deepEqual(body.message, {text: text + "\n" + link});
+        }
       }
       for (const row of docs.values()) {
         if (row.testAttempt) continue;

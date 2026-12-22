@@ -98,8 +98,11 @@ function fixture(routes, settings = {}, firestore, latest) {
       }
       const {recipient, message} = JSON.parse(init.body);
       const target = recipient.comment_id || "dm-" + recipient.id;
-      messages.set(target, message.text);
-      sends.push([target, message.text.split("watch?v=")[1]
+      const card = message.attachment?.payload;
+      const rendered = card ? card.text + "\n" + card.buttons[0].url :
+        message.text;
+      messages.set(target, rendered);
+      sends.push([target, rendered.split("watch?v=")[1]
           ?.split("\n")[0]]);
       return Response.json({message_id: "sent"});
     },
@@ -290,7 +293,7 @@ test("mixed signed delivery shares dedupe and Instagram checks across routes",
       assert.equal(f.sends.length, 5);
       assert.match(f.messages.get("90001"), /youtube\.com/);
       assert.match(f.messages.get("90002"),
-          /^Your discussion guide\nhttps:\/\/crosspointe\.tv\/guide\n/);
+          /^Your discussion guide\nhttps:\/\/crosspointe\.tv\/guide$/);
       assert.match(f.messages.get("90003"),
           /central\.crosspointe\.tv\/next-step\?source=NEXT/);
       assert.equal(f.messages.get("90002"), f.messages.get("90004"));
@@ -400,11 +403,9 @@ test("new action types retain opt-in gates, exact messages and shared dedupe",
       assert.equal(await f.run(batch), 200);
       assert.equal(await f.run(batch), 200);
       assert.equal(f.sends.length, items.length);
-      const footer = "\n\nThis is an automated reply. " +
-        "If you’d like to talk with someone, email central@crosspointe.tv.";
       items.forEach(([, , , url], i) => {
         assert.equal(f.messages.get(String(200 + i)),
-            base.message + (url ? "\n" + url : "") + footer);
+            base.message + (url ? "\n" + url : ""));
       });
       assert.deepEqual(f.reads, []);
       f.workflows.get("WATCH").url = "https://evil.test";
@@ -433,9 +434,7 @@ test("SERMON intro follows linked, latest and DM sends without changing links",
         comment({...fb, mediaId: "62276858269_202"}, "302"),
         inbox("instagram")];
       const expected = (intro, video) => intro +
-        "\nhttps://www.youtube.com/watch?v=" + video.videoId +
-        "\n\nThis is an automated reply. " +
-        "If you’d like to talk with someone, email central@crosspointe.tv.";
+        "\nhttps://www.youtube.com/watch?v=" + video.videoId;
       assert.equal(await f.run(batch), 200);
       assert.equal(await f.run(batch), 200);
       assert.equal(f.replySettings.reads, 1);
@@ -519,7 +518,7 @@ test("custom DM rechecks activation, timestamps, destination and test budget",
       await f.run(dm("valid"));
       await f.run(comment(fb, "106"));
       assert.deepEqual(f.sends, [["dm-42", undefined]]);
-      assert.match(f.messages.get("dm-42"), /^Your discussion guide\n\nThis/);
+      assert.equal(f.messages.get("dm-42"), "Your discussion guide");
     });
 
 test("one signed batch keeps clip priority and resolves all other requests",

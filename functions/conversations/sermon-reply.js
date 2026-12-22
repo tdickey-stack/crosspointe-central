@@ -1,4 +1,5 @@
 import {newsletterConfigured} from "../social-optin/config.js";
+import {replyButtonTitle} from "./social-button.js";
 
 // Facebook Login, using the Page token for both accounts. Instagram's
 // professional account ID is distinct from its linked Facebook Page ID.
@@ -17,13 +18,17 @@ export function keywordOf(text) {
 export const defaultSermonIntro =
   "Here’s the full sermon you requested from CrossPointe Church:";
 
-export function replyText(sermonUrl, workflow, link,
-    sermonIntro = defaultSermonIntro) {
-  const intro = workflow ?
-    [workflow.message, link || workflow.url].filter(Boolean).join("\n") :
-    sermonIntro + "\n" + (link || sermonUrl);
-  return intro + "\n\nThis is an automated reply. " +
-    "If you’d like to talk with someone, email central@crosspointe.tv.";
+function replyMessage({platform, sermonUrl, workflow}, {link, sermonIntro}) {
+  const text = workflow ? workflow.message : sermonIntro || defaultSermonIntro;
+  const destination = workflow ? workflow.url : sermonUrl;
+  if (!destination) return {text};
+  const url = link || destination;
+  // Instagram web doesn't display button templates. Keep its link visible.
+  if (platform !== "facebook") return {text: text + "\n" + url};
+  const title = replyButtonTitle(workflow || {keyword: "SERMON"});
+  return {attachment: {type: "template", payload: {
+    template_type: "button", text, buttons: [{type: "web_url", title, url}],
+  }}};
 }
 
 function epochMs(value) {
@@ -150,8 +155,7 @@ export async function sendPrivateReply(match, token, context) {
   const url = "https://graph.facebook.com/v27.0/" + account + "/messages";
   const payload = {
     recipient: direct ? {id: match.authorId} : {comment_id: match.commentId},
-    message: {text: replyText(match.sermonUrl, match.workflow, context.link,
-        context.sermonIntro)},
+    message: replyMessage(match, context),
   };
   if (direct && match.platform === "facebook") {
     payload.messaging_type = "RESPONSE";

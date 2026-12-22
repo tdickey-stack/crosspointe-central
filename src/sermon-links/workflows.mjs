@@ -1,6 +1,7 @@
 import {watch,youtubeId} from "./domain.mjs";
+import {guideUrl,replyButtonTitle} from "../../functions/conversations/social-button.js";
 
-export const guideUrl = "https://drive.google.com/file/d/13FuUH4oLTGUPZSeJrNisjW65Tzz42198/view?usp=sharing";
+export {guideUrl,replyButtonTitle};
 export const actions = {
   message:{title:"Message only", description:"Send a short answer on the selected channels.", message:""},
   link:{title:"Resource link", description:"Share a CrossPointe page, Church Center link or the approved booklet.", message:"Here’s the resource you requested from CrossPointe."},

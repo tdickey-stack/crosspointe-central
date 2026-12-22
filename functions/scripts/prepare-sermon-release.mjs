@@ -16,6 +16,15 @@ const blankOnly = new Set([
 
 class ReleaseError extends Error {}
 
+function checkedStart(deployed, key) {
+  const value = deployed[key];
+  const start = typeof value === "string" ? Date.parse(value) : NaN;
+  if (!Number.isFinite(start) || start > Date.now() || new Date(start).toISOString() !== value) {
+    throw new ReleaseError("Invalid or missing deployed " + key + ".");
+  }
+  return value;
+}
+
 // A Firebase deploy with a dotenv file replaces the deployed environment.
 // Public clip selectors are preserved by default. Only the production workflow
 // opts into retaining an already live social reply configuration.
@@ -40,6 +49,10 @@ export async function prepareSermonRelease({
     }
   }
   const mode = "SERMON_REPLY_MODE";
+  const analytics = "KEYWORD_ANALYTICS_FROM";
+  if (local[analytics] || (local.KEYWORD_TRACK_LINKS && local.KEYWORD_TRACK_LINKS !== "false")) {
+    throw new ReleaseError("Shared releases cannot start social measurement or track links locally.");
+  }
   for (const key of routes) {
     if (local[key] && local[key] !== "false") {
       throw new ReleaseError("Shared releases support only disabled social replies in local settings.");
@@ -81,14 +94,18 @@ export async function prepareSermonRelease({
     }
     if (!Object.hasOwn(local, key)) additions.push(key + "=" + value);
   }
+  // Keep historical coverage when replies pause. The receiver only records
+  // live requests. Never derive the measurement start from a reply restart.
+  if (preserveLiveSermon === true && Object.hasOwn(deployed, analytics) && deployed[analytics] !== "") {
+    if (Object.hasOwn(local, analytics)) {
+      throw new ReleaseError("Omit KEYWORD_ANALYTICS_FROM to preserve deployed measurement.");
+    }
+    additions.push(analytics + "=" + checkedStart(deployed, analytics));
+  }
   if (preserveLiveSermon === true && deployed[mode] === "live" &&
       !Object.hasOwn(local, mode) && !Object.hasOwn(local, "SERMON_REPLY_FROM")) {
     // Match the receiver's freshness check. Never invent or reset a cutoff.
-    const value = deployed.SERMON_REPLY_FROM;
-    const start = typeof value === "string" ? Date.parse(value) : NaN;
-    if (!Number.isFinite(start) || start > Date.now() || new Date(start).toISOString() !== value) {
-      throw new ReleaseError("Invalid or missing deployed SERMON_REPLY_FROM.");
-    }
+    const value = checkedStart(deployed, "SERMON_REPLY_FROM");
     additions.push(mode + "=live", "SERMON_REPLY_FROM=" + value);
     for (const key of routes) {
       if (!Object.hasOwn(local, key) && deployed[key] === "true") additions.push(key + "=true");

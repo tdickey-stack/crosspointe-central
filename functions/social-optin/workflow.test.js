@@ -16,10 +16,9 @@ const query = {topic, source, revision: "1"};
 const request = {action: "request", topic, source, revision, version,
   address: "guest@example.org", mobile: "+14055550100", consent: true};
 const confirm = (token) => ({action: "confirm", topic, version, token});
-const post = {platform: "instagram", mediaId: "55", caption: "Welcome",
-  publishedAt: "2026-01-01", url: "https://www.instagram.com/p/Example/"};
 const draft = {keyword: source, revision: 0, kind: topic, workflowId,
-  workflowChannel: "sms", items: [post], message: "Get connected.",
+  workflowChannel: "sms", items: [], channels: ["instagram"],
+  message: "Get connected.",
   workflowName: "Untrusted", url: "https://example.org", active: false};
 const catalog = async () => [{id: workflowId, name}];
 const env = {REPORTING_CLEARSTREAM_ACCOUNT_ID: account};
@@ -74,8 +73,7 @@ test("bind consent to the saved route and claim one confirmed workflow",
       });
       const userRef = db.collection("staff").doc("editor");
       await userRef.set({editor: true});
-      const posts = async () => ({clips: [post], unavailable: []});
-      const options = {db, env, posts, input: draft, userRef, uid: "editor",
+      const options = {db, env, input: draft, userRef, uid: "editor",
         permissions: (profile) => profile.editor, listAutomations: catalog};
       const {workflow} = await saveWorkflow(options);
       assert.equal(workflow.workflowName, name);

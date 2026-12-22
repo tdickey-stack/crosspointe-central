@@ -89,8 +89,8 @@ function fixture(routes, settings = {}, firestore, latest) {
         return Response.json({data: timestamps.get(mediaId)});
       }
       const {recipient, message} = JSON.parse(init.body);
-      messages.set(recipient.comment_id, message.text);
       const target = recipient.comment_id || "dm-" + recipient.id;
+      messages.set(target, message.text);
       sends.push([target, message.text.split("watch?v=")[1]
           ?.split("\n")[0]]);
       return Response.json({message_id: "sent"});
@@ -408,12 +408,76 @@ test("new action types retain opt-in gates, exact messages and shared dedupe",
 
 const enabled = {SOCIAL_SERMON_DMS: "true", SOCIAL_SERMON_FALLBACK: "true"};
 const latestSermon = {videoId: "latest12345"};
-function inbox(platform) {
+function inbox(platform, text = "SERMON", mid = "opaque-mid",
+    sender = "8877331122", timestamp = clock) {
   const id = accounts[platform];
   return {object: platform === "facebook" ? "page" : "instagram",
-    entry: [{id, messaging: [{recipient: {id}, sender: {id: "8877331122"},
-      timestamp: clock, message: {text: "SERMON", mid: "opaque-mid"}}]}]};
+    entry: [{id, messaging: [{recipient: {id}, sender: {id: sender},
+      timestamp, message: {text, mid}}]}]};
 }
+
+test("global actions work on unseen posts and DMs on enabled channels only",
+    async () => {
+      const f = keywordFixture();
+      Object.assign(f.workflows.get("GUIDE"), {items: [],
+        channels: ["facebook", "instagram"]});
+      Object.assign(f.workflows.get("NEXT"), {items: [],
+        channels: ["instagram"]});
+      const post = {...fb, mediaId: accounts.facebook + "_331"};
+      const photo = {...ig, mediaId: "441"};
+      const batch = [comment(post, "101", {message: "Guide",
+        parent_id: post.mediaId}), comment(photo, "102", {text: "GUIDE"}),
+      comment(post, "103", {message: "NEXT"}),
+      comment(photo, "104", {text: "PRAY_2"}),
+      comment(post, "105", {message: "PRAY_2"}),
+      inbox("facebook", " GuIde ", "101", "111"),
+      inbox("instagram", "next", "102", "222"),
+      inbox("facebook", "NEXT", "103", "333"),
+      inbox("instagram", "PRAY_2", "104", "444"),
+      inbox("facebook", "pRay_2", "105", "555"),
+      inbox("facebook"), inbox("instagram")];
+      f.timestamps.set(photo.mediaId, ["102", "104"].map((id) =>
+        ({id, timestamp: new Date(clock).toISOString()})));
+      assert.equal(await f.run(batch, "wrong"), 401);
+      assert.deepEqual(f.keywordReads, []);
+      assert.deepEqual(await Promise.all([f.run(batch), f.run(batch)]),
+          [200, 200]);
+      assert.deepEqual(f.reads, []);
+      assert.deepEqual(f.lookups, [photo.mediaId]);
+      assert.equal(f.sends.length, 6);
+      assert.deepEqual([...f.messages.keys()].sort(),
+          ["101", "102", "105", "dm-111", "dm-222", "dm-555"]);
+      for (const id of ["101", "102", "105", "dm-111", "dm-555"]) {
+        assert.match(f.messages.get(id), /https:\/\/crosspointe\.tv\/guide/);
+      }
+      assert.match(f.messages.get("dm-222"), /next-step\?source=NEXT/);
+      assert.equal(f.docs.size, 6);
+    });
+
+test("custom DM rechecks activation, timestamps, destination and test budget",
+    async () => {
+      const f = keywordFixture({SERMON_REPLY_MODE: "test",
+        SERMON_TEST_FACEBOOK_AUTHOR_ID: "42"});
+      const dm = (mid, sender = "42", time = clock) =>
+        inbox("facebook", "GUIDE", mid, sender, time);
+      await f.run([dm("wrong", "43"), dm("stale", "42", clock - 70000)]);
+      assert.deepEqual(f.keywordReads, []);
+      await f.run(dm("before-update", "42", clock - 11000));
+      const guide = f.workflows.get("GUIDE");
+      guide.active = false;
+      await f.run(dm("paused"));
+      guide.active = true;
+      guide.url = "https://evil.test";
+      await f.run(dm("unsafe"));
+      guide.kind = "newsletter";
+      await f.run(dm("newsletter"));
+      assert.equal(f.docs.size, 0);
+      guide.kind = "message";
+      await f.run(dm("valid"));
+      await f.run(comment(fb, "106"));
+      assert.deepEqual(f.sends, [["dm-42", undefined]]);
+      assert.match(f.messages.get("dm-42"), /^Your discussion guide\n\nThis/);
+    });
 
 test("one signed batch keeps clip priority and resolves all other requests",
     async () => {
@@ -517,4 +581,31 @@ test("Firestore deduplicates parallel direct requests without raw sender IDs",
       assert.equal(row.source, "dm");
       assert.equal(row.reply.status, "accepted");
       assert.doesNotMatch(JSON.stringify(row), /8877331122|opaque-mid/);
+
+      Object.assign(f.env, {SOCIAL_KEYWORD_REPLIES: "true",
+        KEYWORD_ANALYTICS_FROM: f.env.SERMON_REPLY_FROM});
+      await db.collection("centralSocialWorkflows").doc("GUIDE").create({
+        keyword: "GUIDE", active: true, revision: 3, channels: ["instagram"],
+        items: [], updatedAt: new Date(clock - 10000), kind: "link",
+        message: "Discussion guide", url: "https://crosspointe.tv/guide",
+      });
+      const guide = inbox("instagram", "Guide", "opaque-guide-mid");
+      const batch = [dm, guide];
+      assert.deepEqual(await Promise.all([f.run(batch), f.run(batch)]),
+          [200, 200]);
+      assert.equal(f.sends.length, 2);
+      const activity = await db.collection("centralKeywordActivity").get();
+      assert.equal(activity.size, 1);
+      const metric = activity.docs[0].data();
+      assert.equal(metric.keyword, "GUIDE");
+      assert.equal(metric.platform, "instagram");
+      assert.equal(metric.source, "dm");
+      assert.equal(metric.status, "accepted");
+      const receipts = await db.collection("centralSermonReceipts").get();
+      const custom = receipts.docs.map((d) => d.data())
+          .find((r) => r.keyword === "GUIDE");
+      assert.equal(custom.revision, 3);
+      assert.equal(custom.source, "dm");
+      assert.doesNotMatch(JSON.stringify([custom, metric]),
+          /8877331122|opaque|mediaId|authorId|sermonUrl|Discussion guide/);
     });

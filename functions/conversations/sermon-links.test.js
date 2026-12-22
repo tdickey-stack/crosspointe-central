@@ -279,11 +279,11 @@ test("saved links page past 200 without reloading Meta or YouTube",
 const workflows = {action: "listWorkflows"};
 const guide = {keyword: "GUIDE", revision: 0, active: true, kind: "link",
   url: "https://crosspointe.tv/guide", message: "Here’s your guide!",
-  items: [fb, ig].map(({platform, mediaId}) => ({platform, mediaId}))};
+  items: [], channels: ["facebook", "instagram"]};
 
 function workflowFixture(user = editor, options = {}) {
   const records = new Map();
-  const state = {user, clips: [fb, ig], feeds: 0, records};
+  const state = {user, feeds: 0, records};
   const db = {
     collection(name) {
       if (name === "centralAdmin/root/users") {
@@ -304,10 +304,9 @@ function workflowFixture(user = editor, options = {}) {
       });
     },
   };
-  const run = api({db, env: state, postCatalog: async () => {
+  const run = api({db, env: state, pageToken: () => {
     state.feeds++;
-    return {clips: state.clips, unavailable: state.clips.length ? [] :
-      ["facebook", "instagram"]};
+    throw Error("Keyword management must work without the Meta feed.");
   }, ...options});
   state.list = (...args) => run(workflows, ...args);
   state.save = (updates, ...args) => run({
@@ -334,7 +333,24 @@ test("workflows require authenticated Planner access even on commit",
       assert.equal(f.records.size, 0);
     });
 
-test("workflow input excludes forged posts, links and non-exact keywords",
+test("only signed-in Planner users can load recent post labels for analytics",
+    async () => {
+      let calls = 0;
+      const run = api({postCatalog: async () => {
+        calls++;
+        return {clips: [fb, ig]};
+      }});
+      const request = {action: "postLabels"};
+      await run(request, 401, "Bearer guest");
+      assert.equal(calls, 0);
+      const {clips} = await run(request);
+      assert.equal(calls, 1);
+      assert.equal(clips[0].caption, fb.caption);
+      assert.equal(clips[1].url, ig.url);
+      assert.equal(clips[0].thumbnail, undefined);
+    });
+
+test("workflow input rejects stale post selections and invalid channels",
     async () => {
       const f = workflowFixture();
       for (const keyword of ["SERMON", "Guide", "G", "22", "G!VE", null,
@@ -350,28 +366,53 @@ test("workflow input excludes forged posts, links and non-exact keywords",
         await f.save({url}, 400);
       }
       for (const bad of [{revision: "1"}, {revision: -1}, {active: 1},
-        {kind: "sms"}, {items: []}, {items: [null]}, {items: [fb, fb]},
+        {kind: "sms"}, {channels: []}, {channels: null}, {channels: "facebook"},
+        {channels: ["instagram", "instagram"]}, {channels: ["facebook", "sms"]},
+        {channels: ["Facebook"]}, {channels: [null]}, {items: [null]},
+        {channels: undefined, items: [fb]}, {items: [fb, fb]},
         {items: [{...fb, mediaId: "999_01"}]},
         {items: Array.from({length: 51}, (_, i) => ({...ig,
           mediaId: String(i)}))}]) await f.save(bad, 400);
       assert.equal(f.feeds, 0);
-      await f.save({items: [fb, {...ig, mediaId: "999"}]}, 409);
+      await f.save({items: [fb, {...ig, mediaId: "999"}]}, 400);
       assert.equal(f.records.size, 0);
     });
 
-test("saves reusable workflows, checks revisions and preserves old posts",
+test("legacy rules inherit only their original platforms and stay editable",
+    async () => {
+      const f = workflowFixture();
+      const {channels, ...old} = guide;
+      const row = {...old, revision: 2, items: [ig, {...ig, mediaId: "754"}]};
+      f.records.set("GUIDE", row);
+      f.records.set("BAD", {...row, keyword: "BAD",
+        items: [{platform: "sms"}]});
+      f.records.set("EMPTY", {...row, keyword: "EMPTY", items: []});
+      f.records.set("BOTH", {...row, keyword: "BOTH", items: [fb, ig],
+        active: false});
+      const list = await f.list();
+      assert.deepEqual(list.workflows, [
+        {...guide, revision: 2, channels: ["instagram"]},
+        {...guide, revision: 2, keyword: "BOTH", active: false, channels},
+      ]);
+      assert.equal(f.records.get("GUIDE"), row);
+      await f.save({revision: 2, channels: ["facebook"]});
+      assert.deepEqual(f.records.get("GUIDE").channels, ["facebook"]);
+      assert.deepEqual(f.records.get("GUIDE").items, []);
+      assert.equal(f.feeds, 0);
+    });
+
+test("saves channel workflows, checks revisions and avoids Meta feed reads",
     async () => {
       const f = workflowFixture();
       assert.equal((await f.list()).mode, "off");
       f.SERMON_REPLY_MODE = "test";
       f.SOCIAL_KEYWORD_REPLIES = "true";
-      const created = await f.save({items: [fb, {...ig, caption: "forged"}]});
+      const created = await f.save({});
       assert.deepEqual(created.workflow, {...guide, revision: 1});
       const saved = f.records.get("GUIDE");
-      assert.equal(saved.items[1].caption, ig.caption);
-      assert.equal(saved.items[1].thumbnail, undefined);
+      assert.deepEqual(saved.channels, guide.channels);
+      assert.deepEqual(saved.items, []);
       assert.equal(saved.updatedBy, "editor");
-      f.clips = [];
       const feeds = f.feeds;
       await f.save({}, 409);
       await f.save({keyword: "RENAMED", revision: 1}, 409);
@@ -391,9 +432,9 @@ test("saves reusable workflows, checks revisions and preserves old posts",
       const listed = await f.list();
       assert.equal(listed.mode, "test");
       assert.equal(listed.workflows.length, 3);
-      assert.deepEqual(listed.clips, [{...ig, thumbnail: ""},
-        {...fb, thumbnail: ""}]);
-      assert.deepEqual(listed.unavailable, ["facebook", "instagram"]);
+      assert.deepEqual(listed.clips, []);
+      assert.deepEqual(listed.unavailable, []);
+      assert.equal(f.feeds, 0);
       assert.doesNotMatch(JSON.stringify(listed), /updatedBy|forged|evil/);
     });
 
@@ -410,8 +451,7 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       });
       const uid = randomUUID();
       await db.collection("centralAdmin/root/users").doc(uid).set(editor);
-      const run = api({db, verifyToken: async () => ({uid}),
-        postCatalog: async () => ({clips: [ig, fb], unavailable: []})});
+      const run = api({db, verifyToken: async () => ({uid})});
       const keyword = "K" + Date.now();
       const workflow = {...guide, keyword};
       const save = {action: "saveWorkflow", workflow};
@@ -537,13 +577,14 @@ test("pausing an existing sermon keyword works during a YouTube outage",
 test("SMS-only drafts need admin rights and cannot clear social routes",
     async () => {
       const f = workflowFixture();
-      const input = {smsOnly: true, items: [], active: false};
+      const input = {smsOnly: true, items: [], channels: [], active: false};
       await f.save(input, 403);
       f.KEYWORD_SMS_CREATION = "true";
       await f.save(input, 403);
       f.user = {...editor,
         pageAccess: {planner: "edit", integrations: "admin"}};
       await f.save({...input, active: true}, 400);
+      await f.save({...input, channels: ["facebook"]}, 400);
       await f.save({...input, items: [fb]}, 400);
       await f.save({...input, keyword: "ABC"}, 400);
       const {workflow} = await f.save(input);
@@ -553,7 +594,7 @@ test("SMS-only drafts need admin rights and cannot clear social routes",
       assert.deepEqual((await f.list()).workflows, [workflow]);
       await f.save({revision: 1});
       await f.save({...input, revision: 2}, 409);
-      assert.equal(f.records.get("GUIDE").items.length, 2);
+      assert.deepEqual(f.records.get("GUIDE").channels, guide.channels);
     });
 
 test("broadcasts cannot reappear via latest, history or a pasted watch URL",

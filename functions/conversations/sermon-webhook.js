@@ -1,11 +1,11 @@
 import {startActivity} from "./keyword-activity.js";
 import {directCandidates} from "./sermon-direct.js";
 import {watchUrl} from "./sermon-latest.js";
-import {newsletterConfigured} from "../social-optin/config.js";
 import {createHash, createHmac, timingSafeEqual} from "node:crypto";
 
 import {
-  accounts, eligibleForReply, instagramTimes, sendPrivateReply,
+  accounts, eligibleCandidate, eligibleForReply, instagramTimes, keywordOf,
+  sendPrivateReply,
 } from "./sermon-reply.js";
 import {effectiveVideoId, readRoutes, routeKey} from "./sermon-routes.js";
 import {workflowLookup, workflowMode} from "./keyword-workflows.js";
@@ -34,11 +34,8 @@ function matchComment(platform, accountId, change, eventTime, keywords) {
   if (!routeKey(fb ? "facebook" : "instagram", mediaId)) return;
   // Page top-level comments can include the post itself as parent.
   if (value.parent_id && !(fb && value.parent_id === mediaId)) return;
-  const text = fb ? value.message : value.text;
-  if (typeof text !== "string" || !/^[a-z][a-z0-9_]{1,23}$/i.test(
-      text.trim())) return;
-  const keyword = text.trim().toUpperCase();
-  if (!keywords && keyword !== "SERMON") return;
+  const keyword = keywordOf(fb ? value.message : value.text);
+  if (!keyword || !keywords && keyword !== "SERMON") return;
   const commentId = fb ? value.comment_id : value.comment_id || value.id;
   if (typeof commentId !== "string" || !commentId.trim()) return;
 
@@ -66,10 +63,11 @@ function commentCandidates(payload, keywords = false) {
         const match = matchComment(platform, accountId, change, entry.time,
             keywords);
         if (!match) continue;
-        // Ignore conflicting posts or keywords for a single comment.
+        // Ignore conflicting posts, senders or keywords for a single comment.
         const prior = matches.get(match.key);
         matches.set(match.key, prior === undefined ||
           prior?.mediaId === match.mediaId &&
+          prior.authorId === match.authorId &&
           prior.keyword === match.keyword ? match : null);
       }
     }
@@ -83,15 +81,7 @@ function resolveReceipts(candidates, env, routes, workflows, defaults) {
     const {platform, mediaId, keyword} = match;
     if (keyword !== "SERMON") {
       const workflow = workflows?.get(keyword);
-      if (workflow?.kind === "workflow" &&
-          env.KEYWORD_WORKFLOW_ENROLLMENT !== "true") continue;
-      if (workflow?.kind === "newsletter" && !newsletterConfigured(env)) {
-        continue;
-      }
-      if (workflow?.items.some((item) => item.platform === platform &&
-          item.mediaId === mediaId)) {
-        receipts.push({...match, workflow});
-      }
+      if (workflow) receipts.push({...match, workflow});
       continue;
     }
     const data = routes?.get(routeKey(platform, mediaId));
@@ -248,7 +238,11 @@ export function createSermonWebhook({
     const keywords = useRoutes && workflowMode(env) !== "off";
     const candidates = commentCandidates(payload, keywords)
         .filter((m) => m.keyword === "SERMON" ||
-          eligibleForReply(m, env, now()));
+          eligibleCandidate(m, env, now()));
+    // Only SERMON comments have clip routes. Direct SERMON requests go to
+    // the playlist independently of the fallback switch for unlinked posts.
+    const direct = useRoutes ? directCandidates(payload, env, now()) : [];
+    candidates.push(...direct.filter((m) => m.keyword !== "SERMON"));
     let routes;
     let workflows;
     // Production opts in at composition. A storage outage must never be
@@ -270,7 +264,7 @@ export function createSermonWebhook({
         missing);
     const waiting = (missing || []).filter((m) =>
       eligibleForReply(m, env, now()));
-    if (useRoutes) waiting.push(...directCandidates(payload, env, now()));
+    waiting.push(...direct.filter((m) => m.keyword === "SERMON"));
     let unavailable = false;
     if (waiting.length) {
       try {

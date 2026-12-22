@@ -1,5 +1,4 @@
 import {newsletterConfigured} from "../social-optin/config.js";
-import {postLink} from "./sermon-catalog.js";
 import {routeKey} from "./sermon-routes.js";
 
 const collection = "centralSocialWorkflows";
@@ -89,7 +88,7 @@ export function validateMessage(value, url = "") {
   return message;
 }
 
-function validate(input) {
+function validate(input, stored = false) {
   const {keyword, revision, active, kind, items} = input || {};
   if (typeof keyword !== "string" || !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
       keyword === "SERMON") {
@@ -114,6 +113,8 @@ function validate(input) {
   const message = validateMessage(input.message, url);
   if (input.smsOnly === true) {
     if (active || kind === "workflow" ||
+        (input.channels !== undefined && (!Array.isArray(input.channels) ||
+          input.channels.length !== 0)) ||
         !/^[A-Z][A-Z0-9]{3,23}$/.test(keyword) ||
         !Array.isArray(items) || items.length !== 0) {
       throw new InputError(400, "Check the SMS-only keyword settings.");
@@ -121,20 +122,31 @@ function validate(input) {
     return {keyword, revision, active, kind, url, message,
       smsOnly: true, items};
   }
-  if (!Array.isArray(items) || !items.length || items.length > 50 ||
-      items.some((item) => !key(item)) ||
-      new Set(items.map(key)).size !== items.length) {
-    throw new InputError(400, "Choose between 1 and 50 different posts.");
+  // Existing rules used posts to identify their platforms. Derive only the
+  // platforms represented by valid stored selections. Never reinterpret a
+  // submission from an older editor as consent to enable a global rule.
+  let channels = input.channels;
+  if (stored && channels === undefined && Array.isArray(items) &&
+      items.length && items.length <= 50 && items.every(key) &&
+      new Set(items.map(key)).size === items.length) {
+    channels = [...new Set(items.map((item) => item.platform))];
+  } else if (!Array.isArray(items) || items.length) {
+    throw new InputError(400, "Refresh Keyword Manager and choose channels.");
+  }
+  if (!Array.isArray(channels) || !channels.length || channels.length > 2 ||
+      channels.some((id) => id !== "facebook" && id !== "instagram") ||
+      new Set(channels).size !== channels.length) {
+    throw new InputError(400, "Choose Facebook, Instagram or both.");
   }
   return {keyword, revision, active, kind, url, message, ...selection,
-    items: items.map(({platform, mediaId}) => ({platform, mediaId}))};
+    channels, items: []};
 }
 
 function storedWorkflow(doc) {
   const data = doc.data();
   if (!data || data.keyword !== doc.id || !data.revision) return;
   try {
-    const row = validate(data);
+    const row = validate(data, true);
     if (row.kind === "workflow") {
       if (!data.workflowName || typeof data.workflowName !== "string" ||
           data.url !== row.url) return;
@@ -146,42 +158,19 @@ function storedWorkflow(doc) {
   }
 }
 
-// Retain only trusted public metadata so an older selection remains editable
-// if Meta's recent feed no longer contains it. Never persist CDN links.
-async function saved(db) {
+export async function listWorkflows({db, canEdit, env}) {
   const {docs} = await db.collection(collection).get();
-  const workflows = [];
-  const clips = new Map();
-  for (const doc of docs) {
-    const workflow = storedWorkflow(doc);
-    if (!workflow) continue;
-    workflows.push(workflow);
-    for (const item of doc.data().items) {
-      const {platform, mediaId, caption, publishedAt} = item;
-      const link = postLink(item.url);
-      if (link?.platform !== platform || typeof caption !== "string" ||
-          typeof publishedAt !== "string") continue;
-      clips.set(key(item), {platform, mediaId, caption, publishedAt,
-        url: link.url, thumbnail: ""});
-    }
-  }
-  return {workflows, clips};
-}
-
-export async function listWorkflows({db, posts, canEdit, env}) {
-  const [catalog, {workflows, clips}] = await Promise.all([posts(), saved(db)]);
-  for (const clip of catalog.clips) clips.set(key(clip), clip);
+  const workflows = docs.map(storedWorkflow).filter(Boolean);
   return {workflows, canEdit, mode: workflowMode(env),
     newsletterEnabled: newsletterConfigured(env),
-    unavailable: catalog.unavailable, clips: [...clips.values()].sort((a, b) =>
-      b.publishedAt.localeCompare(a.publishedAt))};
+    unavailable: [], clips: []};
 }
 
 export async function saveWorkflow({
-  db, posts, input, uid, userRef, permissions, verify, listAutomations, env,
+  db, input, uid, userRef, permissions, verify, listAutomations, env,
 }) {
   const workflow = validate(input);
-  const {keyword, revision, items} = workflow;
+  const {keyword, revision} = workflow;
   if (workflow.kind === "workflow") {
     // Staff can prepare a draft. Publishing requires a separate release.
     if (workflow.active) throw new InputError(403, "Enrollment is off.");
@@ -193,29 +182,21 @@ export async function saveWorkflow({
     workflow.url = safeDestination({...workflow, revision: revision + 1});
   }
   const ref = db.collection(collection).doc(keyword);
-  const {clips, workflows} = await saved(db);
-  const pause = !workflow.active && workflows.some((w) =>
-    w.keyword === keyword && w.revision === revision &&
-    w.kind === workflow.kind && w.url === workflow.url);
-  if (workflow.kind === "sermon" && !pause) {
-    // Verify the channel independently of any client-side video picker.
-    const videoId = workflow.url.slice(youtube.length);
-    const video = await verify(videoId);
-    if (video?.videoId !== videoId) {
-      throw new InputError(400, "Use a public video from CrossPointe Church.");
+  if (workflow.kind === "sermon") {
+    const previous = !workflow.active && revision ?
+      storedWorkflow(await ref.get()) : undefined;
+    const pause = previous?.revision === revision &&
+      previous.kind === workflow.kind && previous.url === workflow.url;
+    if (!pause) {
+      // Verify the channel independently of any client-side video picker.
+      const videoId = workflow.url.slice(youtube.length);
+      const video = await verify(videoId);
+      if (video?.videoId !== videoId) {
+        throw new InputError(400,
+            "Use a public video from CrossPointe Church.");
+      }
     }
   }
-  if (items.some((item) => !clips.has(key(item)))) {
-    for (const clip of (await posts()).clips) clips.set(key(clip), clip);
-  }
-  const selected = items.map((item) => {
-    const clip = clips.get(key(item));
-    if (!clip) {
-      throw new InputError(409, "Couldn’t verify a post. Refresh and retry.");
-    }
-    return {...item, caption: clip.caption.slice(0, 500),
-      publishedAt: clip.publishedAt, url: clip.url};
-  });
   return db.runTransaction(async (tx) => {
     const [user, doc] = await tx.getAll(userRef, ref);
     if (!permissions(user.data())) throw new InputError(403, "View only.");
@@ -224,7 +205,7 @@ export async function saveWorkflow({
         throw new InputError(403, "SMS setup requires administrator access.");
       }
       if (doc.exists && !doc.data().smsOnly) {
-        throw new InputError(409, "Keep the existing social posts selected.");
+        throw new InputError(409, "Keep at least one social channel.");
       }
     }
     const current = doc.exists ? storedWorkflow(doc)?.revision : 0;
@@ -232,14 +213,13 @@ export async function saveWorkflow({
       throw new InputError(409, "Workflow changed. Refresh and try again.");
     }
     const update = {...workflow, revision: revision + 1};
-    tx.set(ref, {...update, items: selected, updatedAt: new Date(),
-      updatedBy: uid});
+    tx.set(ref, {...update, updatedAt: new Date(), updatedBy: uid});
     delete update.workflowAccount;
     return {workflow: update};
   });
 }
 
-// Cache only a negative filter for arbitrary one-word comments. A newly
+// Cache only a negative filter for arbitrary one-word requests. A newly
 // activated keyword can take 30 seconds to appear. Always re-read a positive
 // match so a paused workflow or changed destination takes effect immediately.
 export function workflowLookup(db, now) {

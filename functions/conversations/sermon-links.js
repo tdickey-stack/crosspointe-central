@@ -170,7 +170,6 @@ export function createSermonLinksApi({
     return (await uploads([video]))[0] || null;
   };
   const reels = () => catalog({pageToken: pageToken()});
-  const posts = () => postCatalog({pageToken: pageToken()});
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     try {
@@ -215,13 +214,19 @@ export function createSermonLinksApi({
           fallback: env.SOCIAL_SERMON_FALLBACK === "true",
           direct: env.SOCIAL_SERMON_DMS === "true"});
       }
+      // Fetch post captions only for the analytics ranking. Managing a
+      // keyword no longer depends on a round trip to the Meta feed.
+      if (body?.action === "postLabels") {
+        const {clips} = await postCatalog({pageToken: pageToken()});
+        return res.json({clips: clips.map(details)});
+      }
       if (body?.action === "listWorkflows") {
-        return res.json(await listWorkflows({db, posts, canEdit, env}));
+        return res.json(await listWorkflows({db, canEdit, env}));
       }
       if (!canEdit) throw new InputError(403, "You need Planner edit access.");
       if (body?.action === "saveWorkflow") {
         return res.json(await saveWorkflow({
-          db, posts, input: body.workflow, uid, userRef, permissions, verify,
+          db, input: body.workflow, uid, userRef, permissions, verify,
           listAutomations, env,
         }));
       }

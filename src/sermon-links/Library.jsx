@@ -1,10 +1,10 @@
 import React,{useState} from "react";
-import {actions,templates,newWorkflow,smsBlock,smsBody,smsConfirmation,createSmsReply,withSmsResult,smsStatus} from "./workflows.mjs";
+import {actions,templates,newWorkflow,socialChannels,selectedChannels,channelNames,smsBlock,smsBody,smsConfirmation,createSmsReply,withSmsResult,smsStatus} from "./workflows.mjs";
 
 const stepNames = {add_to_list:"List enrollment",collect_data:"Contact collection",pushtopco:"Planning Center",
   autoresponse:"Text reply",add_a_tag:"Tagging",wait:"Delay",send_email:"Email"};
 const sermon = {keyword:"SERMON",revision:0};
-const platforms = {facebook:"Facebook",instagram:"Instagram",sms:"SMS"};
+const platforms = {...socialChannels,sms:"SMS"};
 // SERMON has a permanent destination and no editable keyword document.
 function SermonText({data,request,setData,setBusy,busy}) {
   const [selected,setSelected] = useState(false);
@@ -41,15 +41,16 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
     const w = social.get(word);
     const t = templates.find(t=>t.keyword===word);
     const sms = texts.get(word);
-    const channels = new Set(word==="SERMON"?["facebook","instagram"]:(w?.items||[]).map(i=>i.platform));
+    const networks = word==="SERMON" ? Object.keys(socialChannels) : w ? selectedChannels(w) : [];
+    const channels = new Set(networks);
     if(sms)channels.add("sms");
     const desc = word==="SERMON"?"Linked video or latest sermon":w?actions[w.kind].title:t?.title||"Clearstream workflow";
-    return {word,w,t,sms,channels,desc};
+    return {word,w,t,sms,channels,desc,networks};
   }).filter(({word,channels,desc})=>(!channel||channels.has(channel)) &&
     (word+" "+desc).toLowerCase().includes(search.toLowerCase().trim()));
   return <fieldset className="km-library" disabled={!!busy}>
     <div className="km-top">
-      <div><h2>All keywords</h2><p>Manage Facebook and Instagram replies and set up new SMS keywords in Clearstream.</p></div>
+      <div><h2>All keywords</h2><p>Enabled keywords work on all posts, Reels and direct messages on each selected channel.</p></div>
       {data.canEdit && <button className="primary" onClick={()=>open(newWorkflow())}>＋ New keyword</button>}
     </div>
     {saved && <p role={saved.warning?"alert":"status"} className={saved.warning?"notice":"saved"}>{saved.text}</p>}
@@ -64,7 +65,7 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
     </div>
     <section className="km-catalog" aria-label="Keyword directory">
       <div className="km-row km-head"><span>Keyword</span><span>Social reply</span><span>Channels</span><span>SMS</span><span/></div>
-      {list.map(({word,w,t,sms,channels,desc})=>{
+      {list.map(({word,w,t,sms,channels,desc,networks})=>{
         const isSermon = word==="SERMON";
         const expanded = selected===word;
         const blocked = smsBlock(w || {keyword:word},data);
@@ -83,10 +84,10 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
           </button>
           {expanded && <div className="km-detail">
             <div>
-              <h3>Facebook &amp; Instagram</h3>
-              <p>{isSermon?"A linked clip sends its own sermon. Other requests use the latest sermon.":w && !w.smsOnly?w.message:t?"Customize this template and choose which posts will trigger it.":"You can add a social reply without changing the text workflow."}</p>
+              <h3>{networks.length ? channelNames(networks) : "Social reply"}</h3>
+              <p>{isSermon?"A linked clip sends its own sermon. Other requests use the latest sermon.":w && !w.smsOnly?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>
               {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
-              {w && !w.smsOnly && <small>{w.items.length} selected {w.items.length===1?"post":"posts"}</small>}
+              {!isSermon && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
               <div className="km-buttons">
                 {(isSermon || (w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
                   <button className="km-action" onClick={()=>isSermon?navigate("sermons"):open(w||newWorkflow(word))}>{edit}</button>}

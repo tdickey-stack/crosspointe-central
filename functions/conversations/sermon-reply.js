@@ -1,3 +1,5 @@
+import {newsletterConfigured} from "../social-optin/config.js";
+
 // Facebook Login, using the Page token for both accounts. Instagram's
 // professional account ID is distinct from its linked Facebook Page ID.
 export const accounts = Object.freeze({
@@ -5,6 +7,12 @@ export const accounts = Object.freeze({
   instagram: "17841400574553798",
 });
 const youtube = /^https:\/\/www\.youtube\.com\/watch\?v=[\w-]{11}$/;
+
+export function keywordOf(text) {
+  if (typeof text !== "string") return "";
+  const word = text.trim();
+  return /^[a-z][a-z0-9_]{1,23}$/i.test(word) ? word.toUpperCase() : "";
+}
 
 export function replyText(sermonUrl, workflow, link) {
   const intro = workflow ?
@@ -21,7 +29,8 @@ function epochMs(value) {
 }
 
 function fresh(time, env, now, workflow) {
-  if (workflow && !(time >= workflow.since)) return false;
+  if (workflow && (!Number.isFinite(workflow.since) ||
+      time < workflow.since)) return false;
   const value = env.SERMON_REPLY_FROM;
   const start = Date.parse(value || "");
   if (!Number.isFinite(start) || start > now ||
@@ -33,18 +42,20 @@ function fresh(time, env, now, workflow) {
     time >= now - 15 * 60 * 1000 && time <= now + 60000;
 }
 
-export function eligibleForReply(match, env, now) {
+// Filter inbound requests before reading any saved keyword or playlist.
+export function eligibleCandidate(match, env, now) {
   const mode = env.SERMON_REPLY_MODE;
   if (mode !== "test" && mode !== "live") return false;
-  const {platform, authorId, commentId, eventTime, createdTime} = match;
+  const {platform, authorId, commentId, createdTime, keyword} = match;
   if (!Object.hasOwn(accounts, platform) ||
-      typeof authorId !== "string" || !/^\d+$/.test(authorId) ||
-      authorId === accounts[platform]) return false;
+      typeof authorId !== "string" || !/^[1-9]\d*$/.test(authorId) ||
+      Object.values(accounts).includes(authorId)) return false;
+  if (keyword && keyword !== "SERMON" &&
+      env.SOCIAL_KEYWORD_REPLIES !== "true") return false;
   if (match.direct === true) {
-    if (env.SOCIAL_SERMON_DMS !== "true" || match.keyword !== "SERMON" ||
-        match.workflow || commentId !== undefined ||
-        match.mediaId !== undefined || authorId.startsWith("0") ||
-        Object.values(accounts).includes(authorId) ||
+    if (!keyword || keywordOf(keyword) !== keyword ||
+        (keyword === "SERMON" && env.SOCIAL_SERMON_DMS !== "true") ||
+        commentId !== undefined || match.mediaId !== undefined ||
         !Number.isSafeInteger(createdTime)) return false;
   } else if (!/^\d+(?:_\d+)?$/.test(commentId)) return false;
   if (mode === "test") {
@@ -54,13 +65,26 @@ export function eligibleForReply(match, env, now) {
   }
 
   // Both messaging webhooks report the message's own timestamp in ms.
-  if (match.direct === true) return fresh(createdTime, env, now);
-  const time = platform === "facebook" ? createdTime : eventTime;
-  return fresh(epochMs(time), env, now, match.workflow);
+  const time = match.direct === true ? createdTime :
+    epochMs(platform === "facebook" ? createdTime : match.eventTime);
+  return fresh(time, env, now, match.workflow);
 }
 
-// Instagram entry.time is notification time. Check the actual creation time
-// against the selected Reel before any send. One read per Reel per batch.
+export function eligibleForReply(match, env, now) {
+  if (!eligibleCandidate(match, env, now)) return false;
+  const {keyword, workflow, platform} = match;
+  if (!keyword || keyword === "SERMON") return !workflow;
+  if (match.sermonUrl || workflow?.active !== true ||
+      workflow.keyword !== keyword || !Array.isArray(workflow.channels) ||
+      !workflow.channels.includes(platform)) return false;
+  if (workflow.kind === "workflow") {
+    return env.KEYWORD_WORKFLOW_ENROLLMENT === "true";
+  }
+  return workflow.kind !== "newsletter" || newsletterConfigured(env);
+}
+
+// Instagram entry.time is notification time. Verify when the comment was
+// created before any send. One read per post per batch.
 // If a comment is absent from this bounded window, skip it rather than
 // guessing or traversing a viewer's history.
 export function instagramTimes(fetchImpl) {
@@ -97,7 +121,7 @@ export async function sendPrivateReply(match, token, context) {
   if (!token || !Object.hasOwn(accounts, match.platform)) {
     return {status: "unconfigured"};
   }
-  if (direct && (typeof match.sermonUrl !== "string" ||
+  if (direct && !match.workflow && (typeof match.sermonUrl !== "string" ||
       !youtube.test(match.sermonUrl))) {
     return {status: "unconfigured"};
   }

@@ -6122,7 +6122,7 @@
     }
     var view = {root: root, user: user, permission: permission};
     livestreamView = view;
-    import("/admin-livestream.js?v=1").then(function(module) {
+    import("/admin-livestream.js?v=2").then(function(module) {
       if (livestreamView !== view) return;
       return module.mountLivestream(root, permission === "admin", async function(payload) {
         var token = await user.getIdToken();

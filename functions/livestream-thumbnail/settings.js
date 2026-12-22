@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import sharp from "sharp";
 import {CREATIVE_YOUTUBE_CHANNEL_ID as channelId}
   from "../reporting/creative-youtube.js";
+import {accessGuidance} from "./oauth.js";
 import {inSundayWindow, runThumbnailJob} from "./worker.js";
 
 const path = "centralAdmin/root/livestreamSettings/youtube";
@@ -53,6 +54,15 @@ async function present(settings) {
   };
 }
 
+async function checkAccess(authorize) {
+  try {
+    await authorize(channelId);
+    return null;
+  } catch (error) {
+    return accessGuidance(error);
+  }
+}
+
 async function save(db, body, uid, authorize) {
   if (typeof body?.revision !== "string" || typeof body.enabled !== "boolean" ||
       !Array.isArray(body.titles) || body.titles.length > 2 ||
@@ -71,15 +81,8 @@ async function save(db, body, uid, authorize) {
     changes.image = body.image === null ? null :
       await normalizeImage(body.image);
   }
-  if (changes.enabled) {
-    try {
-      await authorize(channelId);
-    } catch {
-      throw new SettingsError(409,
-          "YouTube upload access could not be verified for CrossPointe. " +
-          "Turn off automatic uploads to save the thumbnail separately.");
-    }
-  }
+  const warning = changes.enabled ? await checkAccess(authorize) : null;
+  if (warning) changes.enabled = false;
   return db.runTransaction(async (tx) => {
     const ref = db.doc(path);
     const current = (await tx.get(ref)).data() || {};
@@ -87,7 +90,7 @@ async function save(db, body, uid, authorize) {
       throw new SettingsError(409, "Settings changed. Reload before saving.");
     }
     tx.set(ref, changes, {merge: true});
-    return {...current, ...changes};
+    return {settings: {...current, ...changes}, warning};
   });
 }
 
@@ -102,15 +105,22 @@ export function createThumbnailAdmin({db, actorFor, authorize}) {
         return res.status(403).json({error: "Settings access required."});
       }
       let settings;
+      let warning;
       if (req.method === "GET") {
         settings = (await db.doc(path).get()).data() || {};
       } else if (req.method === "POST" && actor.live) {
-        settings = await save(db, req.body, actor.uid, authorize);
+        if (req.body?.action === "check") {
+          const error = await checkAccess(authorize);
+          return error ? res.status(409).json({error}) :
+            res.json({verified: true});
+        }
+        ({settings, warning} = await save(db, req.body, actor.uid, authorize));
       } else {
         return res.status(req.method === "POST" ? 403 : 405)
             .json({error: "Use Central Admin on the live site to save."});
       }
-      return res.json({...await present(settings), live: actor.live});
+      return res.json({...await present(settings), live: actor.live,
+        ...(warning && {warning})});
     } catch (error) {
       if (error instanceof SettingsError) {
         return res.status(error.status).json({error: error.message});

@@ -41,6 +41,7 @@ export async function mountLivestream(root, admin, request) {
           <p>Copy the exact titles from Resi. Central leaves the titles unchanged.</p>
           <div class="central-admin-action-row">
             <button type="submit" class="central-admin-link-button is-primary">Save settings</button>
+            <button type="button" class="central-admin-link-button is-secondary" data-check>Check YouTube access</button>
           </div>
         </div>
       </fieldset>
@@ -101,6 +102,21 @@ export async function mountLivestream(root, admin, request) {
     reset.disabled = true;
     status.textContent = "Save to restore the original worship photo.";
   };
+  find("[data-check]").onclick = async () => {
+    if (fields.disabled) return;
+    fields.disabled = true;
+    status.textContent = "Checking YouTube access…";
+    try {
+      const result = await request({action: "check"});
+      status.textContent = result.verified ?
+        "Verified CrossPointe’s channel and upload permissions. No settings changed." :
+        "Could not confirm YouTube access. Refresh and try again.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      fields.disabled = false;
+    }
+  };
   form.onsubmit = async (event) => {
     event.preventDefault();
     if (fields.disabled) return;
@@ -111,13 +127,14 @@ export async function mountLivestream(root, admin, request) {
       return;
     }
     fields.disabled = true;
-    status.textContent = "Saving…";
+    status.textContent = enabled.checked ? "Checking YouTube and saving…" : "Saving…";
     try {
       saved = await request({revision: saved.revision, enabled: enabled.checked,
         titles: values, image});
       display();
       status.textContent = saved.enabled ?
         "Saved. Automatic uploads are on." : "Saved. Automatic uploads are off.";
+      if (saved.warning) status.textContent += " " + saved.warning;
     } catch (error) {
       status.textContent = error.message;
     } finally {

@@ -31,6 +31,7 @@ module.exports = {
         "next-steps/**/*.js",
         "conversations/**/*.js",
         "social-optin/**/*.js",
+        "livestream-thumbnail/**/*.js",
         "scripts/generate-studio-image.mjs",
         "scripts/refine-studio-image.mjs",
       ],

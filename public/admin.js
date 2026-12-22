@@ -22,6 +22,7 @@
   var BULLETIN_MODE_ENDPOINT = "/api/admin/bulletin-mode";
   var homePromotionsView = null;
   var keywordWorkflowView = null;
+  var livestreamView = null;
   var BULLETIN_CAMPAIGN_ICON_PATH = "/bulletin-campaign-icons/";
   var BULLETIN_CAMPAIGN_ICONS = [
     {id: "general", label: "General"},
@@ -368,6 +369,15 @@
       hideFromOverview: true,
     },
     {
+      id: "settings-livestream",
+      label: "Livestream Settings",
+      route: "/admin/settings/livestream",
+      pageAccessKey: "settings",
+      summary: "Set the YouTube thumbnail for Sunday services.",
+      status: "Live",
+      hideFromOverview: true,
+    },
+    {
       id: "settings-rooms",
       label: "Rooms",
       route: "/admin/settings/rooms",
@@ -445,6 +455,7 @@
       pageIds: [
         "settings",
         "settings-sunday-mode",
+        "settings-livestream",
         "settings-rooms",
         "settings-team",
       ],
@@ -6010,6 +6021,7 @@
     if (!adminState.user) {
       disposeHomePromotions_();
       keywordWorkflowView = null;
+      livestreamView = null;
       appEl.innerHTML = renderAdminAccessGate_();
       return;
     }
@@ -6072,6 +6084,7 @@
     syncAdminUserEditorModal_();
     syncHomePromotions_(currentPage);
     syncKeywordWorkflows_(currentPage);
+    syncLivestream_(currentPage);
     maybeLoadCurrentPageData_();
     if (currentPage.id === "bulletin" && adminState.bulletinLoaded) {
       syncBulletinEventImages_(appEl);
@@ -6091,6 +6104,42 @@
           },
       );
     }
+  }
+
+  function syncLivestream_(page) {
+    var root = document.getElementById("admin-livestream");
+    var permission = getPageAccessLevel_("settings");
+    if (page.id !== "settings-livestream" || !root || !isActiveAdminUserRecord_() ||
+        permission === "none") {
+      livestreamView = null;
+      return;
+    }
+    var user = adminState.user;
+    if (livestreamView && livestreamView.user === user &&
+        livestreamView.permission === permission) {
+      root.replaceWith(livestreamView.root);
+      return;
+    }
+    var view = {root: root, user: user, permission: permission};
+    livestreamView = view;
+    import("/admin-livestream.js?v=1").then(function(module) {
+      if (livestreamView !== view) return;
+      return module.mountLivestream(root, permission === "admin", async function(payload) {
+        var token = await user.getIdToken();
+        if (adminState.user !== user || livestreamView !== view) {
+          throw new Error("Reopen Livestream Settings.");
+        }
+        var response = await fetch("/api/admin/livestream-thumbnail", {
+          method: payload ? "POST" : "GET",
+          cache: "no-store",
+          headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
+          body: payload ? JSON.stringify(payload) : undefined,
+        });
+        return parseAdminEndpointResponse_(response);
+      });
+    }).catch(function() {
+      root.textContent = "Livestream settings could not load. Refresh to retry.";
+    });
   }
 
   function syncKeywordWorkflows_(page) {
@@ -7239,6 +7288,11 @@
 
     if (currentPage.id === "settings-sunday-mode") {
       return renderSettingsSundayModePagePanel_(currentPage);
+    }
+
+    if (currentPage.id === "settings-livestream") {
+      return '<section class="central-admin-panel" id="admin-livestream">' +
+        'Loading livestream settings…</section>';
     }
 
     if (currentPage.id === "settings-rooms") {
@@ -12140,6 +12194,7 @@
   function renderSettingsPagePanel_(currentPage) {
     var destinationIds = [
       "settings-sunday-mode",
+      "settings-livestream",
       "settings-rooms",
       "settings-team",
     ];
@@ -12732,6 +12787,10 @@
         label: overrideOption ? overrideOption.label : "Automatic",
         tone: overrideValue === "enabled" ? "is-live" : "is-safe",
       };
+    }
+
+    if (pageId === "settings-livestream") {
+      return {label: "YouTube", tone: "is-safe"};
     }
 
     if (pageId === "settings-rooms") {

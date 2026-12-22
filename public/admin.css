@@ -9767,3 +9767,45 @@ button:disabled {
     flex-basis: 100%;
   }
 }
+
+#admin-livestream fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 24px;
+}
+
+#admin-livestream :is(form, fieldset, .livestream-column) {
+  min-width: 0;
+}
+
+#admin-livestream .livestream-column {
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
+#admin-livestream img {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+#admin-livestream .livestream-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+
+#admin-livestream input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+#admin-livestream [role="status"]:not(:empty) {
+  margin-top: 16px;
+}

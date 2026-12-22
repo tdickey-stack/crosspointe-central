@@ -83,8 +83,8 @@ or Firestore cache is used.
 `npm run test:groups` checks backend privacy/eligibility, tag/day normalization,
 pagination/cache behavior and frontend filtering. `npm run check:syntax`
 includes the new modules. The normal Firebase workflow runs Groups tests on
-both branches and deploys the endpoint in dev before Hosting preview, then the
-main workflow deploys the production project.
+both branches. Only main deploys the endpoint. The dev Hosting preview uses
+the currently deployed version.
 
 Reference docs:
 - https://api.planningcenteronline.com/docs/apps/groups/versions/2023-07-10/vertices/group

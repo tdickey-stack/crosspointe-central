@@ -96,34 +96,20 @@ and developer handoff instructions.
 
 ## GitHub Deployment
 
-This repo includes a live-only workflow at:
+[Deploy Firebase](.github/workflows/firebase-deploy.yml) runs on pushes to
+`main` and `dev` and supports manual dispatch on those branches.
 
-- `.github/workflows/firebase-deploy.yml`
+- `main` deploys live Hosting, Functions, Firestore and Storage. Pushes with
+  the `Deploy Next Steps pilot` prefix run the existing targeted release.
+- `dev` publishes only the 30-day Firebase Hosting preview. **The preview
+  still uses production services and data.** Use local emulators for test
+  writes, notifications or backend changes.
+- [Deploy Firebase Hosting](.github/workflows/firebase-hosting-deploy.yml)
+  publishes Hosting manually, live on `main` or preview on `dev`.
 
-It deploys on:
-
-- pushes to `main`
-- manual `workflow_dispatch`
-
-The workflow expects these GitHub repository secrets:
-
-- `FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL`
-  The full JSON for a Google service account that can deploy Hosting, Functions, and Firestore rules for the `crosspointe-central` Firebase project.
-- `FIREBASE_FUNCTIONS_ENV`
-  The non-sensitive multi-line contents of `functions/.env`. Server secrets are
-  not included; deployed functions receive them from Secret Manager.
-
-Detailed setup steps live in:
-
-- `docs/github-actions-firebase-setup.md`
-
-## Recommended GitHub Setup
-
-1. Create a GitHub repository, preferably named `crosspointe-central`.
-2. Push this local repo to GitHub.
-3. Add the two required GitHub Actions secrets.
-4. Protect `main` so changes flow through pull requests before deployment.
-5. Let merges to `main` trigger the live Firebase deploy automatically.
+See [GitHub Actions setup](docs/github-actions-firebase-setup.md) for
+deployment settings and verification. The local `deploy:live` and
+`deploy:firestore` commands target production regardless of Git branch.
 
 ## Manual Live Deploy
 

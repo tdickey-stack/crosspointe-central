@@ -4,7 +4,9 @@ import sharp from "sharp";
 import {CREATIVE_YOUTUBE_CHANNEL_ID as channelId}
   from "../reporting/creative-youtube.js";
 import {accessGuidance} from "./oauth.js";
-import {inSundayWindow, runThumbnailJob} from "./worker.js";
+import {
+  activeBroadcasts, inSundayWindow, runThumbnailJob, uploadThumbnail,
+} from "./worker.js";
 
 const path = "centralAdmin/root/livestreamSettings/youtube";
 const defaultImage = () => readFile(new URL("./default.jpg", import.meta.url));
@@ -94,7 +96,67 @@ async function save(db, body, uid, authorize) {
   });
 }
 
-export function createThumbnailAdmin({db, actorFor, authorize}) {
+// A test never changes Sunday settings or claims a production upload.
+// Both discovery and confirmation use a fresh list from the owner's account.
+async function privateTest(db, body, authorize, fetchImpl) {
+  const saved = (await db.doc(path).get()).data() || {};
+  if ((saved.revision || "") !== body.revision) {
+    throw new SettingsError(409, "Settings changed. Reload before testing.");
+  }
+  const upload = body.action === "testThumbnail";
+  if (body.image !== undefined || (upload &&
+      (typeof body.videoId !== "string" || typeof body.title !== "string"))) {
+    throw new SettingsError(400, "Select the private stream again.");
+  }
+  const image = upload ? (saved.image || await defaultImage()) : null;
+  let token;
+  try {
+    token = await authorize(channelId);
+  } catch (error) {
+    throw new SettingsError(409, accessGuidance(error));
+  }
+  let list;
+  try {
+    list = await activeBroadcasts(token, fetchImpl);
+  } catch {
+    throw new SettingsError(502,
+        "Could not check live streams. Check YouTube access and try again.");
+  }
+  const matches = list.items.filter((item) =>
+    item?.status?.privacyStatus === "private" &&
+    item.status.lifeCycleStatus === "live" &&
+    item.snippet?.channelId === channelId && !item.snippet.actualEndTime &&
+    typeof item.snippet.actualStartTime === "string" &&
+    Number.isFinite(Date.parse(item.snippet.actualStartTime)));
+  if (list.nextPageToken || matches.length > 1) {
+    throw new SettingsError(409,
+        "Central could not identify a single private stream. " +
+        "Try again when only one private stream is live.");
+  }
+  if (!matches.length) {
+    throw new SettingsError(409, "No private stream is live on " +
+        "CrossPointe’s channel. Start a private stream and try again.");
+  }
+  const {id: videoId, snippet: {title}} = matches[0];
+  if (typeof videoId !== "string" || !/^[a-zA-Z0-9_-]{11}$/.test(videoId) ||
+      typeof title !== "string" || !title.trim()) {
+    throw new SettingsError(409, "YouTube returned incomplete stream details.");
+  }
+  if (!upload) return {videoId, title};
+  if (videoId !== body.videoId || title !== body.title) {
+    throw new SettingsError(409,
+        "The live stream changed. Select Test Thumbnail again.");
+  }
+  try {
+    await uploadThumbnail(token, videoId, image, fetchImpl);
+  } catch {
+    throw new SettingsError(502, "YouTube did not confirm the upload. " +
+        "Check the thumbnail in YouTube Studio before retrying.");
+  }
+  return {uploaded: true, videoId};
+}
+
+export function createThumbnailAdmin({db, actorFor, authorize, fetchImpl}) {
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     try {
@@ -109,6 +171,10 @@ export function createThumbnailAdmin({db, actorFor, authorize}) {
       if (req.method === "GET") {
         settings = (await db.doc(path).get()).data() || {};
       } else if (req.method === "POST" && actor.live) {
+        if (["findPrivate", "testThumbnail"].includes(req.body?.action)) {
+          const result = await privateTest(db, req.body, authorize, fetchImpl);
+          return res.json(result);
+        }
         if (req.body?.action === "check") {
           const error = await checkAccess(authorize);
           return error ? res.status(409).json({error}) :

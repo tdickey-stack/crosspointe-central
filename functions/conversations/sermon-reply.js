@@ -14,11 +14,14 @@ export function keywordOf(text) {
   return /^[a-z][a-z0-9_]{1,23}$/i.test(word) ? word.toUpperCase() : "";
 }
 
-export function replyText(sermonUrl, workflow, link) {
+export const defaultSermonIntro =
+  "Here’s the full sermon you requested from CrossPointe Church:";
+
+export function replyText(sermonUrl, workflow, link,
+    sermonIntro = defaultSermonIntro) {
   const intro = workflow ?
     [workflow.message, link || workflow.url].filter(Boolean).join("\n") :
-    "Here’s the full sermon you requested from CrossPointe Church:\n" +
-    (link || sermonUrl);
+    sermonIntro + "\n" + (link || sermonUrl);
   return intro + "\n\nThis is an automated reply. " +
     "If you’d like to talk with someone, email central@crosspointe.tv.";
 }
@@ -147,7 +150,8 @@ export async function sendPrivateReply(match, token, context) {
   const url = "https://graph.facebook.com/v27.0/" + account + "/messages";
   const payload = {
     recipient: direct ? {id: match.authorId} : {comment_id: match.commentId},
-    message: {text: replyText(match.sermonUrl, match.workflow, context.link)},
+    message: {text: replyText(match.sermonUrl, match.workflow, context.link,
+        context.sermonIntro)},
   };
   if (direct && match.platform === "facebook") {
     payload.messaging_type = "RESPONSE";

@@ -372,6 +372,13 @@ fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
 .km-channel-picker button:enabled:hover,.km-channel-picker label:has(:enabled):hover {border-color:#b3b8c6}
 .km-preview>p {margin-top:10px;font-size:13px;line-height:1.65}
 .km-preview strong {color:#fafafa;overflow-wrap:anywhere}
+.km-sermon-link {color:#bfe3ff}
+.km-sermon-options {margin-top:0;justify-content:space-between;gap:0 12px}
+.km-sermon-options small {margin:6px 0}
+.km-sermon-options button {min-height:42px;color:var(--soft)}
+.km-sermon-options button:disabled {color:var(--muted);opacity:.7}
+.km-preview>.hint {font-size:12px;margin-bottom:0}
+.keyword-bar .summary small {white-space:normal}
 .km-sms-preview .hint {margin:10px 0 0}
 .keyword-bar strong {overflow-wrap:anywhere}
 @media(min-width:961px) and (min-height:800px){

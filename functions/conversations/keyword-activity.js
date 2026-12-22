@@ -50,16 +50,32 @@ export async function startActivity(db, match, env, secret, time) {
     // person or the individual tracking ID in the destination collection.
     const target = digest("target", destination).slice(0, 24);
     const route = db.collection(targets).doc(target);
+    let ready = true;
     try {
       await route.create({url: destination});
     } catch (error) {
-      if (error.code !== 6) throw error;
+      // An existing destination is reusable. A storage failure should
+      // still count the request and send its original URL.
+      ready = error.code === 6;
     }
-    row.target = target;
-    link = domain + "/k/" + target + "/" + id;
+    if (ready) {
+      row.target = target;
+      link = domain + "/k/" + target + "/" + id;
+    }
   }
   await ref.create(row);
   return {ref, link};
+}
+
+function countableOpen(req) {
+  const agent = req.get("user-agent") || "";
+  if (req.method !== "GET" || !agent ||
+      /bot|spider|crawl|preview|facebookexternalhit/i.test(agent) ||
+      /meta-external|fetcher|whatsapp|linkexpander/i.test(agent)) {
+    return false;
+  }
+  return !["purpose", "sec-purpose", "x-purpose", "x-moz"].some((header) =>
+    /prefetch|prerender|preview/i.test(req.get(header) || ""));
 }
 
 export function createKeywordLink(db) {
@@ -79,9 +95,7 @@ export function createKeywordLink(db) {
     }
     if (!allowed(url)) return res.status(404).end();
     // Count one open per sent link. Previews may still make normal GETs.
-    if (req.method === "GET" &&
-        !/bot|spider|crawl|preview|facebookexternalhit|fetcher/i.test(
-            req.get("user-agent") || "")) {
+    if (countableOpen(req)) {
       try {
         const ref = db.collection(activity).doc(id);
         await db.runTransaction(async (tx) => {

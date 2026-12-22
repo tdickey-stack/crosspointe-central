@@ -1,4 +1,5 @@
 import {loadPosts, loadReels} from "./sermon-catalog.js";
+import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
 import {
@@ -221,9 +222,18 @@ export function createSermonLinksApi({
         return res.json({clips: clips.map(details)});
       }
       if (body?.action === "listWorkflows") {
-        return res.json(await listWorkflows({db, canEdit, env}));
+        const [result, sermonReply] = await Promise.all([
+          listWorkflows({db, canEdit, env}),
+          readSermonReply(db).catch(() => null),
+        ]);
+        return res.json({...result, sermonReply});
       }
       if (!canEdit) throw new InputError(403, "You need Planner edit access.");
+      if (body?.action === "saveSermonReply") {
+        return res.json(await saveSermonReply({
+          db, body, uid, userRef, permissions,
+        }));
+      }
       if (body?.action === "saveWorkflow") {
         return res.json(await saveWorkflow({
           db, input: body.workflow, uid, userRef, permissions, verify,

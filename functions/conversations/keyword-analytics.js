@@ -31,7 +31,8 @@ export function period(start, end) {
 }
 
 function bucket() {
-  return {uses: 0, authors: new Set(), accepted: 0, failed: 0,
+  return {uses: 0, authors: new Set(), openedBy: new Set(),
+    accepted: 0, failed: 0,
     unknown: 0, comments: 0, dms: 0, tracked: 0, clicks: 0};
 }
 function add(row, e) {
@@ -42,17 +43,22 @@ function add(row, e) {
     row.accepted++;
     if (e.target) {
       row.tracked++;
-      if (e.opened === true) row.clicks++;
+      if (e.opened === true) {
+        row.clicks++;
+        row.openedBy.add(e.actor);
+      }
     }
   } else if (e.status === "rejected") row.failed++;
   else row.unknown++;
 }
 const missing = {uses: null, unique: null, accepted: null, failed: null,
-  clicks: null, tracked: null, dms: null, comments: null, unknown: null};
+  clicks: null, uniqueOpens: null, tracked: null, dms: null,
+  comments: null, unknown: null};
 function values(row) {
-  const {authors, ...result} = row;
-  return {...result, unique: authors.size, clicks: row.tracked ?
-    row.clicks : null};
+  const {authors, openedBy, ...result} = row;
+  return {...result, unique: authors.size,
+    uniqueOpens: row.tracked ? openedBy.size : null,
+    clicks: row.tracked ? row.clicks : null};
 }
 const smsValues = (r) => ({...missing, uses: r?.uses ?? null,
   unique: r?.unique ?? null});

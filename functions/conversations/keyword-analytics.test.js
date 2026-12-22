@@ -163,14 +163,20 @@ test("signed requests dedupe, count repeats and link opens without raw users",
       assert.equal(bodies.length, 3);
       const links = bodies.map((s) => new URL(s.split("\n")[1]));
       const go = createKeywordLink(db);
-      const open = async (method, ua) => {
+      const open = async (method, ua, i = 0, extra = {}) => {
         const res = response();
-        await go({method, path: links[0].pathname, get: () => ua}, res);
+        await go({method, path: links[i].pathname,
+          get: (h) => h === "user-agent" ? ua : extra[h]}, res);
         assert.equal(res.code, 302);
+        assert.equal(res["Referrer-Policy"], "no-referrer");
+        assert.equal(res["Cache-Control"], "no-store");
         assert.equal(res.Location, "https://www.youtube.com/watch?v=abcdefghijk");
       };
       await open("HEAD", "browser");
       await open("GET", "facebookexternalhit");
+      await open("GET", "meta-externalagent/1.1");
+      await open("GET", "browser", 0, {"sec-purpose": "prefetch;prerender"});
+      await open("GET", "browser", 0, {purpose: "preview"});
       const operator = db.collection("centralAdmin/root/users").doc(user.uid);
       await operator.set({active: true, pageAccess: {planner: "view"}});
       await db.collection("centralSocialWorkflows").doc("PRAYER")
@@ -183,8 +189,17 @@ test("signed requests dedupe, count repeats and link opens without raw users",
       await Promise.all([open("GET", "browser"), open("GET", "browser")]);
       const result = await call(report, range);
       assert.deepEqual(result.channels.facebook, {uses: 3, unique: 1,
-        accepted: 3, tracked: 3, clicks: 1, failed: 0,
+        accepted: 3, tracked: 3, clicks: 1, uniqueOpens: 1, failed: 0,
         unknown: 0, dms: 1, comments: 2});
+      await open("GET", "Instagram 401.0", 1);
+      const twice = await call(report, range);
+      assert.equal(twice.channels.facebook.clicks, 2);
+      assert.equal(twice.channels.facebook.uniqueOpens, 1);
+      assert.equal(twice.channels.instagram.uniqueOpens, null);
+      const byWord = twice.rows.find((r) => r.keyword === "SERMON");
+      assert.equal(byWord.facebook.uniqueOpens, 1);
+      assert.doesNotMatch(JSON.stringify(twice),
+          /openedBy|authors|902100000007/);
       const prayer = result.rows.find((r) => r.keyword === "PRAYER");
       assert.equal(prayer.facebook.uses, 0);
       assert.equal(prayer.sms.uses, null);
@@ -210,6 +225,41 @@ test("signed requests dedupe, count repeats and link opens without raw users",
       await Promise.all(events.docs.map((d) => d.ref.delete()));
       await open("GET", "browser");
     });
+
+test("destination outages retain GUIDE counts and delivery", async () => {
+  const time = Date.now();
+  const start = new Date(time - 60000).toISOString();
+  const env = {SERMON_REPLY_MODE: "live", SERMON_REPLY_FROM: start,
+    SOCIAL_KEYWORD_REPLIES: "true", KEYWORD_TRACK_LINKS: "true",
+    KEYWORD_ANALYTICS_FROM: start};
+  const {guideUrl} = await import("../../src/sermon-links/workflows.mjs");
+  let metric;
+  let sent;
+  const db = {collection: (name) => ({doc: () => ({
+    create: async (value) => {
+      if (name === "centralKeywordDestinations") throw new Error("offline");
+      if (name === activity) metric = value;
+    },
+    update: async (value) => {
+      if (name === activity) Object.assign(metric, value);
+    },
+  })})};
+  const {record} = sermonRecorder({db, env, analyticsKey: "mock",
+    now: () => time, pageToken: () => "fixture",
+    fetchImpl: async (_, req) => {
+      sent = JSON.parse(req.body).message.text;
+      return Response.json({message_id: "ok"});
+    }});
+  await record({key: "sample", platform: "facebook", authorId: "21",
+    mediaId: "123", commentId: "123_1", createdTime: time, keyword: "GUIDE",
+    workflow: {keyword: "GUIDE", active: true, channels: ["facebook"],
+      revision: 1, since: time - 50000, kind: "link",
+      url: guideUrl, message: "Here is the booklet."}});
+  assert.equal(sent.split("\n")[1], guideUrl);
+  assert.equal(metric.keyword, "GUIDE");
+  assert.equal(metric.status, "accepted");
+  assert.equal(metric.target, undefined);
+});
 
 test("slow destination setup falls back to a direct untracked link",
     async () => {

@@ -1,5 +1,6 @@
 import {startActivity} from "./keyword-activity.js";
 import {directCandidates} from "./sermon-direct.js";
+import {readSermonReply} from "./sermon-intro.js";
 import {watchUrl} from "./sermon-latest.js";
 import {createHash, createHmac, timingSafeEqual} from "node:crypto";
 
@@ -106,6 +107,22 @@ export function sermonReceipts(payload, env) {
   return resolveReceipts(commentCandidates(payload), env);
 }
 
+// A slow optional read must not consume the send deadline. Both preparation
+// tasks run in parallel so the total wait is bounded by a single window.
+async function prepareWithinDeadline(task) {
+  let timer;
+  try {
+    const timeout = new Promise((resolve) => {
+      timer = setTimeout(resolve, 400);
+    });
+    return await Promise.race([task, timeout]);
+  } catch {
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Internal processor shared with a local operator test. No unsigned HTTP
 // endpoint is exposed. A test session allows only one attempt per platform.
 export function sermonRecorder({
@@ -128,6 +145,7 @@ export function sermonRecorder({
 
   const context = {deadline: now() + 10000, fetchImpl, env, now, claimTest,
     times: instagramTimes(fetchImpl)};
+  let sermonReply;
   async function record(match) {
     const {key, platform, mediaId, sermonUrl, workflow} = match;
     const ref = db.collection(collection).doc(key);
@@ -160,6 +178,10 @@ export function sermonRecorder({
       return;
     }
 
+    // Share one read per delivery, only after a SERMON claim succeeds.
+    if (!workflow && !sermonReply) {
+      sermonReply = prepareWithinDeadline(readSermonReply(db));
+    }
     const activity = startActivity(db, match, env, analyticsKey,
         now()).catch(() => {
       console.warn("Keyword analytics unavailable");
@@ -169,17 +191,10 @@ export function sermonRecorder({
     // preparation window, leaving time for Instagram verification and send.
     let link;
     if (env.KEYWORD_TRACK_LINKS === "true" && context.deadline - now() > 8500) {
-      let timer;
-      try {
-        const timeout = new Promise((resolve) => {
-          timer = setTimeout(resolve, 400);
-        });
-        link = (await Promise.race([activity, timeout]))?.link;
-      } finally {
-        clearTimeout(timer);
-      }
+      link = (await prepareWithinDeadline(activity))?.link;
     }
-    const reply = await sendPrivateReply(match, token, {...context, link});
+    const reply = await sendPrivateReply(match, token, {...context, link,
+      sermonIntro: workflow ? undefined : (await sermonReply)?.message});
     console.info(workflow ? "Keyword private reply" : "SERMON private reply",
         platform, reply.status, reply.code);
     await Promise.all([ref.update({reply}), activity.then((metric) => {

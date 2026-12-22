@@ -1,11 +1,11 @@
 import React,{useState} from "react";
-import {actions,templates,newWorkflow,socialChannels,selectedChannels,channelNames,smsBlock,smsBody,smsConfirmation,createSmsReply,withSmsResult,smsStatus} from "./workflows.mjs";
+import {actions,templates,newWorkflow,socialChannels,selectedChannels,channelNames,smsBlock,smsBody,smsConfirmation,createSmsReply,withSmsResult,smsStatus,hasSermonReply} from "./workflows.mjs";
 
 const stepNames = {add_to_list:"List enrollment",collect_data:"Contact collection",pushtopco:"Planning Center",
   autoresponse:"Text reply",add_a_tag:"Tagging",wait:"Delay",send_email:"Email"};
 const sermon = {keyword:"SERMON",revision:0};
 const platforms = {...socialChannels,sms:"SMS"};
-// SERMON has a permanent destination and no editable keyword document.
+// SERMON texts always point to the latest sermon, independent of the social reply.
 function SermonText({data,request,setData,setBusy,busy}) {
   const [selected,setSelected] = useState(false);
   const [result,setResult] = useState("");
@@ -33,7 +33,8 @@ function SermonText({data,request,setData,setBusy,busy}) {
 export function Library({data,open,refresh,saved,navigate,request,setData,busy,setBusy}) {
   const [search,setSearch] = useState("");
   const [channel,setChannel] = useState("");
-  const [selected,select] = useState("");
+  const [selected,select] = useState(saved?.keyword || "");
+  const replyAvailable = hasSermonReply(data.sermonReply);
   const social = new Map(data.workflows.map(w=>[w.keyword,w]));
   const texts = new Map((Array.isArray(data.sms?.rows)?data.sms.rows:[]).filter(w=>w?.keyword).map(w=>[w.keyword,w]));
   const names = Array.from(new Set(["SERMON",...social.keys(),...texts.keys(),...templates.map(t=>t.keyword)]));
@@ -70,10 +71,10 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
         const expanded = selected===word;
         const blocked = smsBlock(w || {keyword:word},data);
         const available = !w || w.kind!=="newsletter" || data.newsletterEnabled;
-        const state = isSermon ? "Sermon links" : w ?
+        const state = isSermon ? "Reply & links" : w ?
           w.smsOnly?"Not set up":w.kind==="workflow"?"Paused draft":!w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
           t?"Template":"Not set up";
-        const edit = isSermon ? "Manage sermon links" : w && !w.smsOnly ? data.canEdit?"Edit keyword":"View keyword" : "Set up social reply";
+        const edit = w && !w.smsOnly ? data.canEdit?"Edit keyword":"View keyword" : "Set up social reply";
         return <article key={word}>
           <button className="km-row" aria-expanded={expanded} onClick={()=>select(expanded?"":word)}>
             <span className="km-word"><strong>{word}</strong><small>{desc}</small></span>
@@ -85,12 +86,20 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
           {expanded && <div className="km-detail">
             <div>
               <h3>{networks.length ? channelNames(networks) : "Social reply"}</h3>
-              <p>{isSermon?"A linked clip sends its own sermon. Other requests use the latest sermon.":w && !w.smsOnly?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>
+              {isSermon ? <>
+                {replyAvailable ? <p>{data.sermonReply.message}</p> :
+                  <p className="notice">Reply unavailable. Refresh the keyword list to try again.</p>}
+                <small>Linked Reels send their own sermon. Other requests use the latest sermon.</small>
+              </> : <p>{w && !w.smsOnly?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>}
               {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
               {!isSermon && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
               <div className="km-buttons">
-                {(isSermon || (w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
-                  <button className="km-action" onClick={()=>isSermon?navigate("sermons"):open(w||newWorkflow(word))}>{edit}</button>}
+                {isSermon ? <>
+                  {replyAvailable && <button className="km-action" onClick={()=>open({...data.sermonReply,keyword:word})}>
+                    {data.canEdit===true?"Edit SERMON reply":"View SERMON reply"}</button>}
+                  <button className="km-action" onClick={()=>navigate("sermons")}>Manage sermon links</button>
+                </> : ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
+                  <button className="km-action" onClick={()=>open(w||newWorkflow(word))}>{edit}</button>}
                 <button className="text" onClick={()=>navigate("analytics",word)}>View analytics →</button>
               </div>
             </div>

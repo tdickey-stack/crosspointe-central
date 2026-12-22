@@ -259,7 +259,9 @@ function Editor({user}) {
     <header><div className="container nav">
       <div className="brand"><img src="/favicon.svg" alt=""/>CrossPointe Central</div>
       <a href="/planner"><Icon name="back"/>Planner</a>
-      <button className="text signout" onClick={() => window.firebase.auth().signOut()}>Sign out</button>
+      <button className="text signout" onClick={() => {
+        if (!editing || confirm("Discard unsaved keyword changes and sign out?")) window.firebase.auth().signOut();
+      }}>Sign out</button>
     </div></header>
     <main className="container">
       <div className="title"><h1>Keyword Manager</h1></div>

@@ -1,3 +1,7 @@
+import {
+  applyThumbnail, createThumbnailAdmin,
+} from "./livestream-thumbnail/settings.js";
+import {thumbnailToken} from "./livestream-thumbnail/oauth.js";
 import {buildCentralGmailRawMessage_} from "./helpers/gmail-message.js";
 import {createApprovalsService} from "./approvals/service.js";
 import {createApprovalsAccessService} from "./approvals/access.js";
@@ -2334,6 +2338,37 @@ export const approvalCleanupScheduled = onSchedule({
   const runtime = getApprovalsRuntime_();
   await runtime.media.cleanup();
   await runtime.access.cleanup();
+});
+
+export const livestreamThumbnailAdmin = onRequest({
+  region: "us-central1", invoker: "public", memory: "512MiB",
+}, createThumbnailAdmin({
+  db: firestore,
+  authorize: thumbnailToken,
+  actorFor: async (request) => {
+    const actor = await verifyCentralAdminRequest_(request);
+    return {
+      uid: actor.uid,
+      live: !process.env.FUNCTIONS_EMULATOR &&
+        getCentralDataEnvironment_(request) === CENTRAL_DATA_ENVIRONMENT_LIVE,
+      permission: isAllowedCentralAdminEmail_(actor.email) ?
+        getManagedAdminSectionPermission_(
+            actor.userData.pageAccess || {}, "settings",
+        ) : "none",
+    };
+  },
+}));
+
+export const livestreamThumbnailScheduled = onSchedule({
+  region: "us-central1", schedule: "* 8-11 * * 0", timeZone: "America/Chicago",
+  maxInstances: 1, timeoutSeconds: 55, retryCount: 0,
+}, async () => {
+  if (process.env.FUNCTIONS_EMULATOR) return;
+  try {
+    await applyThumbnail({db: firestore, authorize: thumbnailToken});
+  } catch {
+    throw new Error("YouTube thumbnail sync failed. Check upload access.");
+  }
 });
 
 export const keywordWorkflowsAdmin = onRequest({

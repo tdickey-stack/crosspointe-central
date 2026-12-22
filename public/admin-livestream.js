@@ -1,0 +1,127 @@
+function readImage(file) {
+  if (!["image/jpeg", "image/png"].includes(file.type) || file.size > 2097152) {
+    throw new Error("Choose a JPG or PNG up to 2 MB.");
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read the image."));
+    reader.onload = () => resolve(reader.result);
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function mountLivestream(root, admin, request) {
+  let saved = await request();
+  const editable = admin && saved.live;
+  root.innerHTML = `
+    <h3>YouTube thumbnail</h3>
+    <form>
+      <fieldset>
+        <div class="livestream-column">
+          <img alt="Sunday service thumbnail preview" width="1920" height="1080">
+          <div class="central-admin-action-row">
+            <button type="button" class="central-admin-link-button is-secondary" data-choose>Choose image</button>
+            <input type="file" accept="image/jpeg,image/png" hidden>
+            <button type="button" class="central-admin-link-button is-secondary" data-reset>Restore original</button>
+          </div>
+          <p>16:9 JPG or PNG, at least 1280 × 720, up to 2 MB.</p>
+        </div>
+        <div class="livestream-column">
+          <label class="livestream-toggle">
+            <input type="checkbox"> Apply automatically on Sundays
+          </label>
+          <p>Central checks YouTube every minute around the 9:00 and 10:30 a.m. services.
+            Public streams must match a title below and start within 15 minutes of either service (Central time).</p>
+          <label class="central-admin-field">Sunday livestream title
+            <input type="text" maxlength="100" autocomplete="off">
+          </label>
+          <label class="central-admin-field">Second title, if different
+            <input type="text" maxlength="100" autocomplete="off">
+          </label>
+          <p>Copy the exact titles from Resi. Central leaves the titles unchanged.</p>
+          <div class="central-admin-action-row">
+            <button type="submit" class="central-admin-link-button is-primary">Save settings</button>
+          </div>
+        </div>
+      </fieldset>
+      <p role="status" aria-live="polite"></p>
+    </form>`;
+  const find = (selector) => root.querySelector(selector);
+  const form = find("form");
+  const fields = find("fieldset");
+  const file = find('[type="file"]');
+  const enabled = find('[type="checkbox"]');
+  const titles = [...root.querySelectorAll('[type="text"]')];
+  const status = find('[role="status"]');
+  const preview = find("img");
+  const reset = find("[data-reset]");
+  let image;
+
+  function display() {
+    image = undefined;
+    preview.src = saved.preview;
+    reset.disabled = !saved.original;
+    enabled.checked = saved.enabled;
+    titles.forEach((field, index) => field.value = saved.titles[index] || "");
+  }
+  display();
+  if (!editable) {
+    fields.disabled = true;
+    status.textContent = admin ? "Open the live site to make changes." :
+      "Only Settings administrators can change the thumbnail.";
+    return;
+  }
+  find("[data-choose]").onclick = () => file.click();
+  file.onchange = async () => {
+    const selected = file.files[0];
+    if (!selected) return;
+    fields.disabled = true;
+    try {
+      const data = await readImage(selected);
+      const check = new Image();
+      check.src = data;
+      await check.decode();
+      if (check.naturalWidth < 1280 || check.naturalWidth * 9 !== check.naturalHeight * 16) {
+        throw new Error("Choose a 16:9 image at least 1280 × 720.");
+      }
+      image = data;
+      preview.src = data;
+      reset.disabled = false;
+      status.textContent = "Preview updated. Save to use this image.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      file.value = "";
+      fields.disabled = false;
+    }
+  };
+  reset.onclick = () => {
+    image = null;
+    preview.src = saved.original || saved.preview;
+    reset.disabled = true;
+    status.textContent = "Save to restore the original worship photo.";
+  };
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (fields.disabled) return;
+    const values = titles.map((field) => field.value.trim()).filter(Boolean);
+    if (enabled.checked && !values.length) {
+      status.textContent = "Enter your Sunday title to enable automatic uploads.";
+      titles[0].focus();
+      return;
+    }
+    fields.disabled = true;
+    status.textContent = "Saving…";
+    try {
+      saved = await request({revision: saved.revision, enabled: enabled.checked,
+        titles: values, image});
+      display();
+      status.textContent = saved.enabled ?
+        "Saved. Automatic uploads are on." : "Saved. Automatic uploads are off.";
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      fields.disabled = false;
+    }
+  };
+}

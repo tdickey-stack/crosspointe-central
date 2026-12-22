@@ -94,6 +94,8 @@ have equivalent persisted draft collections.
 | `centralAdmin/root/changeRequests/{requestId}` | Pending content approval requests |
 | `centralAdmin/root/auditLog/{logId}` | Publish and approval audit entries |
 | `centralAdmin/root/pages/{pageId}` | Reserved/readable admin page records |
+| `centralAdmin/root/livestreamSettings/youtube` | Server-only Sunday title filters, enabled state, revision, editor and optional JPEG bytes |
+| `centralAdmin/root/livestreamSettings/youtube/uploads/{videoId}` | Server-only thumbnail upload lease, attempts and completion |
 | `centralAdmin/root/roles/{roleId}` | Reserved/readable role records |
 | `centralAdmin/root/public/whatsNew` | Admin What's New fallback document |
 | `centralAdmin/root/public/bulletinMode` | Private Bulletin Mode giving figures and print overrides |

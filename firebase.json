@@ -929,6 +929,10 @@
         }
       },
       {
+        "source": "/api/admin/livestream-thumbnail",
+        "function": {"functionId": "livestreamThumbnailAdmin", "region": "us-central1", "pinTag": false}
+      },
+      {
         "source": "/api/admin/keyword-workflows",
         "function": {"functionId": "keywordWorkflowsAdmin", "region": "us-central1", "pinTag": false}
       },

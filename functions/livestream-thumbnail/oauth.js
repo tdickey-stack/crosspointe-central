@@ -1,3 +1,5 @@
+import {explainInvalidSecret} from "./secret-diagnostic.js";
+
 // Read on demand so a missing grant never blocks unrelated deployments.
 async function credentials() {
   const {GoogleAuth} = await import("google-auth-library");
@@ -12,12 +14,21 @@ async function credentials() {
     timeout: 5000, retry: false,
   });
   const bytes = Buffer.from(result.data.payload.data, "base64");
-  return JSON.parse(bytes.toString("utf8"));
+  return parseThumbnailSecret(bytes.toString("utf8"));
 }
 
 // Only fixed, local guidance may cross the admin API boundary. Transport,
 // Secret Manager, and Google OAuth errors can include credential material.
 class AccessProblem extends Error {}
+
+export function parseThumbnailSecret(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Never propagate the parser error. It can quote the credential itself.
+    throw new AccessProblem(explainInvalidSecret(text));
+  }
+}
 
 export function accessGuidance(error) {
   return error instanceof AccessProblem ? error.message :
@@ -29,6 +40,7 @@ async function readGrant(read) {
   try {
     grant = await read();
   } catch (error) {
+    if (error instanceof AccessProblem) throw error;
     if (error instanceof SyntaxError) {
       throw new AccessProblem("The thumbnail secret is not valid JSON. " +
           "Check the latest version in Secret Manager.");

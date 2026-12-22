@@ -1370,12 +1370,28 @@ test("CrossPointe 2027 accepts legacy saves and upgrades without losing earlier 
   }
 });
 
-test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects invalid collection writes", async () => {
+test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects invalid collection writes", {timeout: 90_000}, async () => {
   const context = environment.authenticatedContext("owner");
   const firestore = context.firestore();
   const storage = context.storage();
   const user = {uid: "owner"};
-  const cloud = createStudioCloud({auth: {}, firestore, storage, user});
+  // firebase-tools 15.22.4 parses each Storage rules stdout chunk as one
+  // response. Two simultaneous image lookups can be combined and dropped,
+  // leaving CI waiting forever. Queue only this fixture's URL reads. Each
+  // lookup still goes through the real emulator under the caller's identity.
+  let pending = Promise.resolve();
+  function imageReader(bucket) {
+    return {
+      ref: (path) => ({
+        getDownloadURL() {
+          const read = pending.then(() => bucket.ref(path).getDownloadURL());
+          pending = read.catch(() => {});
+          return read;
+        },
+      }),
+    };
+  }
+  const cloud = createStudioCloud({auth: {}, firestore, storage: imageReader(storage), user});
   const previousWindow = globalThis.window;
   globalThis.window = {firebase};
   try {
@@ -1414,7 +1430,8 @@ test("CrossPointe 2027 saves all card edits, copies inactive uploads and rejects
     await acceptStudioShare(server, "member", await issueShare(id, {ownerUid: user.uid}));
     const member = environment.authenticatedContext("member");
     const shared = createStudioCloud({
-      auth: {}, firestore: member.firestore(), storage: member.storage(), user: {uid: "member"},
+      auth: {}, firestore: member.firestore(),
+      storage: imageReader(member.storage()), user: {uid: "member"},
     });
     const draft = await shared.loadProject(id);
     assert.equal(draft.content.cards[19].backgroundImage, alternateUrl);

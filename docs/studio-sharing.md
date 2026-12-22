@@ -46,9 +46,9 @@ both lists from the transaction's current read. Project copies start private.
 ## First release order
 
 Production has completed this transition. Follow these steps for any other
-environment still using the previous sharing model. The full and preview
-workflows can both publish Storage rules. Deploying an older branch could
-restore the original access gap. Routine workflows do not run the separate
+environment still using the previous sharing model. Only the full production
+workflow publishes Storage rules. Re-running an old workflow could restore
+the original access gap. Routine workflows do not run the separate
 read-only check automatically.
 
 1. Review the Studio changes separately from other audit changes in the same

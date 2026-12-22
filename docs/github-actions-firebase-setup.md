@@ -1,20 +1,37 @@
-# GitHub To Firebase Auto-Deploy Setup
+# GitHub Actions and Firebase deployments
 
-This project already includes a live deploy workflow at:
+| Workflow | `main` | `dev` |
+| --- | --- | --- |
+| [Deploy Firebase](../.github/workflows/firebase-deploy.yml) on push or manual dispatch | Live Hosting, Functions, Firestore and Storage | Hosting preview only |
+| [Deploy Firebase Hosting](../.github/workflows/firebase-hosting-deploy.yml) on manual dispatch | Live Hosting only | Hosting preview only |
 
-- `.github/workflows/firebase-deploy.yml`
+A push to `main` whose head commit message starts with `Deploy Next Steps pilot`
+runs the targeted pilot job instead. It deploys two Functions and skips Hosting.
+The two workflows share a queue for each channel. A preview cannot replace a
+pending production run in the [GitHub concurrency queue](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency).
 
-It deploys when:
+## Preview scope
 
-- you push to `main`
-- you manually run the workflow from the GitHub Actions tab
+Both preview paths build and test before cloud authentication. The
+[configuration script](../scripts/prepare-dev-preview.mjs) generates
+`.firebase.dev.generated.json` from the static Hosting settings. It rejects
+additional sites, frameworks, deployment hooks and pinned backend rewrites.
+[Firebase can deploy pinned Functions with Hosting](https://firebase.google.com/docs/hosting/full-config#rewrite-functions).
+The command fixes the channel to `dev` with a 30-day expiry and disables
+Firebase Auth domain synchronization with `--no-authorized-domains`.
+
+**The preview uses the [real project backend](https://firebase.google.com/docs/hosting/test-preview-deploy#preview-channels).**
+Signed-in edits, messages and integrations can affect production. Test writes
+with the local emulators. The guard covers these workflows. It does not restrict
+the shared service account's IAM permissions or direct Firebase CLI commands.
+Use a fresh run from the updated branch. Re-running an older workflow can
+execute its original backend deployment steps.
 
 ## What You Need
 
-Before this will work, GitHub must have two repository secrets:
-
-- `FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL`
-- `FIREBASE_FUNCTIONS_ENV`
+Both workflows use `FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL`.
+Only production backend releases read `FIREBASE_FUNCTIONS_ENV`.
+The retired `FIREBASE_FUNCTIONS_ENV_DEV` secret has no effect.
 
 ## Secret 1: Firebase Service Account JSON
 
@@ -28,14 +45,8 @@ This is the full JSON key for a Google Cloud service account that can deploy the
 3. Name it something clear like:
    - `github-actions-deploy`
 4. Click `Create and continue`.
-5. Grant it a role.
-
-For the first pass, the most reliable option is:
-
-- `Editor`
-
-This is broader than ideal, but it is the fastest way to get the existing workflow working for Hosting, Functions, and Firestore deploys together. After everything is stable, you can tighten the permissions later.
-
+5. Grant only the permissions needed for the intended release. Review the
+   operations in the selected workflow with the project administrator.
 6. Click `Continue`.
 7. Skip the optional user access step unless you specifically need it.
 8. Click `Done`.
@@ -115,37 +126,18 @@ Then add these two repository secrets.
 3. Value: paste the exact full contents of `functions/.env`.
 4. Click `Add secret`.
 
-## Test The Workflow
+## Verify a preview
 
-Once both secrets are added, you can test the deploy in one of two ways.
-
-### Option A: Run It Manually
-
-1. Open:
-   - `https://github.com/tdickey-stack/crosspointe-central/actions`
-2. Click `Deploy Firebase`.
-3. Click `Run workflow`.
-4. Leave the branch on `main`.
-5. Click the green `Run workflow` button.
-
-### Option B: Push A Small Commit
-
-Any push to `main` will trigger the workflow.
-
-For example:
-
-```bash
-git commit --allow-empty -m "Test GitHub Actions deploy"
-git push
-```
-
-## What Success Looks Like
-
-The workflow should complete these steps successfully:
-
-- `Write Functions environment file`
-- `Authenticate to Google Cloud`
-- `Deploy live Firebase project`
+1. After installing the locked dependencies, run
+   `node --test test/firebase-preview.test.mjs`. This performs no deployment.
+2. For an intended preview, select `dev` in [Actions](https://github.com/tdickey-stack/crosspointe-central/actions)
+   or push the reviewed commit to `dev`. Confirm only the preview path ran.
+3. Verify the dev channel release and its files. Compare live Hosting,
+   Function revisions, Firestore indexes and rules, Storage rules and Auth
+   domains with their pre-release values.
+4. If Firebase recreates an expired channel, check the new hostname against
+   authorized domains before relying on sign-in. Review any domain change
+   separately with the project administrator.
 
 ## If It Fails
 
@@ -162,7 +154,7 @@ Usually means the service account JSON was pasted incorrectly, or the downloaded
 
 ### Failure: permission denied during deploy
 
-Usually means the service account role is too limited. If you tried to use a narrower role set, temporarily switch to `Editor` to confirm the workflow path works end to end.
+Identify the failing operation and review the required permission with the project administrator. A preview should never require backend deployment permissions.
 
 ### Failure: functions config or runtime error
 

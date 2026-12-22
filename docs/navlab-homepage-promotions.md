@@ -92,9 +92,8 @@ priority/overlap, pausing all schedules to restore automatic defaults, and a
 mixed scheduled/automatic public Home. Physical phone and real production-origin
 OAuth verification remain separate.
 
-Release wiring includes the new admin endpoint plus `centralData` in the dev
-function deployment allowlist, and focused unit/emulator checks in both CI jobs.
-Dev and main share backend services; deploys must remain serialized.
+Both branches run focused unit and emulator checks. Only main deploys the
+admin endpoint and `centralData`. The dev preview uses those live services.
 
 ### October 9 public-navigation integration
 
@@ -384,9 +383,8 @@ Hosting-only configuration listening on `0.0.0.0:5015`; if present:
 
 This local config is not committed. The lab is also available through the normal
 Firebase dev Hosting preview after a successful `dev` workflow. Pushing `dev`
-triggers `.github/workflows/firebase-deploy.yml`; it deploys a preview channel and
-some shared backend endpoints/rules. A successful push alone is not proof of a
-successful deployment. Main has not been merged or intentionally released here.
+triggers the Hosting preview in `.github/workflows/firebase-deploy.yml`.
+Check the workflow result and served files before sharing the preview.
 
 The earlier phone test used a temporary port-80 proxy to the Hosting emulator
 because the phone could not connect directly to port 5015. That proxy is also

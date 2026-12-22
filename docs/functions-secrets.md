@@ -229,8 +229,8 @@ After the deployed functions are verified:
 
 - Remove all migrated secrets plus the two retired Google Sheet settings from
   `functions/.env`.
-- Update `FIREBASE_FUNCTIONS_ENV` and `FIREBASE_FUNCTIONS_ENV_DEV` in GitHub so
-  they contain only the non-sensitive settings from `functions/.env`.
+- Keep only non-sensitive settings in `FIREBASE_FUNCTIONS_ENV` on GitHub.
+  The dev Hosting preview reads no Functions environment file.
 - Remove old one-time-secret links, notes, downloads, and messages containing
   credentials where possible.
 - Keep only the current local developer credentials in `.secret.local`.

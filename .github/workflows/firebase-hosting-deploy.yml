@@ -4,7 +4,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: firebase-crosspointe-central
+  # Serialize each channel across both workflows. A preview must never
+  # replace a pending production deployment in GitHub's concurrency queue.
+  group: ${{ github.ref == 'refs/heads/main' && 'firebase-crosspointe-central' || 'firebase-crosspointe-central-preview' }}
   cancel-in-progress: false
 
 permissions:
@@ -42,6 +44,10 @@ jobs:
 
       - name: Install web dependencies
         run: pnpm install --frozen-lockfile
+
+      # Reporting tests import htmlparser2 and google-auth-library from functions/.
+      - name: Install Functions dependencies
+        run: npm ci --prefix functions
 
       - name: Install Studio Functions dependencies
         run: npm ci --prefix studio-functions
@@ -91,6 +97,14 @@ jobs:
       - name: Validate hosted What's New JSON
         run: node -e "JSON.parse(require('fs').readFileSync('public/content/whats-new.json', 'utf8'))"
 
+      - name: Verify preview deployment boundaries
+        if: github.ref == 'refs/heads/dev'
+        run: node --test test/firebase-preview.test.mjs
+
+      - name: Prepare dev Hosting configuration
+        if: github.ref == 'refs/heads/dev'
+        run: node scripts/prepare-dev-preview.mjs
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
@@ -100,9 +114,12 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only hosting --non-interactive
 
-      - name: Deploy preview Hosting channel
+      - name: Deploy dev Hosting preview
         if: github.ref == 'refs/heads/dev'
-        run: ./node_modules/.bin/firebase hosting:channel:deploy dev --project crosspointe-central --expires 30d --non-interactive
+        run: >-
+          ./node_modules/.bin/firebase hosting:channel:deploy dev
+          --config .firebase.dev.generated.json --project crosspointe-central
+          --expires 30d --no-authorized-domains --non-interactive
 
   unsupported-branch:
     if: github.ref != 'refs/heads/main' && github.ref != 'refs/heads/dev'

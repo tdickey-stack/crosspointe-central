@@ -8,10 +8,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # Both branches deploy to the same Firebase project. Serialize them so a
-  # preview deploy cannot update Cloud Run services while a live deploy is
-  # finalizing pinned Hosting rewrites.
-  group: firebase-crosspointe-central
+  # Serialize each channel across both workflows. A preview must never
+  # replace a pending production deployment in GitHub's concurrency queue.
+  group: ${{ github.ref == 'refs/heads/main' && 'firebase-crosspointe-central' || 'firebase-crosspointe-central-preview' }}
   cancel-in-progress: false
 
 permissions:
@@ -405,45 +404,19 @@ jobs:
       - name: Test Change Request security rules
         run: pnpm run test:change-request-rules
 
-      - name: Write Functions environment file
-        env:
-          FIREBASE_FUNCTIONS_ENV: ${{ secrets.FIREBASE_FUNCTIONS_ENV }}
-          FIREBASE_FUNCTIONS_ENV_DEV: ${{ secrets.FIREBASE_FUNCTIONS_ENV_DEV }}
-        run: |
-          CONTENT="$FIREBASE_FUNCTIONS_ENV"
-          if [ -n "$FIREBASE_FUNCTIONS_ENV_DEV" ]; then
-            CONTENT="$FIREBASE_FUNCTIONS_ENV_DEV"
-          fi
-          printf '%s' "$CONTENT" > functions/.env
+      - name: Verify preview deployment boundaries
+        run: node --test test/firebase-preview.test.mjs
 
-      - name: Configure shared Next Steps pilot
-        env:
-          NEXT_STEPS_PILOT_PHONE_SHA256: ${{ vars.NEXT_STEPS_PILOT_PHONE_SHA256 }}
-        run: node scripts/prepare-next-steps-pilot.mjs
-
-      # Dev and main update the same Approvals backend. Keep its canonical
-      # delivery mode and return links stable across either deployment.
-      - name: Configure shared Approvals delivery
-        run: node scripts/prepare-approvals-release.mjs --write
+      - name: Prepare dev Hosting configuration
+        run: node scripts/prepare-dev-preview.mjs
 
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v3
         with:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_CROSSPOINTE_CENTRAL }}
 
-      - name: Preserve deployed Creative reporting source settings
-        run: node functions/scripts/prepare-creative-release.mjs
-
-      - name: Deploy shared Firestore and Storage rules
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only firestore:rules,firestore:indexes,storage --non-interactive
-
-      # Explicitly accept retries for these idempotent outbox triggers only.
-      # Keep --force away from broad deploys and function deletions.
-      - name: Deploy notification triggers with retries
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:plannerRequestCreated,functions:approvalNotificationCreated --force --non-interactive
-
-      - name: Deploy unpinned Dev endpoints
-        run: ./node_modules/.bin/firebase deploy --project crosspointe-central --only functions:centralReportingApi,functions:centralApprovalsApi,functions:approvalNotificationDispatchScheduled,functions:approvalMediaProcessScheduled,functions:approvalCleanupScheduled,functions:centralData,functions:homePromotionsAdmin,functions:centralLivestreamPresence,functions:centralLivestreamPresenceCleanup,functions:centralEmbedsAdmin,functions:centralEmbedPublic,functions:centralGroupsPublic,functions:bulletinMode,functions:studioPlanningCenterEvents,functions:wayfinderAlphaAccess,functions:wayfinderAlphaSettings,functions:centralPushSubscription,functions:centralPushSend,functions:centralPushSchedule,functions:centralPushDispatchScheduled,functions:sendPlannerBrief,functions:planningCenterPlannerWebhook,functions:plannerRequestCreated,functions:plannerRequestReminderScheduled,functions:plannerRequestNotificationDispatchScheduled,functions:shareServeNeedInterest,functions:submitChangeRequest,functions:changeRequestPumbleStatus,functions:changeRequestPumbleOAuthStart,functions:changeRequestPumbleOAuthCallback,functions:changeRequestPumbleOAuthComplete,functions:changeRequestPumbleDisconnect,functions:changeRequestNotificationPreferences,functions:changeRequestNotificationEventCreated,functions:changeRequestNotificationDispatchScheduled,functions:changeRequestReminderScheduled,functions:changeRequestNotificationCleanupScheduled --non-interactive
-
-      - name: Deploy Firebase preview channel
-        run: ./node_modules/.bin/firebase hosting:channel:deploy dev --project crosspointe-central --expires 30d --non-interactive
+      - name: Deploy dev Hosting preview
+        run: >-
+          ./node_modules/.bin/firebase hosting:channel:deploy dev
+          --config .firebase.dev.generated.json --project crosspointe-central
+          --expires 30d --no-authorized-domains --non-interactive

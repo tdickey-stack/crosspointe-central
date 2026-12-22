@@ -48,6 +48,9 @@ importers:
       react-dom:
         specifier: 19.1.0
         version: 19.1.0(react@19.1.0)
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
 
   studio-functions:
     dependencies:

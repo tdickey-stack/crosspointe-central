@@ -58,7 +58,8 @@
     "firebase-tools": "^15.22.4",
     "pdfjs-dist": "^6.5.438",
     "react": "19.1.0",
-    "react-dom": "19.1.0"
+    "react-dom": "19.1.0",
+    "yaml": "2.9.0"
   },
   "dependencies": {
     "@fullcalendar/react": "^7.0.2",

@@ -53,7 +53,6 @@ and let the normal deployment complete. Verify the served config and a fresh
 production visit are normal; do not revert the whole public shell. Refreshed
 pages pick up this change; already-open sessions retain their mode until reload.
 
-The existing dev workflow also redeploys shared backend endpoints/schema. This
-change adds no backend or schema modifications and starts from current main;
-workflow concurrency serializes deployments. Confirm workflow completion and
-served asset/config matches before reporting a production release.
+The dev workflow publishes only the Hosting preview. It uses existing live
+endpoints. Confirm the main workflow completed and the live site serves
+the intended assets and configuration before reporting a production release.

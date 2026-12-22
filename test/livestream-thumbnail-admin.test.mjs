@@ -7,7 +7,7 @@ async function screen(admin = true, live = true, respond) {
   const titles = [{}, {}];
   const controls = {};
   const root = {
-    querySelector: (key) => controls[key] ??= {},
+    querySelector: (key) => controls[key] ??= {focus() {}},
     querySelectorAll: () => titles,
   };
   const changes = [];
@@ -64,7 +64,7 @@ test("connection checks preserve edits and failed authorization shows a saved, d
     if (payload.action) return {verified: true};
     return {...initial, ...payload, revision: "new", enabled: false, warning: "Check the client."};
   });
-  const status = controls['[role="status"]'];
+  const status = controls["[data-save-result]"];
   const enable = controls['[type="checkbox"]'];
   enable.checked = true;
   titles[0].value = "Sunday morning";
@@ -78,4 +78,62 @@ test("connection checks preserve edits and failed authorization shows a saved, d
   assert.equal(titles[0].value, "Sunday morning");
   assert.match(status.textContent, /Saved.*off.*Check the client/);
   assert.equal(controls.fieldset.disabled, false);
+});
+
+test("Test Thumbnail shows the exact stream, allows cancel and requires a separate confirmation", async () => {
+  const target = {videoId: "private1234", title: "<test> & rehearsal"};
+  const {controls, changes, titles} = await screen(true, true, (payload) =>
+    payload.action === "findPrivate" ? target : {uploaded: true, videoId: target.videoId});
+  const discover = controls["[data-test]"].onclick;
+  const confirm = controls["[data-upload]"].onclick;
+  const panel = controls["[data-test-panel]"];
+  titles[0].value = "Unsaved service title";
+  await confirm();
+  assert.equal(changes.length, 0);
+  await discover();
+  assert.equal(panel.hidden, false);
+  assert.equal(controls["[data-test-title]"].textContent, target.title);
+  assert.equal(controls["[data-studio]"].href, "https://studio.youtube.com/video/private1234/edit");
+  assert.deepEqual(changes, [{action: "findPrivate", revision: "first"}]);
+  controls["[data-cancel]"].onclick();
+  assert.equal(panel.hidden, true);
+  await confirm();
+  assert.equal(changes.length, 1);
+  await discover();
+  await Promise.all([confirm(), confirm()]);
+  assert.equal(changes.length, 3);
+  assert.deepEqual(changes[2], {action: "testThumbnail", revision: "first", ...target});
+  assert.equal(titles[0].value, "Unsaved service title");
+  assert.equal(panel.hidden, true);
+  assert.match(controls["[data-test-result]"].textContent, /uploaded/);
+});
+
+test("unsaved images block testing and failed lookups cannot reuse earlier targets", async () => {
+  let first = true;
+  const {controls, changes} = await screen(true, true, () => {
+    if (!first) throw new Error("No private stream is live.");
+    first = false;
+    return {videoId: "private1234", title: "Test"};
+  });
+  const find = controls["[data-test]"].onclick;
+  const confirm = controls["[data-upload]"].onclick;
+  await find();
+  await find();
+  await confirm();
+  assert.equal(changes.length, 2);
+  assert.match(controls["[data-test-result]"].textContent, /No private/);
+  assert.equal(controls["[data-test-panel]"].hidden, true);
+  controls["[data-reset]"].onclick();
+  await find();
+  assert.match(controls["[data-test-result]"].textContent, /Save the new image/);
+  assert.equal(changes.length, 2);
+  assert.equal(controls.fieldset.disabled, false);
+});
+
+test("read-only and preview pages have no private testing handlers", async () => {
+  for (const args of [[false, true], [true, false]]) {
+    const {controls} = await screen(...args);
+    assert.equal(controls["[data-test]"]?.onclick, undefined);
+    assert.equal(controls["[data-upload]"]?.onclick, undefined);
+  }
 });

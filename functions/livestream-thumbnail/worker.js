@@ -60,6 +60,24 @@ async function youtube(fetchImpl, accessToken, path, image) {
   throw new Error(`YouTube ${operation} failed (HTTP ${response.status})`);
 }
 
+export async function activeBroadcasts(accessToken, fetchImpl = fetch) {
+  const list = await youtube(fetchImpl, accessToken,
+      "/youtube/v3/liveBroadcasts?part=id,snippet,status" +
+      "&broadcastStatus=active&broadcastType=all&maxResults=50");
+  if (!Array.isArray(list?.items)) {
+    throw new Error("Invalid YouTube broadcast list");
+  }
+  return list;
+}
+
+export async function uploadThumbnail(accessToken, videoId, image,
+    fetchImpl = fetch) {
+  const id = encodeURIComponent(videoId);
+  await youtube(fetchImpl, accessToken,
+      `/upload/youtube/v3/thumbnails/set?videoId=${id}` +
+      "&uploadType=media", image);
+}
+
 export async function runThumbnailJob({
   now, channelId, titles, accessToken, image, claim, finish, fetchImpl = fetch,
 }) {
@@ -70,12 +88,7 @@ export async function runThumbnailJob({
     throw new Error("Incomplete thumbnail configuration");
   }
 
-  const list = await youtube(fetchImpl, accessToken,
-      "/youtube/v3/liveBroadcasts?part=id,snippet,status" +
-      "&broadcastStatus=active&broadcastType=all&maxResults=50");
-  if (!Array.isArray(list?.items)) {
-    throw new Error("Invalid YouTube broadcast list");
-  }
+  const list = await activeBroadcasts(accessToken, fetchImpl);
   // Never select a broadcast from an incomplete result set.
   if (list.nextPageToken) return "ambiguous";
   const candidates = list.items.filter((item) =>
@@ -91,9 +104,7 @@ export async function runThumbnailJob({
 
   let success = false;
   try {
-    await youtube(fetchImpl, accessToken,
-        `/upload/youtube/v3/thumbnails/set?videoId=${videoId}` +
-        "&uploadType=media", image);
+    await uploadThumbnail(accessToken, videoId, image, fetchImpl);
     success = true;
     return "uploaded";
   } finally {

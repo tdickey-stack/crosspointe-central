@@ -3,7 +3,7 @@ import {readFile} from "node:fs/promises";
 import test from "node:test";
 import {mountLivestream} from "../public/admin-livestream.js";
 
-async function screen(admin = true, live = true) {
+async function screen(admin = true, live = true, respond) {
   const titles = [{}, {}];
   const controls = {};
   const root = {
@@ -15,6 +15,7 @@ async function screen(admin = true, live = true) {
   await mountLivestream(root, admin, async (payload) => {
     if (!payload) return initial;
     changes.push(payload);
+    if (respond) return respond(payload, initial);
     return {...initial, ...payload, revision: "second"};
   });
   return {titles, controls, changes};
@@ -56,4 +57,25 @@ test("Central Admin and Hosting use the same endpoint", async () => {
     entry.function?.functionId === "livestreamThumbnailAdmin");
   assert.ok(source.includes('fetch("' + rewrite.source + '"'));
   assert.ok(source.includes('route: "/admin/settings/livestream"'));
+});
+
+test("connection checks preserve edits and failed authorization shows a saved, disabled draft", async () => {
+  const {controls, changes, titles} = await screen(true, true, (payload, initial) => {
+    if (payload.action) return {verified: true};
+    return {...initial, ...payload, revision: "new", enabled: false, warning: "Check the client."};
+  });
+  const status = controls['[role="status"]'];
+  const enable = controls['[type="checkbox"]'];
+  enable.checked = true;
+  titles[0].value = "Sunday morning";
+  await controls["[data-check]"].onclick();
+  assert.deepEqual(changes, [{action: "check"}]);
+  assert.match(status.textContent, /Verified/);
+  assert.equal(titles[0].value, "Sunday morning");
+  assert.equal(enable.checked, true);
+  await controls.form.onsubmit({preventDefault() {}});
+  assert.equal(enable.checked, false);
+  assert.equal(titles[0].value, "Sunday morning");
+  assert.match(status.textContent, /Saved.*off.*Check the client/);
+  assert.equal(controls.fieldset.disabled, false);
 });

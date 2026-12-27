@@ -69,7 +69,7 @@ const modules = {react:React, "./domain.mjs":domain, "./scheduled.mjs":schedules
 const module = {exports:{}};
 new Function("module", "require", code)(module, id => modules[id]);
 
-test("scheduled link UI explains the match, shows both statuses and requires a YouTube selection", () => {
+test("the manual disclosure counts saved links, explains matching and requires a YouTube selection", () => {
   const future = new Date(Date.now() + 3_600_000).toISOString();
   const past = new Date(Date.now() - 3_600_000).toISOString();
   const plans = [
@@ -77,9 +77,10 @@ test("scheduled link UI explains the match, shows both statuses and requires a Y
     {id:"2", platform:"instagram", scheduledAt:past, videoId, caption, title:"Earlier video"},
   ];
   const render = selected => renderToStaticMarkup(React.createElement(module.exports.ScheduledLinks, {
-    visible:true, plans, selected, showForm:true,
+    visible:true, plans, selected,
   }));
   const html = render({videoId, title:"Selected Short", scheduledAt:future});
+  assert.match(html, /^<details class="schedule-fallback"><summary>Manual caption and time<small>2 saved<\/small>/);
   assert.match(html, /Schedule or publish the Reel in Meta\. Central schedules only the link\./);
   assert.match(html, /Early comments won’t receive a link while YouTube is private/);
   assert.match(html, /Expected Reel publish date and time \(Central\)/);
@@ -89,4 +90,49 @@ test("scheduled link UI explains the match, shows both statuses and requires a Y
   assert.match(html, /Facebook.*Pending.*Cancel link for Facebook Reel for Future video/s);
   assert.match(html, /<button class="primary">Save scheduled link/);
   assert.match(render(null), /<button class="primary" disabled="">Save scheduled link/);
+});
+
+const main = readFileSync(new URL("../src/sermon-links/main.jsx", import.meta.url), "utf8");
+const {code:mainCode} = transformSync(main + "\nexport {ClipRow};", {loader:"jsx", format:"cjs"});
+const mainModule = {exports:{}};
+const mainImports = {...modules,
+  "react-dom/client":{createRoot:() => ({render:() => {}})},
+  "./Analytics.jsx":{}, "./Keywords.jsx":{}, "./ScheduledLinks.jsx":module.exports, "./style.css":{},
+};
+new Function("module", "require", "document", mainCode)(
+  mainModule, id => mainImports[id], {getElementById:() => null},
+);
+const reel = {
+  platform:"facebook", mediaId:"101_202", caption:"Sunday Reel caption #CrossPointe",
+  url:"https://www.facebook.com/reel/123", thumbnail:"https://example.test/reel.jpg",
+  publishedAt:"", scheduledAt:"2030-06-02T14:15:00.000Z", uploadedAt:"2030-06-01T15:00:00.000Z",
+  videoId, title:"YouTube destination", pending:true, videoScheduledAt:"2030-06-02T16:15:00.000Z",
+};
+function renderClip(clip, upcoming) {
+  return renderToStaticMarkup(React.createElement(mainModule.exports.ClipRow, {
+    group:[clip], upcoming, canEdit:true, chosen:new Set([domain.key(clip)]),
+  }));
+}
+
+test("an upcoming row has one selection, a thumbnail and no private Reel preview", () => {
+  const html = renderClip(reel, true);
+  assert.equal((html.match(/<button /g) || []).length, 1);
+  assert.match(html, /data-selected="true".*aria-label="Select Sunday Reel caption on Facebook"/);
+  assert.match(html, /src="https:\/\/example\.test\/reel\.jpg"/);
+  assert.match(html, /Instagram auto-match/);
+  assert.doesNotMatch(html, /href="https:\/\/www\.facebook\.com/);
+  assert.match(html, /9:15 AM CDT.*Waiting for YouTube publication.*11:15 AM CDT/);
+});
+
+test("an unpublished Reel with no schedule never displays its upload time as its publish time", () => {
+  const html = renderClip({...reel, scheduledAt:"", missing:true}, true);
+  assert.match(html, /Time unavailable.*Missing from the unpublished feed/);
+  assert.doesNotMatch(html, /Jun 1|Original link/);
+});
+
+test("published Facebook Reels still offer a preview and expose Instagram matching state", () => {
+  const clip = {...reel, publishedAt:reel.scheduledAt, pending:false, instagramMatch:"waiting"};
+  assert.match(renderClip(clip, false), /href="https:\/\/www\.facebook\.com\/reel\/123".*Waiting for Instagram/);
+  assert.match(renderClip({...clip, instagramMatch:"review"}, false),
+    /Check Instagram · Link the published Instagram Reel manually/);
 });

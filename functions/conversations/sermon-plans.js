@@ -1,3 +1,4 @@
+import {publicationMatches, publishReservation} from "./sermon-upcoming.js";
 import {InputError} from "./keyword-workflows.js";
 import {effectiveVideoId, readRoutes, routeCollection, routeKey}
   from "./sermon-routes.js";
@@ -161,7 +162,7 @@ export function createPlanSync({db, reels, uploads, env = process.env,
       [...new Map(candidates.map((c) => [key(c), c])).values()];
     const incoming = distinct?.filter((c) => {
       const data = routes.get(key(c));
-      return data?.pending || (!data &&
+      return data?.upcoming || data?.pending || (!data &&
         !effectiveVideoId(c.platform, c.mediaId, data, env));
     });
     if (incoming && !incoming.length) return routes;
@@ -177,9 +178,15 @@ export function createPlanSync({db, reels, uploads, env = process.env,
         .where("scheduledAt", "<=", new Date(time + tolerance).toISOString())
         .limit(maxPlans).get()).docs.filter((doc) => !incoming ||
           incoming.some((c) => c.platform === doc.data().platform)) : [];
+    const needsAuto = !incoming || incoming.some((c) =>
+      routes.get(key(c))?.upcoming ||
+      (c.platform === "instagram" && !routes.has(key(c))));
+    const auto = needsAuto ? (await links.where("autoInstagram", "==", true)
+        .get()).docs : [];
     const pairs = [];
+    let publications = [];
     const uncertain = new Set();
-    if (plans.length) {
+    if (plans.length || auto.length) {
       const {clips, unavailable} = await reels();
       for (const doc of plans) {
         const plan = doc.data();
@@ -202,6 +209,15 @@ export function createPlanSync({db, reels, uploads, env = process.env,
           }
         }
       }
+      if (auto.length) {
+        if (incoming?.some((c) => c.platform === "instagram" &&
+            !routes.has(key(c)) && unavailable.includes("instagram"))) {
+          throw new Error("Instagram is unavailable for matching.");
+        }
+        publications = publicationMatches({docs: auto, clips, unavailable,
+          time, incoming, uncertain,
+          manual: new Set(pairs.map(([, clip]) => key(clip)))});
+      }
       if (incoming?.some((c) => !routes.has(key(c)) &&
           plans.some((d) => d.data().platform === c.platform &&
             time - Date.parse(d.data().scheduledAt) <= 2 * tolerance) &&
@@ -210,14 +226,20 @@ export function createPlanSync({db, reels, uploads, env = process.env,
         throw new Error("Waiting for Meta to confirm the new Reel.");
       }
     }
-    const ids = [...new Set([...pending, ...pairs.map(([doc]) => doc)]
-        .map((d) => d.data().videoId))];
-    if (ids.length) {
-      const videos = await uploads.published(ids);
+    const checks = publications.filter(({doc, ig}) => doc.data().upcoming ||
+      ig).map(({doc}) => doc);
+    const toCheck = [...pending, ...checks, ...pairs.map(([doc]) => doc)];
+    const ids = [...new Set(toCheck.map((d) => d.data().videoId))];
+    if (ids.length || publications.length) {
+      const videos = ids.length ? await uploads.published(ids) : [];
       const byId = new Map(videos.map((v) => [v.videoId, v]));
       const video = (doc) => byId.get(doc.data().videoId);
       for (const [doc, clip] of pairs) {
         await bind(db, doc, clip, video(doc), time, env);
+      }
+      for (const action of publications) {
+        await publishReservation({db, action, video: video(action.doc),
+          time, env, pendingFields});
       }
       for (const doc of pending) {
         await activate(db, doc, video(doc), time);

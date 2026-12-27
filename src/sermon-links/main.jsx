@@ -131,9 +131,11 @@ function VideoList({choices, selected, choose, canEdit, paste, view, changeView,
   </section>;
 }
 
-function ClipRow({group, chosen, toggle, canEdit}) {
+function ClipRow({group, chosen, toggle, canEdit, upcoming = false}) {
   const first = group[0];
   const count = group.filter(c => chosen.has(key(c))).length;
+  const youtubeTime = upcoming ? first.videoScheduledAt : first.scheduledAt;
+  const instagramMatch = group.find(c => c.platform === "facebook")?.instagramMatch;
   return <div className="clip" data-selected={count > 0}>
     <button className="pick" onClick={() => toggle(group)} disabled={!canEdit}
       aria-pressed={count === group.length ? true : count ? "mixed" : false}
@@ -142,20 +144,30 @@ function ClipRow({group, chosen, toggle, canEdit}) {
       <Thumbnail src={group.find(c => c.thumbnail)?.thumbnail}/>
       <span className="description">
         <strong>{caption(first)}</strong>
-        <small>{date(first.publishedAt)}</small>
+        <small>{upcoming ? (first.scheduledAt ?
+          <time dateTime={first.scheduledAt}>{scheduledTime(first.scheduledAt)}</time> : "Time unavailable") :
+          date(first.publishedAt)}</small>
+        {upcoming && first.missing && <small className="schedule-review">Missing from the unpublished feed</small>}
       </span>
     </button>
-    <div className="networks">{group.map(c => <div className="network" key={key(c)}>
-      <button disabled={!canEdit} aria-label={platformName[c.platform] + " · " + caption(c)} aria-pressed={chosen.has(key(c))} onClick={() => toggle([c])}
-        title={"Toggle " + platformName[c.platform] + " for " + caption(c)}><span className={c.platform} aria-hidden="true"/>
-        {platformName[c.platform]}{chosen.has(key(c)) && <Icon name="check"/>}</button>
-      <Preview url={c.url} label={platformName[c.platform] + " Reel"}/>
-    </div>)}</div>
-    {first.videoId && <div className="clip-destination">
-      <a className="destination" href={watch(first.videoId)} target="_blank" rel="noreferrer">
-        <Icon name="link"/>{first.title || "View video on YouTube"}</a>
-      {first.pending && <small className="pending-video">Waiting for YouTube publication
-        {first.scheduledAt && <> · <time dateTime={first.scheduledAt}>{scheduledTime(first.scheduledAt)}</time></>}
+    {upcoming ? <div className="networks upcoming-networks">
+      <span><i className="facebook" aria-hidden="true"/>Facebook</span>
+      <span><i className="instagram" aria-hidden="true"/>Instagram auto-match</span>
+    </div> : <div className="networks">{group.map(c => <div className="network" key={key(c)}>
+        <button disabled={!canEdit} aria-label={platformName[c.platform] + " · " + caption(c)} aria-pressed={chosen.has(key(c))} onClick={() => toggle([c])}
+          title={"Toggle " + platformName[c.platform] + " for " + caption(c)}><span className={c.platform} aria-hidden="true"/>
+          {platformName[c.platform]}{chosen.has(key(c)) && <Icon name="check"/>}</button>
+        <Preview url={c.url} label={platformName[c.platform] + " Reel"}/>
+      </div>)}</div>}
+    {(first.videoId || instagramMatch) && <div className="clip-destination">
+      {first.videoId && <a className="destination" href={watch(first.videoId)} target="_blank" rel="noreferrer">
+        <Icon name="link"/>{first.title || "View video on YouTube"}</a>}
+      {first.pending && <small className="clip-status schedule-review">Waiting for YouTube publication
+        {youtubeTime && <> · <time dateTime={youtubeTime}>{scheduledTime(youtubeTime)}</time></>}
+      </small>}
+      {!upcoming && instagramMatch === "waiting" && <small className="clip-status schedule-review">Waiting for Instagram</small>}
+      {!upcoming && instagramMatch === "review" && <small className="clip-status schedule-review">
+        Check Instagram · Link the published Instagram Reel manually if it’s available.
       </small>}
     </div>}
   </div>;
@@ -197,16 +209,17 @@ function Editor({user}) {
   const [selected, choose] = useState(null);
   const [videoView, setVideoView] = useState("published");
   const [reelView, setReelView] = useState("published");
-  const [showPlan, setShowPlan] = useState(false);
   const [chosen, setChosen] = useState(new Set());
   const [linked, setLinked] = useState(false);
   const [query, search] = useState("");
   const [busy, setBusy] = useState("");
   const [message, notify] = useState(null);
-  const groups = useMemo(() => groupClips(data?.clips || []), [data]);
-  const picked = (data?.clips || []).filter(c => chosen.has(key(c)));
-  const changes = picked.filter(c => c.videoId !== selected?.videoId);
   const scheduledReels = data?.canEdit && reelView === "scheduled";
+  const source = scheduledReels ? "upcomingClips" : "clips";
+  const clips = data?.[source];
+  const groups = useMemo(() => scheduledReels ? (clips || []).map(c => [c]) : groupClips(clips || []), [clips, scheduledReels]);
+  const picked = (clips || []).filter(c => chosen.has(key(c)));
+  const changes = picked.filter(c => c.videoId !== selected?.videoId);
   const displayedVideoView = data?.canEdit ? videoView : "published";
   async function run(label, task) {
     setBusy(label);
@@ -271,7 +284,9 @@ function Editor({user}) {
   function changeReelView(next) {
     if (busy || reelView === next) return;
     setReelView(next);
-    notify(null);
+    setLinked(false);
+    search("");
+    reset();
   }
   function createPlan(body) {
     if (busy || !data.canEdit || !scheduledReels || body.videoId !== selected?.videoId) return false;
@@ -297,17 +312,29 @@ function Editor({user}) {
   function save(remove) {
     const affected = remove ? picked : changes;
     const count = countText(affected.length);
-    if (busy || !data.canEdit || scheduledReels || hidden || !affected.length || (!remove && !selected)) return;
-    if (linked && !confirm(remove ? "Remove the sermon link from " + count + "? Future SERMON requests will use the latest sermon when automatic replies are enabled." :
+    if (busy || !data.canEdit || hidden || !affected.length || (!remove && !selected)) return;
+    if (linked && !confirm(remove ? "Remove the sermon link from " + count + "?" +
+      (scheduledReels ? "" : " Future SERMON requests will use the latest sermon when automatic replies are enabled.") :
       "Replace the link on " + count + " with “" + selected.title + "”?")) return;
     run("Saving…", async () => {
       const items = affected.map(({platform, mediaId, revision, videoId}) => ({platform, mediaId, revision, videoId}));
-      const {updates} = await request(user, {action:"save", videoId:remove ? "" : selected.videoId, items});
+      const {updates} = await request(user, {
+        action:scheduledReels ? "saveUpcoming" : "save", videoId:remove ? "" : selected.videoId, items,
+      });
       const byId = new Map(updates.map(c => [key(c), c]));
-      setData({...data, clips:data.clips.map(c => {
+      const cleared = scheduledReels ? {pending:false, videoScheduledAt:""} :
+        {pending:false, scheduledAt:"", instagramMatch:""};
+      const updated = clips.flatMap(c => {
         const update = byId.get(key(c));
-        return update ? {...c, pending:false, scheduledAt:"", ...update} : c;
-      })});
+        if (!update) return [c];
+        if (scheduledReels && remove) {
+          if (c.missing) return [];
+          const {revision, videoId, title} = update;
+          return [{...c, ...cleared, revision, videoId, title}];
+        }
+        return [{...c, ...cleared, ...update, thumbnail:update.thumbnail || c.thumbnail}];
+      });
+      setData({...data, [source]:updated});
       setChosen(new Set());
       search("");
       const waiting = updates.some(c => c.pending);
@@ -317,7 +344,10 @@ function Editor({user}) {
   }
   const counts = [false,true].map(tab => groups.filter(([c]) => Boolean(c.videoId) === tab).length);
   const visible = groups.filter(group => Boolean(group[0].videoId) === linked &&
-    group.some(c => [c.caption, c.title, c.platform, c.url, date(c.publishedAt)].join(" ").toLowerCase().includes(query.trim().toLowerCase())));
+    group.some(c => {
+      const reelTime = scheduledReels ? (c.scheduledAt ? scheduledTime(c.scheduledAt) : "Time unavailable") : date(c.publishedAt);
+      return [c.caption, c.title, c.platform, c.url, reelTime].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+    }));
   const shown = new Set(visible.flat().map(key));
   const hidden = picked.filter(c => !shown.has(key(c))).length;
   return <>
@@ -362,47 +392,44 @@ function Editor({user}) {
           <section className="panel reels">
             <div className="reels-heading">
               <h2>Reels</h2>
-              <div className="reels-actions">
-                <button className="text refresh" onClick={refresh}><Icon name="refresh"/>Refresh</button>
-                {data.canEdit && (!scheduledReels || !showPlan) && <button className="primary" onClick={() => {
-                  changeReelView("scheduled");
-                  setShowPlan(true);
-                }}><Icon name="link"/>Schedule link</button>}
-              </div>
+              <button className="text refresh" onClick={refresh}><Icon name="refresh"/>Refresh</button>
             </div>
             {data.canEdit && <div className="tabs reel-tabs" role="group" aria-label="Reel link availability">
               <button aria-pressed={!scheduledReels} onClick={() => changeReelView("published")}>Published Reels</button>
-              <button aria-pressed={!!scheduledReels} onClick={() => changeReelView("scheduled")}>Scheduled links</button>
+              <button aria-pressed={!!scheduledReels} onClick={() => changeReelView("scheduled")}>Scheduled Reels</button>
             </div>}
+            <div className="toolbar">
+              <div className="tabs" role="group" aria-label="Filter Reels by link status">{[false,true].map((tab,i) =>
+                <button key={i} aria-pressed={linked === tab}
+                  onClick={() => {if (linked !== tab) {setLinked(tab); reset(); search("");}}}>
+                  {tab ? "Linked" : "Unlinked"} <span>{counts[i]}</span></button>)}</div>
+              <div className="field"><Icon name="search"/><input type="search" aria-label="Search clips"
+                placeholder="Search clips" value={query} onChange={e => search(e.target.value)}/></div>
+            </div>
+            {scheduledReels ? <>
+              <p className="hint">Choose a Facebook Reel. Central matches Instagram by caption within 10 minutes of publication. Drafts may appear here.</p>
+              {data.upcomingUnavailable && <p className="hint schedule-review" role="status">Some Facebook Reels may be missing. Refresh to try again.</p>}
+            </> : <p className="hint">Select a row for both platforms, or choose one platform. Link only clips that need a specific sermon.</p>}
+            {selected?.scheduledAt && <p className="hint schedule-review">Early comments won’t receive a link while YouTube is private.</p>}
+            <div className="rows">{visible.map(group => <ClipRow key={key(group[0])} group={group}
+              chosen={chosen} toggle={toggle} canEdit={data.canEdit} upcoming={scheduledReels}/>)}
+              {!visible.length && <p className="placeholder">{query ? "No matches. Try another search." :
+                linked ? "No linked Reels yet." : scheduledReels ?
+                  (data.upcomingUnavailable ? "Use manual caption and time to prepare a link for an unlisted Reel." : "No unpublished Facebook Reels to link.") :
+                  "No new Reels. Refresh after posting a clip."}</p>}
+            </div>
             {data.canEdit && <ScheduledLinks visible={!!scheduledReels} plans={data.plans || []} selected={selected}
-              showForm={showPlan} closeForm={() => setShowPlan(false)} create={createPlan} cancel={cancelPlan} busy={busy}/>}
-            {!scheduledReels && <>
-              <div className="toolbar">
-                <div className="tabs" role="group" aria-label="Filter published Reels">{[false,true].map((tab,i) =>
-                  <button key={i} aria-pressed={linked === tab}
-                    onClick={() => {if (linked !== tab) {setLinked(tab); reset(); search("");}}}>
-                    {tab ? "Linked" : "Unlinked"} <span>{counts[i]}</span></button>)}</div>
-                <div className="field"><Icon name="search"/><input type="search" aria-label="Search clips"
-                  placeholder="Search clips" value={query} onChange={e => search(e.target.value)}/></div>
-              </div>
-              <p className="hint">Select a row for both platforms, or choose one platform. Link only clips that need a specific sermon.</p>
-              {selected?.scheduledAt && <p className="hint schedule-review">Early comments won’t receive a link while YouTube is private.</p>}
-              <div className="rows">{visible.map(group => <ClipRow key={key(group[0])} group={group}
-                chosen={chosen} toggle={toggle} canEdit={data.canEdit}/>)}
-                {!visible.length && <p className="placeholder">{query ? "No matches. Try another search." :
-                  linked ? "No linked Reels yet." : "No new Reels. Refresh after posting a clip."}</p>}
-              </div>
-              {data.next && <button className="text more" onClick={older}>Load older saved links</button>}
-            </>}
+              create={createPlan} cancel={cancelPlan} busy={busy}/>}
+            {!scheduledReels && data.next && <button className="text more" onClick={older}>Load older saved links</button>}
           </section>
         </fieldset>
       </>}
       </>}
     </main>
-    {tab==="sermons" && (!scheduledReels || message) && <footer><div className="container">
+    {tab==="sermons" && <footer><div className="container">
       {message && <div className={"toast" + (message.error ? " error" : "")} role={message.error ? "alert" : "status"}>
         {message.text}<button aria-label="Dismiss" onClick={() => notify(null)}><Icon name="close"/></button></div>}
-      {data && !scheduledReels && <div className="bar">
+      {data && <div className="bar">
         {hidden > 0 && <button className="hidden" disabled={!!busy} onClick={() => search("")}>
           {hidden} selected outside this search · Show all
         </button>}

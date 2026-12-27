@@ -1,4 +1,5 @@
-import {loadPosts, loadReels} from "./sermon-catalog.js";
+import {loadPosts, loadReels, loadUpcomingReels} from "./sermon-catalog.js";
+import {reserve, upcomingRows} from "./sermon-upcoming.js";
 import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
@@ -90,12 +91,19 @@ async function list({db, env, reels, videos, verify, canEdit, after}) {
   if (refs.length) {
     for (const doc of await db.getAll(...refs)) history.set(doc.id, doc.data());
   }
+  // A Reel can appear in the live feed before the next scheduler tick.
+  // Keep it in Scheduled until its reserved link has been reconciled.
+  for (const [id, data] of history) {
+    if (data?.upcoming) history.delete(id);
+  }
   const clips = Array.from(history, ([id, data]) => {
     const fresh = items.get(id);
     const item = fresh?.publishedAt ? fresh : data || fresh;
     const link = current(item, data, env, canEdit);
     const video = feed?.find((v) => v.videoId === link.videoId);
     return {...details(item), thumbnail: fresh?.thumbnail || "", ...link,
+      ...(canEdit && data?.instagramMatch ?
+        {instagramMatch: data.instagramMatch} : {}),
       title: link.title || video?.title || ""};
   });
   const missing = clips.filter((c) => c.videoId && !c.title &&
@@ -127,7 +135,8 @@ async function checkedVideo(id, verify) {
   return video;
 }
 
-async function save({db, body, uid, userRef, env, reels, verify, now}) {
+async function save({db, body, uid, userRef, env, reels, verify, now,
+  upcoming}) {
   const {items, videoId} = body;
   if (!Array.isArray(items) || !items.length || items.length > 50 ||
       items.some((item) => !keyOf(item) ||
@@ -137,8 +146,14 @@ async function save({db, body, uid, userRef, env, reels, verify, now}) {
   }
   const [video, catalog] = await Promise.all([
     videoId === "" ? null : checkedVideo(videoId, verify),
-    items.some((i) => i.revision === 0) ? reels() : {clips: []},
+    upcoming ? (videoId ? upcoming(items.map((i) => i.mediaId)) :
+      {clips: []}) :
+      items.some((i) => i.revision === 0) ? reels() : {clips: []},
   ]);
+  if (upcoming) {
+    return reserve({db, items, video, catalog, userRef, permissions,
+      env, uid, now});
+  }
   const clips = catalogItems(catalog, env);
   const refs = items.map((i) => db.collection(routeCollection).doc(keyOf(i)));
   return db.runTransaction(async (tx) => {
@@ -148,7 +163,7 @@ async function save({db, body, uid, userRef, env, reels, verify, now}) {
       const item = items[index];
       const stored = doc.data();
       const clip = stored || clips.get(doc.id);
-      if (!clip || keyOf(clip) !== doc.id) {
+      if (!clip || stored?.upcoming || keyOf(clip) !== doc.id) {
         throw new InputError(409, "Couldn’t verify a Reel. Refresh and retry.");
       }
       const before = current(clip, stored, env);
@@ -170,6 +185,7 @@ async function save({db, body, uid, userRef, env, reels, verify, now}) {
 export function createSermonLinksApi({
   db, verifyToken, pageToken, env = process.env,
   catalog = loadReels, postCatalog = loadPosts, videos = pickerVideos,
+  upcomingCatalog = loadUpcomingReels,
   verify: check = verifyVideo, latest, listAutomations, uploads, now = Date.now,
 }) {
   const verify = async (id) => {
@@ -181,6 +197,8 @@ export function createSermonLinksApi({
   // Custom keyword and SMS destinations still require a public sermon.
   const destination = uploads?.lookup || verify;
   const reels = () => catalog({pageToken: pageToken()});
+  const upcomingReels = (requestedIds) =>
+    upcomingCatalog({pageToken: pageToken(), requestedIds});
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     try {
@@ -197,12 +215,14 @@ export function createSermonLinksApi({
       if (body?.action === "list") {
         const scheduled = canEdit && body.after === undefined &&
           typeof uploads?.scheduled === "function";
-        const [result, sermon, upcoming, plans] = await Promise.all([
+        const [result, sermon, upcoming, plans, meta] = await Promise.all([
           list({db, env, reels, videos, verify, canEdit, after: body.after}),
           latest && body.after === undefined ?
             latest().catch(() => null) : null,
           scheduled ? uploads.scheduled().catch(() => null) : [],
           scheduled ? listPlans(db) : [],
+          scheduled ? upcomingRows(db, upcomingReels, env).catch(() =>
+            ({upcomingUnavailable: true, upcomingClips: []})) : {},
         ]);
         // History remains intact, but previously linked services must
         // never re-enter the editor as choices through the history list.
@@ -226,7 +246,8 @@ export function createSermonLinksApi({
         }
         const show = !uploads || result.videos.some((v) =>
           v.videoId === sermon?.videoId);
-        return res.json({...result, scheduledVideos: upcoming || [], plans,
+        return res.json({...result, ...meta,
+          scheduledVideos: upcoming || [], plans,
           scheduledUnavailable: upcoming === null, latest: show ? sermon : null,
           fallback: env.SOCIAL_SERMON_FALLBACK === "true",
           direct: env.SOCIAL_SERMON_DMS === "true"});
@@ -263,9 +284,10 @@ export function createSermonLinksApi({
       if (body?.action === "verify") {
         return res.json(await checkedVideo(body.videoId, destination));
       }
-      if (body?.action === "save") {
+      if (body?.action === "save" || body?.action === "saveUpcoming") {
         return res.json(await save({
           db, body, uid, userRef, env, reels, verify: destination, now,
+          upcoming: body.action === "saveUpcoming" ? upcomingReels : null,
         }));
       }
       throw new InputError(400, "Unknown action.");

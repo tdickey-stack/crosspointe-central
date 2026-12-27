@@ -12,11 +12,16 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 ## Link a Reel before it publishes
 
 1. Open **Sermon links**. Under **YouTube videos**, choose **Scheduled** or **Published**. Select the destination you want people to receive. You can also paste a YouTube watch or Shorts link. Choosing a Short sends people to that Short.
-2. If the Reel is already live, choose it under **Published Reels** and save as usual. Otherwise schedule the Reel in Meta and choose **Schedule link** in Central. This saves the link only. Central does not import the Meta schedule or publish posts.
-3. Select Facebook, Instagram or both. Enter the expected Reel publication time in Central Time and paste the full caption, including hashtags and punctuation. Use separate plans when the captions or release times differ. Choose **Save scheduled link**.
-4. Check **Scheduled links** and use **Refresh** after publication. Central looks for a single Reel on each platform with the same caption and a publication time within ten minutes of the plan. It ignores spacing differences. Avoid reusing a caption around the same time. To change a plan, cancel it and save a new one.
-5. Matched Reels move to **Published Reels → Linked**. **Waiting for YouTube publication** means the link is reserved. New SERMON comments can receive it after YouTube confirms public availability. Earlier comments are not queued for later delivery. Schedule the video first to avoid missed replies.
-6. If **Needs review** remains after refreshing, verify the Reel under **Published Reels**, link it manually and cancel the outstanding plan. Check both platforms. A manual link or unlink takes precedence.
+2. Under **Reels**, open **Scheduled Reels**. Select one or more Facebook Reels and choose **Link Reels**. Central saves the link for each selection and looks for the corresponding Instagram copy after publication. You can also use **Published Reels** for clips already live.
+3. Use **Linked** to check, replace or remove a link. After publication, refresh and look under **Published Reels → Linked**. **Waiting for Instagram** means Central is still looking. If you see **Check Instagram**, verify the Instagram copy and link it yourself if needed.
+
+Schedule the posts in Meta as usual. Facebook can show drafts alongside scheduled Reels and sometimes omits the release time. **Time unavailable** is fine for linking. Central follows the Facebook post ID. For automatic Instagram matching, use the same full caption, including hashtags, on both accounts and publish within ten minutes of each other. Use a distinct caption of at least ten characters. Keep the YouTube video public by the time the Reels go live. Early comments while YouTube is private are not queued.
+
+### If a Reel is missing or has a different Instagram caption
+
+Expand **Manual caption and time** below the Scheduled Reels list. Choose the missing platform, enter the expected publication time in Central Time, paste the exact caption and choose **Save scheduled link**. Use separate entries for different captions or times. Central only saves the link. It does not schedule or publish the post itself.
+
+For manual entries marked **Needs review**, refresh and check **Published Reels**. Link the correct Reel manually if needed, then cancel the outstanding entry. An explicit link or unlink takes priority over automatic matching.
 
 This workflow applies to SERMON comments on individual Reels. It leaves the default latest sermon, custom keywords, direct messages and Clearstream texts unchanged.
 

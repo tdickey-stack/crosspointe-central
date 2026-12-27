@@ -1,0 +1,221 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createHmac, randomUUID} from "node:crypto";
+import {createSermonLinksApi} from "./sermon-links.js";
+import {createSermonWebhook} from "./sermon-webhook.js";
+import {createPlanSync, listPlans} from "./sermon-plans.js";
+import {accounts} from "./sermon-reply.js";
+import {readRoutes, routeKey} from "./sermon-routes.js";
+
+const local = /^127\.0\.0\.1:\d+$/.test(
+    process.env.FIRESTORE_EMULATOR_HOST || "");
+const editor = {active: true, pageAccess: {planner: "edit"}};
+const viewer = {active: true, pageAccess: {planner: "view"}};
+const start = Date.parse("2027-03-07T15:00:00Z");
+const iso = (minutes) => new Date(start + minutes * 60000).toISOString();
+const video = {videoId: "video1234_-", title: "Hope this Sunday",
+  scheduledAt: iso(40), short: true};
+const caption = "Hope for this week. Comment SERMON for the full message.";
+const plan = {action: "plan", platforms: ["facebook", "instagram"],
+  scheduledAt: iso(20), caption, videoId: video.videoId};
+const fb = {platform: "facebook", mediaId: accounts.facebook + "_100",
+  caption, publishedAt: iso(20), url: "https://www.facebook.com/reel/200/"};
+const ig = {platform: "instagram", mediaId: "200", caption,
+  publishedAt: iso(19), url: "https://www.instagram.com/reel/ABC/"};
+
+async function fixture(t) {
+  const {initializeApp, deleteApp} = await import("firebase-admin/app");
+  const {getFirestore} = await import("firebase-admin/firestore");
+  const projectId = "demo-plans-" + randomUUID().slice(0, 8);
+  const app = initializeApp({projectId}, randomUUID());
+  const db = getFirestore(app);
+  t.after(async () => {
+    await db.terminate();
+    await deleteApp(app);
+  });
+  const user = db.collection("centralAdmin/root/users").doc("editor");
+  await user.set(editor);
+  const f = {db, user, minutes: 0, clips: [], public: false, sent: []};
+  const now = () => start + f.minutes * 60000;
+  const env = {SERMON_REPLY_MODE: "live", SERMON_REPLY_FROM: iso(-1),
+    SOCIAL_SERMON_FALLBACK: "true"};
+  const catalog = async () => ({clips: f.clips,
+    unavailable: f.unavailable || []});
+  const uploads = Object.assign(async (videos) => videos, {
+    scheduled: async () => f.public ? [] : [video],
+    lookup: async (id) => id === video.videoId ? video : null,
+    published: async (ids) => {
+      assert.deepEqual(ids, [video.videoId]);
+      return f.public ? [{videoId: video.videoId, title: "Public title"}] : [];
+    },
+  });
+  const api = createSermonLinksApi({db, now, env, catalog, uploads,
+    verifyToken: async () => ({uid: "editor"}), pageToken: () => "mock",
+    videos: async () => [], verify: async () => null});
+  f.request = async (body, status = 200) => {
+    const response = {code: 200, set() {}, status(code) {
+      this.code = code;
+      return this;
+    }, json(data) {
+      this.body = data;
+    }};
+    await api({method: "POST", headers: {authorization: "Bearer mock"},
+      body}, response);
+    assert.equal(response.code, status, JSON.stringify(response.body));
+    return response.body;
+  };
+  f.route = (clip) => db.collection("centralSermonLinks")
+      .doc(routeKey(clip.platform, clip.mediaId));
+  f.sync = createPlanSync({db, now, env, reels: catalog, uploads});
+  const handler = createSermonWebhook({db, now, env, useRoutes: true,
+    syncPlans: f.sync, appSecret: () => "mock", pageToken: () => "mock",
+    latest: async () => ({videoId: "wrong1234_-"}),
+    fetchImpl: async (url, init) => {
+      f.sent.push(init.body);
+      return Response.json({message_id: "test"});
+    }});
+  f.comment = async (id, code = 200) => {
+    const value = {item: "comment", verb: "add", message: "SERMON",
+      comment_id: id, post_id: fb.mediaId, from: {id: "42"},
+      created_time: now() / 1000};
+    const rawBody = Buffer.from(JSON.stringify({object: "page", entry: [
+      {id: accounts.facebook, changes: [{field: "feed", value}]}]}));
+    const signature = createHmac("sha256", "mock").update(rawBody)
+        .digest("hex");
+    await handler({method: "POST", rawBody, get: () => "sha256=" + signature},
+        {set() {}, status(result) {
+          assert.equal(result, code);
+          return {end() {}};
+        }});
+  };
+  return f;
+}
+
+test("plans validate both platforms and keep private data editor-only",
+    {skip: !local}, async (t) => {
+      const f = await fixture(t);
+      const {request, user} = f;
+      for (const invalid of [{platforms: []}, {platforms: ["youtube"]},
+        {platforms: ["facebook", "facebook"]}, {caption: "bad"},
+        {scheduledAt: iso(-1)}, {videoId: "other1234_-"}]) {
+        await request({...plan, ...invalid}, 400);
+      }
+      const {plans} = await request({...plan, title: "forged"});
+      assert.equal(plans.length, 2);
+      assert.equal(plans[0].title, video.title);
+      await request({...plan, scheduledAt: iso(25)}, 409);
+      assert.deepEqual((await request({action: "list"})).scheduledVideos,
+          [video]);
+      await user.set(viewer);
+      const view = await request({action: "list"});
+      assert.deepEqual(view.plans, []);
+      assert.deepEqual(view.scheduledVideos, []);
+      await request(plan, 403);
+      await request({action: "verify", videoId: video.videoId}, 403);
+      const cancel = {action: "cancelPlan", id: plans[0].id};
+      await request(cancel, 403);
+      await user.set(editor);
+      await request(cancel);
+      await request(cancel, 409);
+      f.minutes = 20;
+      f.clips = [fb, ig];
+      await f.sync();
+      assert.equal((await f.route(fb).get()).exists, false);
+      assert.equal((await f.route(ig).get()).data().pending, true);
+    });
+
+test("first comment and scheduler hold both links until public",
+    {skip: !local}, async (t) => {
+      const f = await fixture(t);
+      await f.request(plan);
+      f.minutes = 20;
+      f.clips = [fb, ig];
+      await f.comment("123");
+      assert.deepEqual(f.sent, []);
+      assert.equal((await listPlans(f.db)).length, 1);
+      await f.sync();
+      assert.equal((await listPlans(f.db)).length, 0);
+      const list = await f.request({action: "list"});
+      assert.ok(list.clips.every((c) => c.pending &&
+        c.videoId === video.videoId && c.scheduledAt === video.scheduledAt));
+      await f.user.set(viewer);
+      const view = await f.request({action: "list"});
+      assert.ok(!JSON.stringify(view).includes(video.videoId));
+      await f.user.set(editor);
+      f.minutes = 41;
+      await f.sync();
+      assert.equal((await f.route(ig).get()).data().active, false);
+      f.public = true;
+      f.minutes = 45;
+      await f.sync();
+      const linked = (await f.route(ig).get()).data();
+      assert.equal(linked.active, true);
+      assert.equal(linked.revision, 2);
+      assert.equal(linked.nextCheckAt, undefined);
+      await f.comment("124");
+      await f.comment("124");
+      assert.equal(f.sent.length, 1);
+      assert.match(f.sent[0], /video1234_-/);
+    });
+
+test("ambiguous or missing clips stay unresolved, manual choices win",
+    {skip: !local}, async (t) => {
+      const f = await fixture(t);
+      await f.request(plan);
+      f.minutes = 21;
+      f.public = true;
+      f.unavailable = ["facebook"];
+      await f.comment("101", 503);
+      f.unavailable = [];
+      f.clips = [fb, {...fb, mediaId: accounts.facebook + "_101"},
+        {...ig, caption: caption + "!"}];
+      await f.comment("102");
+      f.clips = [{...fb, caption: caption + "!"}];
+      await f.comment("103");
+      assert.deepEqual(f.sent, []);
+      assert.equal((await listPlans(f.db)).length, 2);
+      await f.route(fb).set({...fb, active: false, videoId: "", revision: 3});
+      f.clips = [fb, {...ig, publishedAt: iso(31)}];
+      await f.sync();
+      assert.equal((await f.route(fb).get()).data().revision, 3);
+      assert.equal((await f.route(ig).get()).exists, false);
+      f.clips = [fb, ig];
+      await f.sync();
+      assert.equal((await f.route(ig).get()).data().active, true);
+      assert.equal((await listPlans(f.db)).length, 1);
+    });
+
+test("published Reel can reserve a scheduled Short, then safely unlink",
+    {skip: !local}, async (t) => {
+      const f = await fixture(t);
+      f.clips = [fb];
+      const save = {action: "save", videoId: video.videoId,
+        items: [{...fb, revision: 0, videoId: ""}]};
+      const {updates} = await f.request(save);
+      assert.equal(updates[0].pending, true);
+      const routes = await readRoutes(f.db, [fb]);
+      await f.request({...save, items: updates, videoId: ""});
+      f.public = true;
+      await f.sync([fb], routes);
+      const stored = (await f.route(fb).get()).data();
+      assert.equal(stored.videoId, "");
+      assert.equal(stored.pending, undefined);
+      assert.equal(stored.active, false);
+    });
+
+test("stale unmatched plans expire without changing an active link",
+    {skip: !local}, async (t) => {
+      const f = await fixture(t);
+      await f.request(plan);
+      f.minutes = 20;
+      f.public = true;
+      f.clips = [fb];
+      await f.sync();
+      assert.equal((await listPlans(f.db)).length, 1);
+      f.minutes = 31 * 24 * 60;
+      f.clips.push(ig);
+      await f.sync();
+      assert.equal((await listPlans(f.db)).length, 0);
+      assert.equal((await f.route(fb).get()).data().active, true);
+      assert.equal((await f.route(ig).get()).exists, false);
+    });

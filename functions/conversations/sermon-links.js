@@ -1,6 +1,7 @@
 import {loadPosts, loadReels} from "./sermon-catalog.js";
 import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
+import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
 import {
   InputError, listWorkflows, saveWorkflow,
@@ -26,7 +27,11 @@ function details({platform, mediaId, caption, url, publishedAt}) {
   return {platform, mediaId, caption: caption.slice(0, 500), url, publishedAt};
 }
 
-function current(clip, data, env) {
+function current(clip, data, env, canEdit = true) {
+  if (canEdit && data?.pending && data.active === false) {
+    return {revision: data.revision, videoId: data.videoId, title: data.title,
+      pending: true, scheduledAt: data.scheduledAt};
+  }
   const videoId = effectiveVideoId(clip.platform, clip.mediaId, data, env);
   return {
     revision: data?.revision || 0, videoId,
@@ -88,7 +93,7 @@ async function list({db, env, reels, videos, verify, canEdit, after}) {
   const clips = Array.from(history, ([id, data]) => {
     const fresh = items.get(id);
     const item = fresh?.publishedAt ? fresh : data || fresh;
-    const link = current(item, data, env);
+    const link = current(item, data, env, canEdit);
     const video = feed?.find((v) => v.videoId === link.videoId);
     return {...details(item), thumbnail: fresh?.thumbnail || "", ...link,
       title: link.title || video?.title || ""};
@@ -112,17 +117,17 @@ async function list({db, env, reels, videos, verify, canEdit, after}) {
 
 async function checkedVideo(id, verify) {
   if (typeof id !== "string" || !/^[A-Za-z0-9_-]{11}$/.test(id)) {
-    throw new InputError(400, "Choose a full sermon on YouTube.");
+    throw new InputError(400, "Choose a YouTube video.");
   }
   const video = await verify(id);
-  if (!video) {
+  if (!video || video.videoId !== id) {
     throw new InputError(400,
-        "Choose a public CrossPointe upload without livestreams or Shorts.");
+        "Choose a public or scheduled CrossPointe upload without livestreams.");
   }
   return video;
 }
 
-async function save({db, body, uid, userRef, env, reels, verify}) {
+async function save({db, body, uid, userRef, env, reels, verify, now}) {
   const {items, videoId} = body;
   if (!Array.isArray(items) || !items.length || items.length > 50 ||
       items.some((item) => !keyOf(item) ||
@@ -152,9 +157,11 @@ async function save({db, body, uid, userRef, env, reels, verify}) {
         throw new InputError(409, "Links have changed. Refresh and try again.");
       }
       const update = {...details(clip), active: Boolean(video),
-        videoId, title: video?.title || "", revision: item.revision + 1};
-      tx.set(doc.ref, {...update, updatedAt: new Date(), updatedBy: uid});
-      return update;
+        videoId, title: video?.title || "", revision: item.revision + 1,
+        ...pendingFields(video, now())};
+      tx.set(doc.ref, {...update, updatedAt: new Date(now()), updatedBy: uid});
+      return {...details(clip), active: update.active,
+        ...current(clip, update, env)};
     });
     return {updates};
   });
@@ -163,13 +170,16 @@ async function save({db, body, uid, userRef, env, reels, verify}) {
 export function createSermonLinksApi({
   db, verifyToken, pageToken, env = process.env,
   catalog = loadReels, postCatalog = loadPosts, videos = pickerVideos,
-  verify: check = verifyVideo, latest, listAutomations, uploads,
+  verify: check = verifyVideo, latest, listAutomations, uploads, now = Date.now,
 }) {
   const verify = async (id) => {
     const video = await check(id);
     if (!video || !uploads) return video;
     return (await uploads([video]))[0] || null;
   };
+  // Only explicit Reel links can target a scheduled video or a Short.
+  // Custom keyword and SMS destinations still require a public sermon.
+  const destination = uploads?.lookup || verify;
   const reels = () => catalog({pageToken: pageToken()});
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
@@ -185,17 +195,22 @@ export function createSermonLinksApi({
       const canEdit = permissions((await userRef.get()).data());
       const body = req.body;
       if (body?.action === "list") {
-        const [result, sermon] = await Promise.all([
+        const scheduled = canEdit && body.after === undefined &&
+          typeof uploads?.scheduled === "function";
+        const [result, sermon, upcoming, plans] = await Promise.all([
           list({db, env, reels, videos, verify, canEdit, after: body.after}),
           latest && body.after === undefined ?
             latest().catch(() => null) : null,
+          scheduled ? uploads.scheduled().catch(() => null) : [],
+          scheduled ? listPlans(db) : [],
         ]);
         // History remains intact, but previously linked services must
         // never re-enter the editor as choices through the history list.
         if (uploads) {
           const choices = new Map(result.videos.map((v) => [v.videoId, v]));
           if (sermon) choices.set(sermon.videoId, sermon);
-          for (const {videoId, title} of result.clips) {
+          for (const {videoId, title, pending} of result.clips) {
+            if (pending) continue;
             if (videoId && title && !choices.has(videoId)) {
               choices.set(videoId, {videoId, title});
             }
@@ -211,7 +226,8 @@ export function createSermonLinksApi({
         }
         const show = !uploads || result.videos.some((v) =>
           v.videoId === sermon?.videoId);
-        return res.json({...result, latest: show ? sermon : null,
+        return res.json({...result, scheduledVideos: upcoming || [], plans,
+          scheduledUnavailable: upcoming === null, latest: show ? sermon : null,
           fallback: env.SOCIAL_SERMON_FALLBACK === "true",
           direct: env.SOCIAL_SERMON_DMS === "true"});
       }
@@ -240,12 +256,16 @@ export function createSermonLinksApi({
           listAutomations, env,
         }));
       }
+      if (body?.action === "plan" || body?.action === "cancelPlan") {
+        return res.json(await editPlan({db, body, uid, userRef, permissions,
+          verify: (id) => checkedVideo(id, destination), now}));
+      }
       if (body?.action === "verify") {
-        return res.json(await checkedVideo(body.videoId, verify));
+        return res.json(await checkedVideo(body.videoId, destination));
       }
       if (body?.action === "save") {
         return res.json(await save({
-          db, body, uid, userRef, env, reels, verify,
+          db, body, uid, userRef, env, reels, verify: destination, now,
         }));
       }
       throw new InputError(400, "Unknown action.");

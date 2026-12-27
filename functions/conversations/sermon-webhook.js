@@ -109,11 +109,11 @@ export function sermonReceipts(payload, env) {
 
 // A slow optional read must not consume the send deadline. Both preparation
 // tasks run in parallel so the total wait is bounded by a single window.
-async function prepareWithinDeadline(task) {
+async function prepareWithinDeadline(task, ms = 400) {
   let timer;
   try {
     const timeout = new Promise((resolve) => {
-      timer = setTimeout(resolve, 400);
+      timer = setTimeout(resolve, ms);
     });
     return await Promise.race([task, timeout]);
   } catch {
@@ -212,7 +212,7 @@ export function sermonRecorder({
 
 export function createSermonWebhook({
   db, appSecret, verifyToken, env = process.env, pageToken = () => "",
-  fetchImpl = fetch, now = Date.now, useRoutes = false, latest,
+  fetchImpl = fetch, now = Date.now, useRoutes = false, latest, syncPlans,
 }) {
   const lookup = workflowLookup(db, now);
   return async (req, res) => {
@@ -260,6 +260,7 @@ export function createSermonWebhook({
     candidates.push(...direct.filter((m) => m.keyword !== "SERMON"));
     let routes;
     let workflows;
+    let unavailable = false;
     // Production opts in at composition. A storage outage must never be
     // mistaken for a missing override (especially a paused pilot clip).
     if (useRoutes) {
@@ -269,6 +270,27 @@ export function createSermonWebhook({
         [routes, workflows] = await Promise.all([
           readRoutes(db, sermons), lookup(other),
         ]);
+        if (syncPlans && sermons.length) {
+          const eligible = sermons.filter((m) =>
+            eligibleForReply(m, env, now()));
+          if (eligible.length) {
+            // Reserve time for unrelated replies. A retry can finish a slow
+            // match, without substituting the default sermon in the meantime.
+            const checked = await prepareWithinDeadline(
+                syncPlans(eligible, new Map(routes)), 3000);
+            if (checked) routes = checked;
+            else {
+              unavailable = true;
+              for (const {platform, mediaId} of eligible) {
+                const id = routeKey(platform, mediaId);
+                if (!routes.has(id) &&
+                    !effectiveVideoId(platform, mediaId, undefined, env)) {
+                  routes.set(id, {active: false});
+                }
+              }
+            }
+          }
+        }
       } catch {
         return res.status(503).end();
       }
@@ -280,7 +302,6 @@ export function createSermonWebhook({
     const waiting = (missing || []).filter((m) =>
       eligibleForReply(m, env, now()));
     waiting.push(...direct.filter((m) => m.keyword === "SERMON"));
-    let unavailable = false;
     if (waiting.length) {
       try {
         const sermonUrl = watchUrl(await latest());

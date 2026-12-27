@@ -115,6 +115,46 @@ a:hover,.text:hover,.preview:hover {color:#fff}
 .facebook:before {content:"f"; font:bold 15px/16px Arial}
 .destination {color:#8eddbd; font-size:12px; padding:0 10px 12px 111px; gap:7px; overflow-wrap:anywhere}
 .destination svg {width:14px}
+.clip-destination {min-width:0; grid-column:1/-1}
+.clip-destination:has(.pending-video) .destination {padding-bottom:4px}
+.pending-video {display:block; color:#ffd48d; padding:0 10px 12px 111px; overflow-wrap:anywhere; font-size:11px}
+.video-meta {display:flex; flex-wrap:wrap; gap:4px 7px; align-items:center}
+.video-meta time {font-size:12px; color:var(--muted)}
+.short-badge {padding:1px 5px; border-radius:4px; background:#492b2a; color:#ffc4be; font-size:10px; font-weight:700}
+.video-tabs,.reel-tabs {width:fit-content; max-width:100%; margin-top:14px}
+.video-empty {padding:8px 12px; font-size:13px}
+.reels-heading {flex-wrap:wrap}
+.reels-actions {display:flex; align-items:center; flex-wrap:wrap; gap:12px}
+.reels-actions .primary,.schedule-form .primary {font-size:13px; padding:9px 14px}
+.scheduled-reels {margin-top:16px}
+.schedule-form {background:#17181b; border:1px solid #41434b; border-radius:12px; padding:16px; display:grid; gap:12px}
+.schedule-heading,.scheduled-plan-heading {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.schedule-heading {justify-content:space-between}
+.schedule-form h3,.scheduled-reels-list h3 {font-size:15px; margin:0}
+.schedule-form p,.scheduled-reels-list p {font-size:13px}
+.schedule-form .primary {justify-self:start; max-width:100%; white-space:normal}
+.schedule-target {display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; padding:9px 11px; border-left:2px solid var(--soft); background:#212126}
+.schedule-target strong {color:#fafafa}
+.schedule-platforms {min-width:0; border:0; padding:0; margin:0; display:flex; flex-wrap:wrap; gap:6px 18px}
+.schedule-platforms legend,.schedule-field label {font-weight:650; font-size:13px; padding:0}
+.schedule-platforms label {display:flex; align-items:center; gap:7px; cursor:pointer; font-size:13px}
+.schedule-platforms input {accent-color:var(--red); width:17px; height:17px; margin:7px 0}
+.schedule-field {min-width:0; display:grid; gap:5px}
+.schedule-field input,.schedule-field textarea {min-width:0; width:100%; padding:9px 10px; border:1px solid #51535b; border-radius:8px; background:#121315; color:inherit; font:inherit}
+.schedule-field textarea {resize:vertical}
+.schedule-field textarea:focus-visible {outline:2px solid #ff897e; outline-offset:2px}
+.scheduled-reels-list {margin-top:17px}
+.scheduled-reels-list .hint {margin:5px 0 12px}
+.scheduled-reels-list ul {display:grid; gap:8px; list-style:none; padding:0; margin:0}
+.scheduled-reels-list li {display:grid; gap:3px; border:1px solid var(--line); border-radius:10px; background:#191a1e; padding:11px 12px; overflow-wrap:anywhere}
+.scheduled-plan-heading small {margin-left:auto; font-weight:650}
+.schedule-review {color:#ffd48d}
+.scheduled-reels-list time,.scheduled-reels-list summary {font-size:12px; color:var(--muted)}
+.scheduled-reels-list a {width:fit-content; color:#8eddbd; font-size:13px}
+.scheduled-reels-list a:hover,.cancel-schedule:hover {text-decoration:underline}
+.scheduled-reels-list details p {white-space:pre-wrap; margin:3px 0}
+.scheduled-reels-list summary {cursor:pointer}
+.cancel-schedule {width:fit-content; color:#ffc4be; padding:5px 0}
 .placeholder {padding:55px 15px; text-align:center}
 .placeholder p {margin:18px 0}
 .placeholder .primary {margin:auto}
@@ -139,7 +179,7 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .panel {padding:17px}
   .grid {gap:15px}
   .choose,.pick {gap:10px}
-  .destination {padding-left:102px}
+  .destination,.pending-video {padding-left:102px}
 }
 @media(max-width:960px) {
   .container {width:min(92%,740px)}
@@ -165,6 +205,8 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .paste label {margin-bottom:8px}
   .toolbar {align-items:stretch; flex-direction:column; margin-top:16px}
   .tabs button {flex:1}
+  .reel-tabs {width:100%}
+  .reel-tabs button {padding-inline:4px}
   .toolbar .field {width:100%}
   .field input {font-size:16px}
   .clip {display:block; padding-right:0}
@@ -175,7 +217,8 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .network {gap:0}
   .network button {width:auto; padding:7px 8px}
   .network a {width:26px}
-  .destination {padding-left:10px}
+  .destination,.pending-video {padding-left:10px}
+  .schedule-field input,.schedule-field textarea {font-size:16px}
   .bar {flex-wrap:wrap; gap:9px; padding:11px 0}
   .summary {width:calc(100% - 55px)}
   .bar .primary {flex:auto}

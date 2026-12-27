@@ -165,6 +165,8 @@ import {createAutomatedWorkflows} from
   "./conversations/automated-workflows.js";
 import {createSmsReader} from "./conversations/keyword-sms.js";
 import {createKeywordSetup} from "./conversations/keyword-create.js";
+import {createPlanSync} from "./conversations/sermon-plans.js";
+import {loadReels} from "./conversations/sermon-catalog.js";
 import {uploadFilter} from "./conversations/youtube-uploads.js";
 import {createSermonLinksApi} from "./conversations/sermon-links.js";
 import {createSermonWebhook} from "./conversations/sermon-webhook.js";
@@ -2475,14 +2477,26 @@ export const centralSermonLinksApi = onRequest({
   pageToken: () => sermonPageToken.value(),
 }));
 
+const syncSermonPlans = createPlanSync({
+  db: firestore, uploads: sermonUploads,
+  reels: () => loadReels({pageToken: sermonPageToken.value()}),
+});
+export const centralSermonPlanSync = onSchedule({
+  region: "us-central1", schedule: "every 2 minutes", maxInstances: 1,
+  secrets: [sermonPageToken, youtubeClient, youtubeRefresh],
+}, async () => {
+  if (!process.env.FUNCTIONS_EMULATOR) await syncSermonPlans();
+});
+
 export const centralSermonWebhook = onRequest({
   region: "us-central1",
   invoker: "public",
   maxInstances: 2,
-  secrets: [sermonAppSecret, sermonVerifyToken, sermonPageToken],
+  secrets: [sermonAppSecret, sermonVerifyToken, sermonPageToken,
+    youtubeClient, youtubeRefresh],
 }, createSermonWebhook({
   latest: latestSermon,
-  useRoutes: true,
+  useRoutes: true, syncPlans: syncSermonPlans,
   db: firestore,
   pageToken: () => sermonPageToken.value(),
   appSecret: () => sermonAppSecret.value(),

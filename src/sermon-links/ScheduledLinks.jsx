@@ -2,7 +2,7 @@ import React, {useEffect, useState} from "react";
 import {watch} from "./domain.mjs";
 import {matchingWindowEnded, maxCaptionLength, minCaptionLength, planRequest, reelPlatforms, scheduledTime} from "./scheduled.mjs";
 
-export function ScheduledLinks({visible, plans, selected, showForm, closeForm, create, cancel, busy}) {
+export function ScheduledLinks({visible, plans, selected, create, cancel, busy}) {
   const [platforms, setPlatforms] = useState([]);
   const [localTime, setLocalTime] = useState("");
   const [caption, setCaption] = useState("");
@@ -31,17 +31,15 @@ export function ScheduledLinks({visible, plans, selected, showForm, closeForm, c
       setPlatforms([]);
       setLocalTime("");
       setCaption("");
-      closeForm();
     }
   }
 
-  return <div className="scheduled-reels" hidden={!visible}>
-    {showForm && <form className="schedule-form" onSubmit={submit}>
-      <div className="schedule-heading">
-        <h3>Schedule a Reel link</h3>
-        <button type="button" className="text" onClick={() => {setError(""); closeForm();}}>Close form</button>
-      </div>
+  return <details className="schedule-fallback" hidden={!visible}>
+    <summary>Manual caption and time{plans.length > 0 && <small>{plans.length} saved</small>}</summary>
+    <form className="schedule-form" onSubmit={submit}>
+      <p>Use this when the Reel is missing from the list or Instagram needs a different caption or time.</p>
       <p>Schedule or publish the Reel in Meta. Central schedules only the link.</p>
+      <p>Central looks for one Reel on each selected platform with this caption within 10 minutes of the expected time.</p>
       <p className="schedule-target">
         {selected ? <>YouTube destination <strong>{selected.title}</strong></> : "Choose a YouTube video to schedule this link."}
       </p>
@@ -72,12 +70,11 @@ export function ScheduledLinks({visible, plans, selected, showForm, closeForm, c
       </div>
       {error && <p className="schedule-review" role="alert">{error}</p>}
       <button className="primary" disabled={!!busy || !selected}>Save scheduled link</button>
-    </form>}
-    <div className="scheduled-reels-list">
-      <h3>Scheduled links</h3>
-      <p className="hint">Central links a Reel when exactly one on the selected platform has the full caption and publishes within 10 minutes of the expected time. Refresh to see matches.</p>
-      {!plans.length && <p className="scheduled-empty">No scheduled links yet.</p>}
-      {plans.length > 0 && <ul>
+    </form>
+    {plans.length > 0 && <div className="scheduled-reels-list">
+      <h3>Saved manual links</h3>
+      <p className="hint">Refresh to see matches.</p>
+      <ul>
         {[...plans].sort((a,b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt)).map(plan => {
           const review = matchingWindowEnded(plan.scheduledAt, now);
           return <li key={plan.id}>
@@ -98,7 +95,7 @@ export function ScheduledLinks({visible, plans, selected, showForm, closeForm, c
               onClick={() => cancel(plan)}>Cancel link</button>
           </li>;
         })}
-      </ul>}
-    </div>
-  </div>;
+      </ul>
+    </div>}
+  </details>;
 }

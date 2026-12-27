@@ -116,21 +116,29 @@ a:hover,.text:hover,.preview:hover {color:#fff}
 .destination {color:#8eddbd; font-size:12px; padding:0 10px 12px 111px; gap:7px; overflow-wrap:anywhere}
 .destination svg {width:14px}
 .clip-destination {min-width:0; grid-column:1/-1}
-.clip-destination:has(.pending-video) .destination {padding-bottom:4px}
-.pending-video {display:block; color:#ffd48d; padding:0 10px 12px 111px; overflow-wrap:anywhere; font-size:11px}
+.clip-destination:has(.clip-status) .destination {padding-bottom:4px}
+.clip-status {display:block; padding:0 10px 0 111px; overflow-wrap:anywhere; font-size:11px}
+.clip-status:last-child {padding-bottom:12px}
+.clip-status + .clip-status {margin-top:4px}
+/* The single scheduled selection also covers the platform labels. */
+.clip:has(.upcoming-networks) .pick::after {content:""; position:absolute; inset:0}
+.upcoming-networks {pointer-events:none}
+.upcoming-networks + .clip-destination {position:relative}
+.upcoming-networks > span {display:flex; align-items:center; gap:7px; color:var(--muted); font-size:11px; font-weight:600; padding:3px 6px}
 .video-meta {display:flex; flex-wrap:wrap; gap:4px 7px; align-items:center}
 .video-meta time {font-size:12px; color:var(--muted)}
 .short-badge {padding:1px 5px; border-radius:4px; background:#492b2a; color:#ffc4be; font-size:10px; font-weight:700}
 .video-tabs,.reel-tabs {width:fit-content; max-width:100%; margin-top:14px}
 .video-empty {padding:8px 12px; font-size:13px}
 .reels-heading {flex-wrap:wrap}
-.reels-actions {display:flex; align-items:center; flex-wrap:wrap; gap:12px}
-.reels-actions .primary,.schedule-form .primary {font-size:13px; padding:9px 14px}
-.scheduled-reels {margin-top:16px}
-.schedule-form {background:#17181b; border:1px solid #41434b; border-radius:12px; padding:16px; display:grid; gap:12px}
-.schedule-heading,.scheduled-plan-heading {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
-.schedule-heading {justify-content:space-between}
-.schedule-form h3,.scheduled-reels-list h3 {font-size:15px; margin:0}
+.schedule-form .primary {font-size:13px; padding:9px 14px}
+.schedule-fallback {margin:14px 0 0; padding:0 12px; border:1px solid #41434b; border-radius:10px}
+.schedule-fallback > summary {cursor:pointer; color:#dedfe4; font-size:13px; font-weight:650; padding:9px 0}
+.schedule-fallback > summary small {display:inline-block; margin-left:8px; font-size:11px; color:var(--muted); background:#2f3138; border-radius:5px; padding:1px 5px}
+.schedule-fallback[open] {padding-bottom:12px}
+.schedule-form {background:#17181b; border-radius:10px; padding:13px; display:grid; gap:12px}
+.scheduled-plan-heading {display:flex; flex-wrap:wrap; align-items:center; gap:8px}
+.scheduled-reels-list h3 {font-size:15px; margin:0}
 .schedule-form p,.scheduled-reels-list p {font-size:13px}
 .schedule-form .primary {justify-self:start; max-width:100%; white-space:normal}
 .schedule-target {display:grid; gap:2px; min-width:0; overflow-wrap:anywhere; padding:9px 11px; border-left:2px solid var(--soft); background:#212126}
@@ -179,7 +187,7 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .panel {padding:17px}
   .grid {gap:15px}
   .choose,.pick {gap:10px}
-  .destination,.pending-video {padding-left:102px}
+  .destination,.clip-status {padding-left:102px}
 }
 @media(max-width:960px) {
   .container {width:min(92%,740px)}
@@ -217,7 +225,7 @@ footer {position:fixed; left:0; bottom:0; width:100%; background:#1c1d20; box-sh
   .network {gap:0}
   .network button {width:auto; padding:7px 8px}
   .network a {width:26px}
-  .destination,.pending-video {padding-left:10px}
+  .destination,.clip-status {padding-left:10px}
   .schedule-field input,.schedule-field textarea {font-size:16px}
   .bar {flex-wrap:wrap; gap:9px; padding:11px 0}
   .summary {width:calc(100% - 55px)}

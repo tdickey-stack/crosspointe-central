@@ -1,4 +1,5 @@
 import {accounts} from "./sermon-reply.js";
+import {routeKey} from "./sermon-routes.js";
 
 const edges = {
   facebook: "published_posts",
@@ -154,6 +155,94 @@ export function loadReels({pageToken, fetchImpl = fetch, url}) {
 
 export function loadPosts({pageToken, fetchImpl = fetch}) {
   return loadCatalog(pageToken, fetchImpl, undefined, true);
+}
+
+function isoDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toISOString();
+}
+
+function scheduledTime(value) {
+  if (typeof value === "number" ||
+      typeof value === "string" && /^\d+$/.test(value)) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) && seconds > 0 ?
+      isoDate(seconds * 1000) : "";
+  }
+  return typeof value === "string" ? isoDate(value) : "";
+}
+
+function upcomingReel(item) {
+  if (item?.published !== false || typeof item.post_id !== "string") return;
+  // The fixed Page edge owns bare post IDs. A qualified ID must also match
+  // that Page. The Video ID and the permalink ID are separate from post_id.
+  const mediaId = item.post_id.includes("_") ? item.post_id :
+    accounts.facebook + "_" + item.post_id;
+  if (!routeKey("facebook", mediaId)) return;
+
+  const permalink = item.permalink_url;
+  const relative = typeof permalink === "string" &&
+    /^\/reels?\//.test(permalink);
+  const link = reelLink(relative ? "https://www.facebook.com" + permalink :
+    permalink);
+  const uploadedAt = typeof item.created_time === "string" ?
+    isoDate(item.created_time) : "";
+  if (link?.platform !== "facebook" || !uploadedAt) return;
+  return {
+    platform: "facebook", mediaId, url: link.url, uploadedAt, publishedAt: "",
+    caption: typeof item.description === "string" ? item.description : "",
+    thumbnail: thumbnail(item.picture),
+    scheduledAt: scheduledTime(item.scheduled_publish_time),
+  };
+}
+
+export async function loadUpcomingReels({
+  pageToken, fetchImpl = fetch, requestedIds,
+}) {
+  if (typeof pageToken !== "string" || !pageToken.trim()) {
+    return {clips: [], unavailable: ["facebook"]};
+  }
+  const pageSize = 100;
+  const pageCount = 2;
+  const endpoint = new URL("https://graph.facebook.com/v27.0/" +
+    accounts.facebook + "/videos");
+  endpoint.searchParams.set("fields", "id,description,post_id,permalink_url," +
+    "published,picture,scheduled_publish_time,created_time");
+  endpoint.searchParams.set("limit", String(pageSize));
+  const signal = AbortSignal.timeout(8000);
+  const clips = new Map();
+  const unavailable = [];
+  try {
+    for (let page = 0; page < pageCount; page++) {
+      const response = await fetchImpl(endpoint.href, {
+        method: "GET", redirect: "error", signal,
+        headers: {Authorization: "Bearer " + pageToken},
+      });
+      if (!response.ok) throw new Error("Facebook Reels unavailable.");
+      const result = await response.json();
+      if (result?.error || !Array.isArray(result?.data)) {
+        throw new Error("Facebook Reel metadata is invalid.");
+      }
+      for (const item of result.data.slice(0, pageSize)) {
+        const clip = upcomingReel(item);
+        if (clip && !clips.has(clip.mediaId)) clips.set(clip.mediaId, clip);
+      }
+      if (page + 1 === pageCount || !result.paging?.next) break;
+      if (Array.isArray(requestedIds) && requestedIds.length &&
+          requestedIds.every((id) => clips.has(id))) break;
+      // The next URL can include credentials. Only carry the opaque cursor
+      // to the same Page edge.
+      const after = result.paging?.cursors?.after;
+      if (typeof after !== "string" || !after || after.length > 2048) {
+        throw new Error("Facebook Reel pagination is unavailable.");
+      }
+      endpoint.searchParams.set("after", after);
+    }
+  } catch {
+    unavailable.push("facebook");
+  }
+  return {clips: [...clips.values()].sort((a, b) =>
+    b.uploadedAt.localeCompare(a.uploadedAt)), unavailable};
 }
 
 async function loadCatalog(pageToken, fetchImpl, url, posts) {

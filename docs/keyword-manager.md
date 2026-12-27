@@ -9,6 +9,17 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
 4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
 
+## Link a Reel before it publishes
+
+1. Open **Sermon links**. Under **YouTube videos**, choose **Scheduled** or **Published**. Select the destination you want people to receive. You can also paste a YouTube watch or Shorts link. Choosing a Short sends people to that Short.
+2. If the Reel is already live, choose it under **Published Reels** and save as usual. Otherwise schedule the Reel in Meta and choose **Schedule link** in Central. This saves the link only. Central does not import the Meta schedule or publish posts.
+3. Select Facebook, Instagram or both. Enter the expected Reel publication time in Central Time and paste the full caption, including hashtags and punctuation. Use separate plans when the captions or release times differ. Choose **Save scheduled link**.
+4. Check **Scheduled links** and use **Refresh** after publication. Central looks for a single Reel on each platform with the same caption and a publication time within ten minutes of the plan. It ignores spacing differences. Avoid reusing a caption around the same time. To change a plan, cancel it and save a new one.
+5. Matched Reels move to **Published Reels → Linked**. **Waiting for YouTube publication** means the link is reserved. New SERMON comments can receive it after YouTube confirms public availability. Earlier comments are not queued for later delivery. Schedule the video first to avoid missed replies.
+6. If **Needs review** remains after refreshing, verify the Reel under **Published Reels**, link it manually and cancel the outstanding plan. Check both platforms. A manual link or unlink takes precedence.
+
+This workflow applies to SERMON comments on individual Reels. It leaves the default latest sermon, custom keywords, direct messages and Clearstream texts unchanged.
+
 ## Customize a social reply
 
 Expand SERMON to edit the message sent before the video link. Central still chooses the linked sermon for a matching clip and the latest sermon for other requests. For GUIDE and other saved keywords, choose **Edit keyword** and change the message. Preview the reply before saving. Use one line of up to 240 characters and leave links out of the message. Changes apply to future social replies and leave existing Clearstream workflows alone.

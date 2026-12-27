@@ -1,8 +1,10 @@
 import React, {useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
-import {caption, groupClips, key, sermonChoices, watch, youtubeId} from "./domain.mjs";
+import {caption, groupClips, key, sermonChoices, sermonLinkVideoId, watch} from "./domain.mjs";
 import {Analytics} from "./Analytics.jsx";
 import {Keywords} from "./Keywords.jsx";
+import {ScheduledLinks} from "./ScheduledLinks.jsx";
+import {scheduledTime} from "./scheduled.mjs";
 import "./style.css";
 
 const icons = {
@@ -63,7 +65,7 @@ function LatestSermon({data}) {
       {latest ? <a href={watch(latest.videoId)} target="_blank" rel="noopener noreferrer">
         {latest.title} <Icon name="open"/>
       </a> : <strong>Couldn’t verify the latest video. Refresh to try again.</strong>}
-      <p>Linked Reels send their own sermon. Other posts, unlinked Reels and direct messages use the latest.</p>
+      <p>Linked Reels use their YouTube destination once it’s available. Other posts, unlinked Reels and direct messages use the latest sermon.</p>
     </div>
     <details className="latest-details">
       <summary>How SERMON works</summary>
@@ -79,24 +81,34 @@ function LatestSermon({data}) {
   </section>;
 }
 
-function VideoList({choices, selected, choose, canEdit, paste}) {
+function VideoList({choices, selected, choose, canEdit, paste, view, changeView, scheduledUnavailable}) {
   const [expanded, setExpanded] = useState(false);
   const [input, setInput] = useState("");
-  const visible = expanded ? choices : choices.slice(0, 4);
-  if (!expanded && selected && !visible.some(v => v.videoId === selected.videoId)) visible.unshift(selected);
+  const visible = expanded ? [...choices] : choices.slice(0, 4);
+  if (selected && !visible.some(v => v.videoId === selected.videoId)) visible.unshift(selected);
   return <section className="panel sermons">
-    <h2><span>1</span> Full sermon</h2>
+    <h2>YouTube videos</h2>
+    {canEdit && <div className="tabs video-tabs" role="group" aria-label="YouTube video availability">
+      {[["published","Published"],["scheduled","Scheduled"]].map(([id,label]) => <button key={id}
+        aria-pressed={view === id} onClick={() => {setExpanded(false); changeView(id);}}>{label}</button>)}
+    </div>}
+    {view === "scheduled" && scheduledUnavailable && <p className="notice">Couldn’t load scheduled YouTube videos. Paste a YouTube link to check it directly.</p>}
     <div className="video-list">
       {visible.map(v => <div key={v.videoId} className="video" data-selected={selected?.videoId === v.videoId}>
         <button className="choose" disabled={!canEdit} onClick={() => choose(v)} aria-pressed={selected?.videoId === v.videoId}>
           <Thumbnail wide src={"https://i.ytimg.com/vi/" + v.videoId + "/mqdefault.jpg"}/>
           <span className="description"><strong>{v.title}</strong>
-            <small>{v.publishedAt ? date(v.publishedAt) : "YouTube"}</small></span>
+            <span className="video-meta">
+              {v.short && <small className="short-badge">Short</small>}
+              {v.scheduledAt ? <time dateTime={v.scheduledAt}>{scheduledTime(v.scheduledAt)}</time> :
+                <small>{v.publishedAt ? date(v.publishedAt) : "YouTube"}</small>}
+            </span></span>
           <span className="radio"><Icon name="check"/></span>
         </button>
         <Preview url={watch(v.videoId)} label={v.title}/>
       </div>)}
-      {!visible.length && <p>Paste the full sermon’s YouTube link below.</p>}
+      {!visible.length && (view !== "scheduled" || !scheduledUnavailable) &&
+        <p className="video-empty">{view === "scheduled" ? "No scheduled YouTube videos found." : "No published YouTube videos found."}</p>}
     </div>
     {choices.length > visible.length || expanded ? <button className="text more" onClick={() => setExpanded(!expanded)}>
       {expanded ? "Show fewer" : "More videos"}</button> : null}
@@ -104,12 +116,12 @@ function VideoList({choices, selected, choose, canEdit, paste}) {
       e.preventDefault();
       if (await paste(input)) setInput("");
     }}>
-      <label htmlFor="youtube">Another sermon?</label>
+      <label htmlFor="youtube">Use a YouTube link</label>
       <div className="field"><Icon name="link"/><input id="youtube" type="url" required value={input}
-        placeholder="Paste a YouTube link" onChange={e => setInput(e.target.value)}
+        placeholder="Paste a video or Short link" onChange={e => setInput(e.target.value)}
         onPaste={async e => {
           const url = e.clipboardData.getData("text").trim();
-          if (!youtubeId(url)) return;
+          if (!sermonLinkVideoId(url)) return;
           e.preventDefault();
           setInput(url);
           if (await paste(url)) setInput("");
@@ -139,8 +151,13 @@ function ClipRow({group, chosen, toggle, canEdit}) {
         {platformName[c.platform]}{chosen.has(key(c)) && <Icon name="check"/>}</button>
       <Preview url={c.url} label={platformName[c.platform] + " Reel"}/>
     </div>)}</div>
-    {first.videoId && <a className="destination" href={watch(first.videoId)} target="_blank" rel="noreferrer">
-      <Icon name="link"/>{first.title || "View full sermon on YouTube"}</a>}
+    {first.videoId && <div className="clip-destination">
+      <a className="destination" href={watch(first.videoId)} target="_blank" rel="noreferrer">
+        <Icon name="link"/>{first.title || "View video on YouTube"}</a>
+      {first.pending && <small className="pending-video">Waiting for YouTube publication
+        {first.scheduledAt && <> · <time dateTime={first.scheduledAt}>{scheduledTime(first.scheduledAt)}</time></>}
+      </small>}
+    </div>}
   </div>;
 }
 
@@ -178,6 +195,9 @@ function Editor({user}) {
   }
   const [data, setData] = useState(null);
   const [selected, choose] = useState(null);
+  const [videoView, setVideoView] = useState("published");
+  const [reelView, setReelView] = useState("published");
+  const [showPlan, setShowPlan] = useState(false);
   const [chosen, setChosen] = useState(new Set());
   const [linked, setLinked] = useState(false);
   const [query, search] = useState("");
@@ -186,6 +206,8 @@ function Editor({user}) {
   const groups = useMemo(() => groupClips(data?.clips || []), [data]);
   const picked = (data?.clips || []).filter(c => chosen.has(key(c)));
   const changes = picked.filter(c => c.videoId !== selected?.videoId);
+  const scheduledReels = data?.canEdit && reelView === "scheduled";
+  const displayedVideoView = data?.canEdit ? videoView : "published";
   async function run(label, task) {
     setBusy(label);
     notify(null);
@@ -225,29 +247,72 @@ function Editor({user}) {
     notify(null);
   }
   function paste(input) {
+    if (busy || !data.canEdit) return false;
     choose(null);
     return run("Checking YouTube…", async () => {
-      const videoId = youtubeId(input);
-      if (!videoId) throw new Error("Paste the YouTube watch link for a full sermon upload.");
+      const videoId = sermonLinkVideoId(input);
+      if (!videoId) throw new Error("Paste a YouTube video or Short link.");
       const verified = await request(user, {action:"verify", videoId});
-      setData({...data, videos:[verified, ...data.videos.filter(v => v.videoId !== videoId)]});
+      const videos = data.videos.filter(v => v.videoId !== videoId);
+      const scheduledVideos = (data.scheduledVideos || []).filter(v => v.videoId !== videoId);
+      if (verified.scheduledAt) scheduledVideos.unshift(verified);
+      else videos.unshift(verified);
+      setData({...data, videos, scheduledVideos});
+      setVideoView(verified.scheduledAt ? "scheduled" : "published");
       choose(verified);
+    });
+  }
+  function changeVideoView(next) {
+    if (videoView === next || busy) return;
+    setVideoView(next);
+    choose(null);
+    notify(null);
+  }
+  function changeReelView(next) {
+    if (busy || reelView === next) return;
+    setReelView(next);
+    notify(null);
+  }
+  function createPlan(body) {
+    if (busy || !data.canEdit || !scheduledReels || body.videoId !== selected?.videoId) return false;
+    return run("Scheduling…", async () => {
+      const {plans} = await request(user, body);
+      if (plans?.length !== body.platforms.length) {
+        throw new Error("Central couldn’t confirm the scheduled links. Refresh to check them.");
+      }
+      const byId = new Map([...(data.plans || []), ...plans].map(plan => [plan.id, plan]));
+      setData({...data, plans:[...byId.values()]});
+      notify({text:plans.length === 1 ? "Scheduled one Reel link." : "Scheduled " + plans.length + " Reel links."});
+    });
+  }
+  function cancelPlan(plan) {
+    if (busy || !data.canEdit || !scheduledReels || !confirm("Cancel this scheduled " + platformName[plan.platform] + " Reel link?")) return;
+    run("Canceling…", async () => {
+      const {ok} = await request(user, {action:"cancelPlan", id:plan.id});
+      if (!ok) throw new Error("Central couldn’t confirm the cancellation. Refresh and try again.");
+      setData({...data, plans:data.plans.filter(item => item.id !== plan.id)});
+      notify({text:"Canceled the scheduled Reel link."});
     });
   }
   function save(remove) {
     const affected = remove ? picked : changes;
     const count = countText(affected.length);
-    if (hidden) return;
+    if (busy || !data.canEdit || scheduledReels || hidden || !affected.length || (!remove && !selected)) return;
     if (linked && !confirm(remove ? "Remove the sermon link from " + count + "? Future SERMON requests will use the latest sermon when automatic replies are enabled." :
       "Replace the link on " + count + " with “" + selected.title + "”?")) return;
     run("Saving…", async () => {
       const items = affected.map(({platform, mediaId, revision, videoId}) => ({platform, mediaId, revision, videoId}));
       const {updates} = await request(user, {action:"save", videoId:remove ? "" : selected.videoId, items});
       const byId = new Map(updates.map(c => [key(c), c]));
-      setData({...data, clips:data.clips.map(c => ({...c, ...byId.get(key(c))}))});
+      setData({...data, clips:data.clips.map(c => {
+        const update = byId.get(key(c));
+        return update ? {...c, pending:false, scheduledAt:"", ...update} : c;
+      })});
       setChosen(new Set());
       search("");
-      notify({text:remove ? "Removed links from " + count + "." : "Linked " + count + " to “" + selected.title + "”"});
+      const waiting = updates.some(c => c.pending);
+      notify({text:remove ? "Removed links from " + count + "." :
+        "Linked " + count + " to “" + selected.title + "”." + (waiting ? " Waiting for YouTube publication." : "")});
     });
   }
   const counts = [false,true].map(tab => groups.filter(([c]) => Boolean(c.videoId) === tab).length);
@@ -290,39 +355,59 @@ function Editor({user}) {
         {!data.canEdit && <p className="notice">View only. Planner editors can change sermon links.</p>}
         {!!data.unavailable.length && <p className="notice">Couldn’t refresh {data.unavailable.map(k => platformName[k]).join(" or ")}. Saved links are still available.</p>}
         <fieldset className="grid" disabled={!!busy}>
-          <VideoList choices={sermonChoices(data.latest ? [data.latest,...data.videos] : data.videos)} selected={selected} canEdit={data.canEdit}
-            choose={v => {choose(v); notify(null);}} paste={paste}/>
+          <VideoList choices={displayedVideoView === "scheduled" ? (data.scheduledVideos || []) :
+            sermonChoices(data.latest ? [data.latest,...data.videos] : data.videos)}
+            selected={selected} canEdit={data.canEdit} view={displayedVideoView} changeView={changeVideoView}
+            scheduledUnavailable={data.scheduledUnavailable} choose={v => {choose(v); notify(null);}} paste={paste}/>
           <section className="panel reels">
-            <div className="reels-heading"><h2><span>2</span> Reels</h2>
-              <button className="text refresh" onClick={refresh}><Icon name="refresh"/>Refresh</button></div>
-            <div className="toolbar">
-              <div className="tabs">{[false,true].map((tab,i) => <button key={i} aria-pressed={linked === tab}
-                onClick={() => {if (linked !== tab) {setLinked(tab); reset(); search("");}}}>
-                {tab ? "Linked" : "Unlinked"} <span>{counts[i]}</span></button>)}</div>
-              <div className="field"><Icon name="search"/><input type="search" aria-label="Search clips"
-                placeholder="Search clips" value={query} onChange={e => search(e.target.value)}/></div>
+            <div className="reels-heading">
+              <h2>Reels</h2>
+              <div className="reels-actions">
+                <button className="text refresh" onClick={refresh}><Icon name="refresh"/>Refresh</button>
+                {data.canEdit && (!scheduledReels || !showPlan) && <button className="primary" onClick={() => {
+                  changeReelView("scheduled");
+                  setShowPlan(true);
+                }}><Icon name="link"/>Schedule link</button>}
+              </div>
             </div>
-            <p className="hint">Select a row for both platforms, or choose one platform. Link only clips that need a specific sermon.</p>
-            <div className="rows">{visible.map(group => <ClipRow key={key(group[0])} group={group}
-              chosen={chosen} toggle={toggle} canEdit={data.canEdit}/>)}
-              {!visible.length && <p className="placeholder">{query ? "No matches. Try another search." :
-                linked ? "No linked Reels yet." : "No new Reels. Refresh after posting a clip."}</p>}
-            </div>
-            {data.next && <button className="text more" onClick={older}>Load older saved links</button>}
+            {data.canEdit && <div className="tabs reel-tabs" role="group" aria-label="Reel link availability">
+              <button aria-pressed={!scheduledReels} onClick={() => changeReelView("published")}>Published Reels</button>
+              <button aria-pressed={!!scheduledReels} onClick={() => changeReelView("scheduled")}>Scheduled links</button>
+            </div>}
+            {data.canEdit && <ScheduledLinks visible={!!scheduledReels} plans={data.plans || []} selected={selected}
+              showForm={showPlan} closeForm={() => setShowPlan(false)} create={createPlan} cancel={cancelPlan} busy={busy}/>}
+            {!scheduledReels && <>
+              <div className="toolbar">
+                <div className="tabs" role="group" aria-label="Filter published Reels">{[false,true].map((tab,i) =>
+                  <button key={i} aria-pressed={linked === tab}
+                    onClick={() => {if (linked !== tab) {setLinked(tab); reset(); search("");}}}>
+                    {tab ? "Linked" : "Unlinked"} <span>{counts[i]}</span></button>)}</div>
+                <div className="field"><Icon name="search"/><input type="search" aria-label="Search clips"
+                  placeholder="Search clips" value={query} onChange={e => search(e.target.value)}/></div>
+              </div>
+              <p className="hint">Select a row for both platforms, or choose one platform. Link only clips that need a specific sermon.</p>
+              {selected?.scheduledAt && <p className="hint schedule-review">Early comments won’t receive a link while YouTube is private.</p>}
+              <div className="rows">{visible.map(group => <ClipRow key={key(group[0])} group={group}
+                chosen={chosen} toggle={toggle} canEdit={data.canEdit}/>)}
+                {!visible.length && <p className="placeholder">{query ? "No matches. Try another search." :
+                  linked ? "No linked Reels yet." : "No new Reels. Refresh after posting a clip."}</p>}
+              </div>
+              {data.next && <button className="text more" onClick={older}>Load older saved links</button>}
+            </>}
           </section>
         </fieldset>
       </>}
       </>}
     </main>
-    {tab==="sermons" && <footer><div className="container">
+    {tab==="sermons" && (!scheduledReels || message) && <footer><div className="container">
       {message && <div className={"toast" + (message.error ? " error" : "")} role={message.error ? "alert" : "status"}>
         {message.text}<button aria-label="Dismiss" onClick={() => notify(null)}><Icon name="close"/></button></div>}
-      {data && <div className="bar">
+      {data && !scheduledReels && <div className="bar">
         {hidden > 0 && <button className="hidden" disabled={!!busy} onClick={() => search("")}>
           {hidden} selected outside this search · Show all
         </button>}
         <div className="summary"><strong>{busy || (picked.length ? countText(picked.length) + " selected" : "No Reels selected")}</strong>
-          <small>{selected?.title || "Choose a full sermon to get started"}</small></div>
+          <small>{selected?.title || "Choose a YouTube video to get started"}</small></div>
         {picked.length > 0 && <button className="text clear" disabled={!!busy} onClick={reset}>Clear</button>}
         {linked && data.canEdit && <button className="unlink" disabled={!!busy || !!hidden || !picked.length} onClick={() => save(true)}>Unlink</button>}
         {data.canEdit && <button className="primary" disabled={!!busy || !!hidden || !selected || !changes.length} onClick={() => save(false)}>

@@ -1,4 +1,12 @@
 export function youtubeId(input) {
+  return youtubeLinkId(input, false);
+}
+
+export function sermonLinkVideoId(input) {
+  return youtubeLinkId(input, true);
+}
+
+function youtubeLinkId(input, allowShorts) {
   try {
     const url = new URL(input.trim());
     if (!/^https?:$/.test(url.protocol) || url.username || url.password) return "";
@@ -8,6 +16,7 @@ export function youtubeId(input) {
     if (host === "youtu.be") id = path.slice(1);
     if (host === "youtube.com") {
       id = path === "/watch" ? url.searchParams.get("v") : path.match(/^\/embed\/([^/]+)$/)?.[1];
+      if (allowShorts && !id) id = path.match(/^\/shorts\/([^/]+)$/)?.[1];
     }
     return /^[\w-]{11}$/.test(id || "") ? id : "";
   } catch {
@@ -29,7 +38,8 @@ export function groupClips(clips) {
   return clips.flatMap((a, i) => {
     if (seen.has(i)) return [];
     const [j] = matches[i];
-    if (matches[i].length === 1 && matches[j].length === 1 && a.videoId === clips[j].videoId) {
+    if (matches[i].length === 1 && matches[j].length === 1 && a.videoId === clips[j].videoId &&
+      Boolean(a.pending) === Boolean(clips[j].pending) && (!a.pending || a.scheduledAt === clips[j].scheduledAt)) {
       seen.add(j);
       return [[a, clips[j]].sort((x, y) => x.platform.localeCompare(y.platform))];
     }
@@ -41,7 +51,7 @@ export function sermonChoices(videos) {
   // The server checks historical choices along with the current feeds.
   const choices = new Map();
   for (const v of videos) {
-    if (!/#(?:cponline|shorts?)\b/i.test(v.title) && !choices.has(v.videoId)) {
+    if (!/#cponline\b/i.test(v.title) && (v.short || !/#shorts?\b/i.test(v.title)) && !choices.has(v.videoId)) {
       choices.set(v.videoId, v);
     }
   }

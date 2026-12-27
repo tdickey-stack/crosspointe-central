@@ -29,7 +29,7 @@ function comment({platform, mediaId}, id, fields = {}) {
   }]};
 }
 
-function fixture(routes, settings = {}, firestore, latest) {
+function fixture(routes, settings = {}, firestore, latest, syncPlans) {
   const reads = [];
   const workflows = new Map();
   const messages = new Map();
@@ -89,6 +89,7 @@ function fixture(routes, settings = {}, firestore, latest) {
     SERMON_REPLY_FROM: new Date(clock - 60000).toISOString(), ...settings};
   const handler = createSermonWebhook({
     db: firestore || db, env, useRoutes: true, now: () => clock, latest,
+    syncPlans,
     appSecret: () => "fixture", pageToken: () => "fixture",
     async fetchImpl(url, init) {
       if (init.method === "GET") {
@@ -650,4 +651,18 @@ test("Firestore deduplicates parallel direct requests without raw sender IDs",
       assert.equal(custom.source, "dm");
       assert.doesNotMatch(JSON.stringify([custom, metric]),
           /8877331122|opaque|mediaId|authorId|sermonUrl|Discussion guide/);
+    });
+
+test("plan lookup outage allows known replies and retries the missing link",
+    async () => {
+      const fallback = async () => ({videoId: ig.videoId});
+      const f = fixture([fb], {SOCIAL_SERMON_FALLBACK: "true"}, undefined,
+          fallback, async () => {
+            throw new Error("Meta unavailable");
+          });
+      const other = {...fb, mediaId: "62276858269_2"};
+      const batch = [comment(fb, "10"), comment(other, "11")];
+      assert.equal(await f.run(batch), 503);
+      assert.equal(await f.run(batch), 503);
+      assert.deepEqual(f.sends, [["10", fb.videoId]]);
     });

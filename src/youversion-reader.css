@@ -120,7 +120,6 @@
   }
 }
 
-.cp-reader-choice,
 .cp-chapter {
   --reader-border: var(--cp-border, var(--border, #ddd));
   --reader-paper: var(--cp-surface-elevated, var(--surface, Canvas));
@@ -130,16 +129,6 @@
   min-width: 0;
 }
 
-.cp-reader-choice {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--reader-secondary);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-
-.cp-reader-choice select,
 .cp-chapter select,
 .cp-chapter button {
   min-width: 0;
@@ -155,11 +144,6 @@
   cursor: pointer;
 }
 
-.cp-reader-choice select {
-  flex: 1;
-  text-overflow: ellipsis;
-}
-
 .cp-chapter {
   flex: 1;
   display: flex;
@@ -170,7 +154,7 @@
 
 .cp-chapter-nav {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) 66px 40px;
+  grid-template-columns: 32px minmax(0, 1fr) 58px 32px auto;
   gap: 5px;
   padding: 8px;
   border-bottom: 1px solid var(--reader-border);
@@ -188,8 +172,7 @@
   cursor: default;
 }
 
-.cp-chapter :focus-visible,
-.cp-reader-choice select:focus-visible {
+.cp-chapter :focus-visible {
   outline: 2px solid var(--accent, #c12222);
   outline-offset: -2px;
 }
@@ -261,4 +244,105 @@
 }
 .cp-bible-links a:hover, .cp-bible-links a:focus-visible {
   text-decoration: underline;
+}
+
+.cp-chapter-nav .cp-version-trigger {
+  background: color-mix(in srgb, var(--reader-ink) 7%, var(--reader-paper));
+  border-radius: 24px;
+  font: 700 14px system-ui, sans-serif;
+  padding-inline: 14px;
+}
+dialog.cp-versions {
+  --paper: #fff;
+  --ink: #171717;
+  --soft: #f3f3f3;
+  --secondary: #646464;
+  color-scheme: light;
+  background: var(--paper);
+  color: var(--ink);
+  font: 14px/1.35 system-ui, sans-serif;
+  border: 0;
+  border-radius: 18px;
+  padding: 0;
+  margin: auto;
+  width: min(380px, 94vw);
+  max-width: 94vw;
+  max-height: 94dvh;
+  box-shadow: 0 10px 45px #0003;
+}
+dialog.cp-versions[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #202020;
+  --ink: #fafafa;
+  --soft: #333;
+  --secondary: #bdbdbd;
+}
+.cp-versions::backdrop { background: #0003; }
+.cp-versions > div { display: flex; flex-direction: column; height: min(66svh, 620px); }
+.cp-versions header, .cp-versions footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  flex: none;
+}
+.cp-versions h2, .cp-versions h3 { margin: 0; font: 700 18px/1.25 system-ui, sans-serif; }
+.cp-versions h2 { flex: 1; }
+.cp-versions h3, .cp-versions p { padding: 10px 14px; }
+.cp-versions button {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  border-radius: 8px;
+  min-height: 40px;
+}
+.cp-versions header button {
+  background: var(--soft);
+  border-radius: 24px;
+  font-weight: 600;
+  padding: 0 12px;
+  max-width: 40%;
+  overflow-wrap: anywhere;
+}
+.cp-versions header button:last-child { font-size: 22px; background: transparent; }
+.cp-version-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0 4px 8px; }
+.cp-version-list button {
+  display: flex;
+  width: 100%;
+  padding: 10px 14px;
+  gap: 14px;
+  align-items: center;
+  text-align: start;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.cp-version-list button:is(:hover, [aria-pressed=true]) { background: var(--soft); }
+.cp-version-list strong {
+  display: grid;
+  place-items: center;
+  flex: 0 0 60px;
+  min-height: 60px;
+  font-size: 14px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid color-mix(in srgb, currentColor 12%, transparent);
+}
+.cp-version-list small { display: block; font-size: 12px; font-weight: 400; color: var(--secondary); }
+.cp-versions footer { background: var(--soft); position: relative; }
+.cp-versions footer svg { position: absolute; left: 28px; color: var(--secondary); }
+.cp-versions input[type=search] {
+  border: 0;
+  border-radius: 24px;
+  background: var(--paper);
+  color: inherit;
+  padding: 10px 16px 10px 40px;
+  font: 16px system-ui, sans-serif;
+  width: 100%;
+}
+@media (max-width: 520px) {
+  dialog.cp-versions { margin: auto auto 0; width: 100%; max-width: 100%; border-radius: 20px 20px 0 0; }
+  .cp-versions > div { height: min(78dvh, 620px); }
+  .cp-versions footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }

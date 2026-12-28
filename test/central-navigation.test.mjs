@@ -41,7 +41,7 @@ test("Central workspace menu visually honors its hidden state", () => {
 test("Admin navigation provides a permission-aware Planner destination", () => {
   assert.match(adminSource, /id: "planner"/);
   assert.match(adminSource, /route: "\/planner"/);
-  assert.match(adminSource, /\{type: "page", id: "planner"\}/);
+  assert.match(adminSource, /var ADMIN_APP_ORDER = \[[^\]]*"planner"/);
   assert.match(adminSource, /pageAccessKey === "planner"/);
 });
 

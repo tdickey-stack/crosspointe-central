@@ -1,12 +1,13 @@
 {
   "public": {
-    "enabled": false,
-    "active": false,
+    "enabled": true,
+    "active": true,
     "force_show": false,
-    "version": "2026.07.09",
-    "title": "What's New In Central",
-    "message": "Write the public release notes here with Markdown if you want headings, bullets, or links.",
-    "button_text": "Sounds Good"
+    "version": "1.4",
+    "replaces_version": "1.3",
+    "title": "Everyday Bible",
+    "message": "The **Bible** tab is now available every day. Pick up where you left off, even after following along with Sunday’s sermon.\n\nYou can now read the **English Standard Version (ESV)** in Central. More translations are coming soon!",
+    "button_text": "Got it"
   },
   "admin": {
     "enabled": false,

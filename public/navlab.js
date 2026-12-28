@@ -1,7 +1,7 @@
 /* Shared navigation for the public Central shell and the isolated design lab. */
-import {mountCentralContent} from "./navlab-content.js?v=16";
+import {mountCentralContent} from "./navlab-content.js?v=17";
 import {mountGroupDirectory} from "./group-directory.js";
-import {mountSundayStudy} from "./navlab-study.js?v=2";
+import {mountSundayStudy, mountEverydayBible} from "./navlab-study.js?v=3";
 import {createSundayPlayer} from "./navlab-player.js?v=2";
 (() => {
   const byId = (id) => document.getElementById(id);
@@ -11,6 +11,14 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   let sundayMode = false;
   let centralData = null;
   let study = null;
+  let everydayBible = null;
+  let dataUnavailable = false;
+  function ensureBible() {
+    if (everydayBible || (!centralData && !dataUnavailable)) return;
+    everydayBible = mountEverydayBible(byId("bible-content"), {
+      data: centralData || {}, theme: document.documentElement.dataset.theme,
+    });
+  }
   const player = createSundayPlayer({
     host: byId("sunday-player-host"),
     onReturn: () => {
@@ -44,7 +52,8 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     });
   }
   let currentView = "";
-  let destinations = ["home", "next-steps", "groups", "events"];
+  const standardViews = ["home", "next-steps", "groups", "events", "bible"];
+  let destinations = standardViews;
   const scrollPositions = {};
   const pager = byId("page-track");
   const navigation = document.querySelector(".navigation");
@@ -145,7 +154,13 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   function selectView(next, focus = false) {
     currentView = next;
     if (next === "groups") ensureGroups();
+    if (next !== "bible" && everydayBible) {
+      everydayBible.destroy();
+      everydayBible = null;
+    }
     if (next === "notes") ensureStudy();
+    study?.setActive?.(next === "notes");
+    if (next === "bible") ensureBible();
     player.setView(next);
     document.querySelectorAll(".view").forEach((view) => {
       const available = destinations.includes(view.id);
@@ -186,7 +201,8 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   function setSundayMode(enabled, showHome = true) {
     cancelPageMotion();
     sundayMode = enabled;
-    destinations = (enabled || (production && notesRequested)) ? ["home", "notes", "next-steps", "groups", "events"] : ["home", "next-steps", "groups", "events"];
+    destinations = (enabled || (production && notesRequested)) ?
+      ["home", "notes", ...standardViews.slice(1)] : standardViews;
     document.documentElement.dataset.sundayPreview = String(enabled);
     byId("notes-link").hidden = !destinations.includes("notes");
     byId("home-content").hidden = enabled;
@@ -349,6 +365,7 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     window.NavlabSeasonal?.syncThemeColor();
     window.CentralSeasonal?.syncThemeColor();
     study?.setTheme(dark ? "dark" : "light");
+    everydayBible?.setTheme(dark ? "dark" : "light");
   }
   let preferredTheme;
   try { if (production) preferredTheme = localStorage.getItem("central-theme-override-v2"); } catch (_) {}
@@ -393,6 +410,11 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     onData: (data) => {
       const firstData = !centralData;
       centralData = data;
+      if (dataUnavailable && everydayBible) {
+        everydayBible.destroy();
+        everydayBible = null;
+      }
+      dataUnavailable = false;
       player.configure(data.sundaySettings || {});
       player.setHomeAnchor(byId("sunday-watch-anchor"));
       if (production) {
@@ -409,10 +431,17 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
         if (firstData) scrollLegacyTarget();
       }
       if (currentView === "notes") ensureStudy();
+      if (currentView === "bible") ensureBible();
     },
   }).then((data) => {
+    if (!data) {
+      dataUnavailable = true;
+      if (currentView === "bible") ensureBible();
+    }
     if (production) window.CentralLoader?.finish(Boolean(data));
   }).catch(() => {
+    dataUnavailable = true;
+    if (currentView === "bible") ensureBible();
     if (production) window.CentralLoader?.fail();
   });
   ensureGroups();

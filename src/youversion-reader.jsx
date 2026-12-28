@@ -2,6 +2,7 @@ import React, {useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {BibleReader, YouVersionProvider} from "@youversion/platform-react-ui";
 
+import {BiblePicker} from "./bible-picker.jsx";
 import CHAPTERS from "../functions/bible-chapters.json";
 import {readPosition, savePosition, validLocation} from "./bible-position.mjs";
 import "./youversion-reader.css";
@@ -165,6 +166,8 @@ function loadPreference() {
   try {
     const saved = JSON.parse(localStorage.getItem(PREFERENCE_KEY));
     return {
+      recent: Array.isArray(saved?.recent) ? saved.recent.slice(0, 3) : [],
+      language: typeof saved?.language === "string" && saved.language || "en",
       version: Object.prototype.hasOwnProperty.call(TRANSLATIONS, saved?.version) ? saved.version : "",
       youVersionId: Number.isSafeInteger(saved?.youVersionId) && saved.youVersionId > 0 ?
         saved.youVersionId : null,
@@ -241,7 +244,7 @@ function ChapterText({version, book, chapter}) {
   );
 }
 
-function ChapterReader({version, book, chapter, setBook, setChapter}) {
+function ChapterReader({openPicker, version, book, chapter, setBook, setChapter}) {
   const index = BOOKS.findIndex((item) => item.code === book);
   const limit = CHAPTERS[book];
   function move(step) {
@@ -273,6 +276,8 @@ function ChapterReader({version, book, chapter, setBook, setChapter}) {
         <button type="button" aria-label="Next chapter"
           disabled={index === BOOKS.length - 1 && Number(chapter) === limit}
           onClick={() => move(1)}>›</button>
+        <button type="button" className="cp-version-trigger" aria-label="Change Bible version"
+          disabled={!openPicker} onClick={openPicker}>{version}</button>
       </div>
       <ChapterText key={`${version}:${book}:${chapter}`} version={version} book={book} chapter={chapter} />
     </div>
@@ -306,61 +311,76 @@ function ScriptureReader({appKey, reference, versionId, title, helperText, theme
     }
   }
 
-  function switchTranslation(next) {
-    // A YouVersion edition may include introductions or additional books.
-    if (next && (!CHAPTERS[book] || !/^\d+$/.test(chapter) ||
-        Number(chapter) < 1 || Number(chapter) > CHAPTERS[book])) {
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const id = preference.youVersionId || normalizeVersionId_(versionId);
+  const active = version || id;
+  const recent = [...new Set([active, ...(preference.recent || [])])].slice(0, 3);
+  function openPicker() { setPickerOpen(true); }
+
+  function choose(next, language) {
+    setPickerOpen(false);
+    if (next === active) return;
+    const external = typeof next === "string";
+    // Some YouVersion editions also include introductions and additional books.
+    if (external && !validLocation({book, chapter}, CHAPTERS)) {
       if (!CHAPTERS[book]) setBook(DEFAULT_BOOK);
       setChapter(DEFAULT_CHAPTER);
     }
-    remember({version: next});
+    remember({
+      version: external ? next : "",
+      youVersionId: external ? id : next,
+      language,
+      recent: [next, ...recent.filter(value => value !== next)].slice(0, 3),
+    });
   }
+
+  const reader = (
+    <div className="yv-reader-host">
+      {version ? (
+        <ChapterReader {...{version, book, chapter, setBook, setChapter, openPicker: appKey ? openPicker : null}} />
+      ) : appKey ? (
+        <div className="yv-reader-frame">
+          <BibleReader.Root
+            defaultBook={book}
+            defaultChapter={chapter}
+            versionId={id}
+            onBookChange={setBook}
+            onChapterChange={setChapter}
+            onVersionChange={next => choose(next, preference.language || "en")}
+            onVersionPickerPress={openPicker}
+            background={resolvedTheme}
+            fontSize={16}
+            lineHeight={1.65}
+          >
+            <BibleReader.Toolbar border="bottom" />
+            <BibleReader.Content />
+          </BibleReader.Root>
+        </div>
+      ) : (
+        <FallbackReader title={title} reference={reference}
+          message="YouVersion is unavailable.">
+          <button type="button" onClick={() => choose("ESV", "en")}>Read ESV</button>
+        </FallbackReader>
+      )}
+    </div>
+  );
 
   return (
     <div className="yv-reader-shell">
       {helperText && <p className="yv-reader-copy">{helperText}</p>}
-      <label className="cp-reader-choice">
-        Translation
-        <select value={version} onChange={(event) => switchTranslation(event.target.value)}>
-          <option value="">YouVersion · NASB, NIV &amp; more</option>
-          {Object.entries(TRANSLATIONS).map(([code, name]) => (
-            <option key={code} value={code}>{code} · {name}</option>
-          ))}
-        </select>
-      </label>
-      <div className="yv-reader-host">
-        {version ? (
-          <ChapterReader {...{version, book, chapter, setBook, setChapter}} />
-        ) : appKey ? (
-          <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
-            <div className="yv-reader-frame">
-              <BibleReader.Root
-                defaultBook={book}
-                defaultChapter={chapter}
-                defaultVersionId={preference.youVersionId || normalizeVersionId_(versionId)}
-                onBookChange={setBook}
-                onChapterChange={setChapter}
-                onVersionChange={(youVersionId) => remember({youVersionId})}
-                background={resolvedTheme}
-                fontSize={16}
-                lineHeight={1.65}
-              >
-                <BibleReader.Toolbar border="bottom" />
-                <BibleReader.Content />
-              </BibleReader.Root>
-            </div>
-          </YouVersionProvider>
-        ) : (
-          <FallbackReader title={title} reference={reference}
-            message="YouVersion is unavailable. Choose another translation above." />
-        )}
-      </div>
+      {appKey ? (
+        <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
+          {reader}
+          {pickerOpen && <BiblePicker initialLanguage={preference.language || "en"}
+            theme={resolvedTheme} {...{recent, active, choose}} dismiss={() => setPickerOpen(false)} />}
+        </YouVersionProvider>
+      ) : reader}
       <ExternalChapters book={book} chapter={chapter} />
     </div>
   );
 }
 
-function FallbackReader({reference, title, helperText, message}) {
+function FallbackReader({reference, title, helperText, message, children}) {
   return (
     <div className="yv-reader-shell">
       {helperText ? (
@@ -371,6 +391,7 @@ function FallbackReader({reference, title, helperText, message}) {
         {title ? <strong>{title}</strong> : null}
         {reference ? <p>{reference}</p> : null}
         <p>{message}</p>
+        {children}
       </div>
     </div>
   );

@@ -169,6 +169,22 @@ test('popcorn audio starts only from its explicit button and is destroyed on rev
   s.win.CentralLoader.finish();s.advance(300);await flush();s.advance(2300);
   assert.equal(destroys,1);assert.equal(button.hidden,true);assert.equal(button.click,undefined);
 });
+test('expiry during loading stops the animation and sound while normal loading continues', async()=>{
+  const art=artworkFixture();
+  let stopped=false;
+  const s=setup(false,{seasonal:true,artwork:art.api,audio:{create:()=>({
+    setProgress() {},destroy() {stopped=true;},
+  })}});
+  await flush();
+  s.win['central:seasonalchange']({detail:{available:false,active:false}});
+  assert.equal(art.controller.destroyed,1);
+  assert.equal(stopped,true);
+  assert.equal(s.elements['central-loader-sound'].hidden,true);
+  assert.equal(s.win['central:loaderasset'],undefined);
+  s.win.CentralLoader.finish();s.advance(4000);
+  assert.equal(s.elements['central-site'].inert,false);
+  assert.equal(s.timers.size,0);
+});
 test('normal mode never initializes seasonal artwork or sound',async()=>{
   let calls=0;
   const s=setup(false,{artwork:{create() {calls++;}},audio:{create() {calls++;}}});

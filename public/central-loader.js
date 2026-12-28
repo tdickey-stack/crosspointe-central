@@ -86,12 +86,17 @@
   }
   if (seasonal) {
     window.addEventListener("central:loaderasset", initializeSeasonalAssets);
+    window.addEventListener("central:seasonalchange", onSeasonalChange);
     initializeSeasonalAssets();
+  }
+  function onSeasonalChange(event) {
+    if (!event.detail.active) disposeSeasonal();
   }
   function disposeSeasonal() {
     seasonalDisposed = true;
     resolveArtwork(null);
     window.removeEventListener("central:loaderasset", initializeSeasonalAssets);
+    window.removeEventListener("central:seasonalchange", onSeasonalChange);
     popcorn?.destroy();
     popcorn = null;
     audio?.destroy();

@@ -567,6 +567,10 @@
   flex-wrap: wrap;
 }
 
+:root[data-seasonal-experience-available="false"] .seasonal-experience-toggle {
+  display: none;
+}
+
 .seasonal-experience-toggle {
   appearance: none;
   min-height: 42px;

@@ -8,13 +8,22 @@ const baseConfig = {id: "christmas-at-the-movies", previewEnabled: true, preview
   productionEnabled: false, productionStartsAt: "2020-01-01T00:00:00Z", productionEndsAt: "2099-01-01T00:00:00Z"};
 
 function load({url = "https://crosspointe-central--dev-review.web.app/#notes", config = {},
-  storage = new Map(), dark = false, publicShell = true, storageBlocked = false} = {}) {
+  storage = new Map(), dark = false, publicShell = true, storageBlocked = false, now = Date.now()} = {}) {
   const attributes = new Map([["data-theme", dark ? "dark" : "light"], ["data-production-shell", String(publicShell)]]);
   const controls = [];
   const events = [];
+  const listeners = new Map();
+  const timers = new Map();
+  const target = {
+    addEventListener(type, handler) {listeners.set(type, handler);},
+    removeEventListener(type) {listeners.delete(type);},
+  };
   const meta = {content: "#f4f4f5"};
   let reloads = 0;
   const window = {
+    ...target,
+    setTimeout(callback, delay) {timers.set(callback, delay); return callback;},
+    clearTimeout(callback) {timers.delete(callback);},
     location: new URL(url),
     CENTRAL_SEASONAL_EXPERIENCE_CONFIG: {...baseConfig, ...config},
     history: {replaceState(_state, _title, next) {window.location = new URL(next, window.location);}},
@@ -24,8 +33,9 @@ function load({url = "https://crosspointe-central--dev-review.web.app/#notes", c
       removeItem(key) {if (storageBlocked) throw Error("blocked"); storage.delete(key);},
     },
     CustomEvent: class {constructor(type, {detail}) {this.type = type; this.detail = detail;}},
-    dispatchEvent(event) {events.push(event);},
+    dispatchEvent(event) {events.push(event); listeners.get(event.type)?.(event);},
     document: {
+      ...target,
       documentElement: {
         getAttribute(key) {return attributes.get(key);},
         setAttribute(key, value) {attributes.set(key, value);},
@@ -44,12 +54,68 @@ function load({url = "https://crosspointe-central--dev-review.web.app/#notes", c
     },
   };
   window.location.reload = () => {reloads++;};
-  const context = vm.createContext({window, URL, URLSearchParams});
+  const context = vm.createContext({window, URL, URLSearchParams, Date: class extends Date {
+    static now() {return now;}
+  }});
   vm.runInContext(read("seasonal-experience.js"), context);
   vm.runInContext(read("central-seasonal.js"), context);
   return {window, api: window.CentralSeasonal, attributes, controls, storage, meta, events,
-    reloads: () => reloads};
+    timers, listeners, setTime(value) {now = value;}, reloads: () => reloads};
 }
+
+const shipped = {};
+vm.runInNewContext(read("seasonal-config.js"), {window: shipped});
+const config = shipped.CENTRAL_SEASONAL_EXPERIENCE_CONFIG;
+const midnight = Date.parse("2027-01-01T06:00:00Z");
+const url = "https://central.crosspointe.tv/?seasonalPreview=christmas#notes";
+
+test("January 1 midnight Central ends Christmas even with a saved mode or preview link", () => {
+  const storage = new Map([["central-christmas-movies-2026-mode", "seasonal"]]);
+  for (const host of ["central.crosspointe.tv", "crosspointe-central.web.app", "crosspointe-central.firebaseapp.com"]) {
+    const p = load({url: url.replace("central.crosspointe.tv", host), config, storage, now: midnight});
+    assert.equal(p.api.isAvailable(), false);
+    assert.equal(p.api.isActive(), false);
+    assert.equal(p.api.setEnabled(true), false);
+    assert.equal(p.timers.size, 0);
+  }
+});
+
+test("open pages expire in place at midnight, including opt-outs and suspended pages", () => {
+  for (const resume of ["timer", "visibilitychange", "pageshow"]) {
+    const p = load({url, config: {...config, productionEnabled: true}, now: midnight - 1, dark: true});
+    const controls = [p.api.appendControl({append() {}}), p.api.appendControl({append() {}})];
+    assert.equal(p.api.isActive(), true);
+    if (resume === "pageshow") p.api.setEnabled(false);
+    const saved = new Map(p.storage);
+    const [[expire, delay]] = p.timers;
+    assert.equal(delay, 1);
+    p.setTime(midnight + (resume === "timer" ? 0 : 60_000));
+    if (resume === "timer") expire();
+    else p.listeners.get(resume)();
+    assert.equal(p.timers.size, 0);
+    assert.equal(p.api.isAvailable(), false);
+    assert.equal(p.attributes.has("data-seasonal-experience"), false);
+    assert.equal(p.attributes.get("data-seasonal-experience-available"), "false");
+    assert.ok(controls.every(button => button.hidden));
+    assert.equal(p.meta.content, "#18181b");
+    assert.equal(p.attributes.get("data-theme"), "dark");
+    assert.equal(p.window.location.hash, "#notes");
+    assert.deepEqual(p.storage, saved);
+    assert.equal(p.reloads(), 0);
+    assert.equal(p.events.at(-1).detail.available, false);
+  }
+});
+
+test("long campaigns rearm the timer without expiring early", () => {
+  const p = load({url, config: {productionEnabled: true}, now: midnight});
+  const [[check, delay]] = p.timers;
+  assert.ok(delay > 0 && delay <= 2147483647);
+  p.setTime(midnight + delay);
+  check();
+  assert.equal(p.timers.size, 1);
+  assert.equal(p.api.isActive(), true);
+  assert.equal(p.events.length, 0);
+});
 
 test("public dev defaults to normal and explicit Christmas links activate before content mounts", () => {
   assert.equal(load().api.isActive(), false);

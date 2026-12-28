@@ -185,6 +185,9 @@
   }
 
   var state = resolveState_(getCurrentOptions_());
+  var endsAt = state.environment === "production" && state.available ?
+    Date.parse(global.CENTRAL_SEASONAL_EXPERIENCE_CONFIG.productionEndsAt) : null;
+  var expiryTimer;
 
   function applyState_() {
     if (!global.document || !global.document.documentElement) return;
@@ -202,7 +205,33 @@
     );
   }
 
+  // End the campaign in place, including tabs restored from the back/forward
+  // cache. Expiration is not a visitor opt-out and must not write preferences.
+  function checkExpiry_() {
+    if (endsAt === null) return;
+    global.clearTimeout(expiryTimer);
+    var remaining = endsAt - Date.now();
+    if (remaining > 0) {
+      // Browser timers use a signed 32-bit delay. Recheck longer campaigns.
+      expiryTimer = global.setTimeout(checkExpiry_, Math.min(remaining, 2147483647));
+      return;
+    }
+
+    endsAt = null;
+    global.removeEventListener("pageshow", checkExpiry_);
+    global.document.removeEventListener("visibilitychange", checkExpiry_);
+    state = resolveState_(getCurrentOptions_());
+    applyState_();
+    global.dispatchEvent(new global.CustomEvent("central:seasonalchange", {
+      detail: Object.assign({}, state),
+    }));
+  }
+
   function setMode_(mode, reload) {
+    if (endsAt !== null && Date.now() >= endsAt) {
+      checkExpiry_();
+      return false;
+    }
     var normalizedMode = normalizeStoredMode_(mode);
     if (normalizedMode === "seasonal") {
       if (!state.available) return false;
@@ -254,4 +283,9 @@
     setMode: setMode_,
     toggle: toggle_,
   });
+  if (endsAt !== null && typeof global.setTimeout === "function") {
+    global.addEventListener("pageshow", checkExpiry_);
+    global.document.addEventListener("visibilitychange", checkExpiry_);
+    checkExpiry_();
+  }
 }(window));

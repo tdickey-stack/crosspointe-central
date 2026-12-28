@@ -30,7 +30,6 @@
     if (!experience.isAvailable()) return false;
     // Keep the active tab, notes editor, and live player mounted.
     if (!experience.setMode(enabled ? "seasonal" : "normal", false)) return false;
-    sync();
     window.dispatchEvent(new window.CustomEvent("central:seasonalchange", {detail: experience.getState()}));
     return true;
   }
@@ -55,5 +54,6 @@
     appendControl: appendControl,
     syncThemeColor: syncThemeColor,
   });
+  window.addEventListener("central:seasonalchange", sync);
   sync();
 }(window));

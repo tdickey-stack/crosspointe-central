@@ -43,6 +43,10 @@ midnight Central through January 1, 2027 at midnight Central (exclusive), using
 explicit `-06:00` offsets. Dev still defaults to normal unless explicitly selected.
 Visitor normal-mode opt-outs remain available and persist across reloads.
 
+At the scheduled end, open production pages restore the normal look in place.
+Suspended pages recheck on visibility changes and back/forward restoration.
+This does not reload the page, change the light/dark setting, or save an opt-out.
+
 The current upward reveal and the correction isolating the artwork from global
 SVG icon strokes are included. Final verification covers production-host default
 activation without a query, saved opt-out/opt-in, light/dark, mobile layout,
@@ -51,7 +55,8 @@ reduced motion, loader recovery, and the hosted files after deployment.
 For configuration-only rollback, set `productionEnabled: false`, commit to main,
 and let the normal deployment complete. Verify the served config and a fresh
 production visit are normal; do not revert the whole public shell. Refreshed
-pages pick up this change; already-open sessions retain their mode until reload.
+pages pick up this change. Already-open sessions use the end time they loaded
+until refreshed.
 
 The dev workflow publishes only the Hosting preview. It uses existing live
 endpoints. Confirm the main workflow completed and the live site serves

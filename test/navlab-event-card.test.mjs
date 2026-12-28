@@ -10,7 +10,7 @@ import {
 } from "../public/navlab-event-card.js";
 
 const APPROVED_PALETTE = new Set([
-  "#EF3E2D|#27272A",
+  "#EF3B2D|#27272A",
   "#33BECC|#27272A",
   "#64242E|#FFFFFF",
   "#FAC8C3|#64242E",

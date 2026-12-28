@@ -1,5 +1,7 @@
+import {icon, installWelcome, publishedSteps, stepPoster, stepTopic, seriesPanel, sundayDetails,
+  upcomingButton, upcomingItems, visibleModule} from "./central-public-2027.js?v=1";
 import {HIGHLIGHT_TYPES, scheduledHighlights} from "./navlab-promotions.js?v=2";
-import {createEventMedia, createEventDateToken, eventLocationMeta} from "./navlab-event-card.js?v=3";
+import {createEventMedia, createEventDateToken, eventLocationMeta} from "./navlab-event-card.js?v=4";
 import {createMarquee} from "./navlab-marquee.js?v=1";
 import {createInterestDialogController} from "./navlab-interest.js?v=1";
 
@@ -77,13 +79,14 @@ export function applyNavlabAnalyticsAttributes(node, metadata = {}) {
 }
 
 function appendLink(parent, label, url, secondary = false, analytics = {}) {
-  if (!url) return;
+  if (!url) return null;
   const link = element("a", `button${secondary ? " secondary" : ""}`, label);
   link.href = url;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   applyNavlabAnalyticsAttributes(link, analytics);
   parent.append(link);
+  return link;
 }
 
 function appendCentralLink(parent, label, raw, onNavigate, secondary = true) {
@@ -105,9 +108,10 @@ function appendCentralLink(parent, label, raw, onNavigate, secondary = true) {
     button.type = "button";
     button.addEventListener("click", () => onNavigate(destination));
     parent.append(button);
+    return button;
   } else {
     // Existing Central section links can still open the production page.
-    appendLink(parent, label, safeHttpUrl(text(raw).startsWith("#") ? `https://central.crosspointe.tv/${raw}` : raw), secondary);
+    return appendLink(parent, label, safeHttpUrl(text(raw).startsWith("#") ? `https://central.crosspointe.tv/${raw}` : raw), secondary);
   }
 }
 
@@ -329,10 +333,105 @@ export function appendSeasonalPreviewDecorations(hero, copy) {
   return true;
 }
 
+function publicShell() {
+  return document.documentElement.dataset.productionShell === "true";
+}
+
+function quickLinkIcon(item) {
+  const title = text(item.title || item.button_text);
+  if (/group/i.test(title)) return "people";
+  if (/prayer|give/i.test(title)) return "heart";
+  if (/bible/i.test(title)) return "book";
+  return "arrow";
+}
+
+function decorateQuickLink(link, kind) {
+  link.prepend(stepArtwork(kind));
+  link.append(icon(link.tagName === "A" ? "external" : "arrow"));
+}
+
+function headerGivingLink(links, settings) {
+  const give = document.getElementById("header-give");
+  if (!give) return null;
+  const match = links.find(item => /^give$/i.test(text(item.button_text || item.title)));
+  const url = safeHttpUrl(match?.button_url || match?.url);
+  give.hidden = !url || !visibleModule(settings, "quickLinks");
+  if (give.hidden) return null;
+  give.href = url;
+  return match;
+}
+
+function browseButton(label, destination, onNavigate) {
+  const button = element("button", "browse-link", label);
+  button.type = "button";
+  button.append(icon("arrow"));
+  button.addEventListener("click", () => onNavigate(destination));
+  return button;
+}
+
+function appendStepAction(actions, item, onNavigate) {
+  if (/^join a pointe group$/i.test(text(item.title))) {
+    appendCentralLink(actions, text(item.button_text) || "Explore groups", "#groups", onNavigate);
+  } else {
+    appendCentralLink(actions, text(item.button_text) || "Learn more", text(item.button_url || item.url), onNavigate);
+  }
+}
+
+function homeSteps(steps, onNavigate) {
+  const content = section("Next Steps", "", "", "next_step");
+  content.node.classList.add("home-steps");
+  content.node.querySelector(".section-heading").append(browseButton("See all", "next-steps", onNavigate));
+  for (const item of steps.slice(0, 3)) {
+    const tile = element("article", "home-step card");
+    applyNavlabAnalyticsAttributes(tile, navlabAnalyticsMetadata("nextSteps", item));
+    const topic = stepTopic(item);
+    if (topic) tile.append(stepPoster(topic));
+    else tile.append(element("h3", "", text(item.title)));
+    const action = element("div", "home-step-action");
+    appendStepAction(action, item, onNavigate);
+    if (!action.childElementCount) action.append(browseButton(text(item.title), "next-steps", onNavigate));
+    const link = action.firstElementChild;
+    if (topic) link.textContent = text(item.title);
+    if (!link.querySelector("svg")) link.append(icon(link.tagName === "A" ? "external" : "arrow"));
+    tile.append(action);
+    content.grid.append(tile);
+  }
+  return content.node;
+}
+
+function renderUpcoming(root, data, showDetails, onNavigate) {
+  const items = upcomingItems(data);
+  const previous = root.querySelector(".home-upcoming");
+  const signature = JSON.stringify(items);
+  if (previous?.dataset.upcoming === signature) return;
+  if (!items.length) {
+    previous?.remove();
+    return;
+  }
+  const content = section("Coming up", "", "", "upcoming_events");
+  content.node.classList.add("home-upcoming");
+  content.node.dataset.upcoming = signature;
+  content.node.querySelector(".section-heading").append(browseButton("All events", "events", onNavigate));
+  content.grid.className = "upcoming-list";
+  for (const item of items) {
+    const button = upcomingButton(item);
+    applyNavlabAnalyticsAttributes(button, {...navlabAnalyticsMetadata("events", item), action: "view_event"});
+    button.addEventListener("click", () => showDetails(item, button));
+    content.grid.append(button);
+  }
+  if (previous) previous.replaceWith(content.node);
+  else root.append(content.node);
+}
+
 function renderHome(root, data, showDetails, onNavigate, interests) {
   const settings = data && data.settings || {};
   const sunday = data && data.sunday || {};
   const modules = new Map();
+  let worship;
+  const branded = publicShell();
+  const steps = branded ? publishedSteps(data) : [];
+  const quickLinks = Array.isArray(data?.quickLinks) ? data.quickLinks : [];
+  const give = branded ? headerGivingLink(quickLinks, settings) : null;
   root.replaceChildren();
 
   const hero = element("section", "live-hero");
@@ -348,61 +447,108 @@ function renderHome(root, data, showDetails, onNavigate, interests) {
   const actions = element("div", "hero-actions");
   appendLink(actions, text(settings.primary_button_text) || "Learn more", safeHttpUrl(settings.primary_button_url));
   appendLink(actions, text(settings.secondary_button_text) || "More ways to connect", safeHttpUrl(settings.secondary_button_url), true);
-  appendCentralLink(actions, "Read the Bible", "#bible", onNavigate);
+  const bible = appendCentralLink(actions, "Read the Bible", "#bible", onNavigate);
   copy.append(actions);
-  window.CentralSeasonal?.appendControl(copy);
   hero.append(copy);
+  root.append(hero);
 
   const featured = createFeaturedCard(data, showDetails);
-  if (featured) hero.append(featured);
-  root.append(hero);
-  renderHighlights(root, data, showDetails, onNavigate, interests);
+  if (branded) {
+    if (featured) {
+      const slot = element("div", "sunday-featured-grid home-featured");
+      slot.append(featured);
+      root.append(slot);
+    }
+  } else {
+    if (featured) hero.append(featured);
+    renderHighlights(root, data, showDetails, onNavigate, interests);
+  }
 
   if (data && data.banner && text(data.banner.message || data.banner.text || data.banner.title)) {
     const banner = element("aside", "live-banner card");
     applyNavlabAnalyticsAttributes(banner, {sectionId: "status_banner"});
-    if (text(data.banner.title)) banner.append(element("h2", "", text(data.banner.title)));
-    if (text(data.banner.message)) banner.append(element("p", "", text(data.banner.message)));
+    const message = element("div", "banner-message");
+    if (text(data.banner.title)) message.append(element("h2", "", text(data.banner.title)));
+    const description = text(data.banner.message || data.banner.text);
+    if (description) message.append(element("p", "", description));
+    banner.append(message);
     appendCentralLink(banner, text(data.banner.button_text) || "Learn more", data.banner.button_url, onNavigate, false);
     modules.set("statusBanner", banner);
   }
-  if (text(sunday.date) || text(sunday.sermon_title) || text(sunday.note)) {
-    const sundaySection = section("This Sunday", "Worship + Word", "two", "sunday");
+  if (text(sunday.date) || text(sunday.sermon_title) || text(sunday.note) || text(sunday.series)) {
+    const sundaySection = section("This Sunday", branded ? "" : "Worship + Word", "two", "sunday");
     sundaySection.node.id = "this-sunday";
-    const sundayCard = card({title: sunday.sermon_title || "Sunday Worship", description: sunday.note, location: sunday.speaker ? `With ${sunday.speaker}` : "", time: sunday.scripture || ""});
-    const sundayBody = sundayCard.querySelector(".card-body");
-    sundayBody.prepend(element("p", "eyebrow", text(sunday.date)));
-    if (text(sunday.series)) sundayBody.append(element("p", "live-description", text(sunday.series)));
     const openNotes = element("button", "button secondary", "Open sermon notes");
     openNotes.type = "button";
     openNotes.addEventListener("click", () => onNavigate("notes"));
-    sundayBody.append(openNotes);
-    sundaySection.grid.append(sundayCard);
-    const setlistCard = createWorshipCard(data.setlist);
-    if (setlistCard) sundaySection.grid.append(setlistCard);
+    if (branded) {
+      if (text(sunday.date)) {
+        const date = element("span", "sunday-date", text(sunday.date));
+        date.prepend(icon("calendar"));
+        sundaySection.node.querySelector(".section-heading").append(date);
+      }
+      sundaySection.grid.className = "sunday-list";
+      sundaySection.grid.append(sundayDetails(sunday, openNotes));
+    } else {
+      const sundayCard = card({title: sunday.sermon_title || "Sunday Worship", description: sunday.note, location: sunday.speaker ? `With ${sunday.speaker}` : "", time: sunday.scripture || ""});
+      const sundayBody = sundayCard.querySelector(".card-body");
+      sundayBody.prepend(element("p", "eyebrow", text(sunday.date)));
+      if (text(sunday.series)) sundayBody.append(element("p", "live-description", text(sunday.series)));
+      sundayBody.append(openNotes);
+      sundaySection.grid.append(sundayCard);
+    }
+    worship = createWorshipCard(data.setlist);
+    if (worship) sundaySection.grid.append(worship);
     modules.set("sunday", sundaySection.node);
   }
-  const quickLinks = Array.isArray(data && data.quickLinks) ? data.quickLinks : [];
-  if (quickLinks.length) {
-    const content = section("Quick links", "Fast access", "", "quick_links");
+  if (quickLinks.length && visibleModule(settings, "quickLinks")) {
+    const content = section("Quick links", branded ? "" : "Fast access", "", "quick_links");
     content.node.id = "quick-links";
     content.grid.className = "quick-links-row";
     quickLinks.forEach((item) => {
+      if (item === give) return;
       const url = text(item.button_url || item.url);
-      if (url) {
-        appendCentralLink(content.grid, text(item.button_text) || text(item.title), url, onNavigate);
-      }
+      if (!url) return;
+      const link = appendCentralLink(content.grid, text(item.button_text) || text(item.title), url, onNavigate);
+      if (branded && link) decorateQuickLink(link, quickLinkIcon(item));
     });
+    if (branded) {
+      decorateQuickLink(bible, "book");
+      content.grid.prepend(bible);
+    }
     if (content.grid.childElementCount) modules.set("quickLinks", content.node);
+  }
+  if (branded) {
+    installWelcome(hero, copy, heading, actions, steps, (parent, label, url, secondary) =>
+      appendCentralLink(parent, label, url, onNavigate, secondary));
   }
   const defaultOrder = ["statusBanner", "sunday", "quickLinks"];
   const config = Array.isArray(settings.homepage_modules) ? settings.homepage_modules : [];
-  defaultOrder.map((id, index) => {
+  const ordered = defaultOrder.map((id, index) => {
     const item = config.find((entry) => entry.id === id);
-    return {id, enabled: !item || (item.enabled !== false && item.enabled !== "false"), sort: Number.isFinite(Number(item?.sort)) ? Number(item.sort) : (index + 1) * 10};
-  }).sort((a, b) => a.sort - b.sort).forEach(({id, enabled: visible}) => {
-    if (visible && modules.has(id)) root.append(modules.get(id));
-  });
+    return {id, enabled: visibleModule(settings, id), sort: Number.isFinite(Number(item?.sort)) ? Number(item.sort) : (index + 1) * 10};
+  }).filter(({id, enabled}) => enabled && modules.has(id)).sort((a, b) => a.sort - b.sort);
+  for (let index = 0; index < ordered.length; index++) {
+    const id = ordered[index].id;
+    // Pair adjacent modules only, leaving custom ordering and visibility intact.
+    if (branded && id === "sunday" && ordered[index + 1]?.id === "quickLinks") {
+      const pair = element("div", "home-columns");
+      pair.append(modules.get(id), modules.get("quickLinks"));
+      if (worship) {
+        worship.classList.add("home-worship");
+        applyNavlabAnalyticsAttributes(worship, {sectionId: "sunday"});
+        pair.append(worship);
+      }
+      root.append(pair);
+      index++;
+    } else root.append(modules.get(id));
+  }
+  if (branded) {
+    renderHighlights(root, data, showDetails, onNavigate, interests);
+    if (steps.length) root.append(homeSteps(steps, onNavigate));
+    renderUpcoming(root, data, showDetails, onNavigate);
+    window.CentralSeasonal?.appendControl(root);
+  }
 }
 
 function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interests) {
@@ -434,12 +580,18 @@ function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interest
   }
   appendCentralLink(actions, "Read the Bible", "#bible", onNavigate);
   copy.append(actions);
-  window.CentralSeasonal?.appendControl(copy);
   hero.append(copy);
-  const welcome = element("div", "sunday-home-welcome");
-  welcome.append(stepArtwork("book"), element("h2", "", "Let’s follow along."),
-      element("p", "", "Keep Scripture close, capture what stands out, and take your next step."));
-  hero.append(welcome); root.append(hero);
+  if (publicShell()) {
+    const image = seriesPanel(sunday.series);
+    image.classList.add("sunday-photo");
+    hero.append(image);
+  } else {
+    const welcome = element("div", "sunday-home-welcome");
+    welcome.append(stepArtwork("book"), element("h2", "", "Let’s follow along."),
+        element("p", "", "Keep Scripture close, capture what stands out, and take your next step."));
+    hero.append(welcome);
+  }
+  root.append(hero);
 
   if (canWatch) {
     const watchSection = section("Watch Live", "Join from wherever you are", "", "watch_live");
@@ -472,6 +624,7 @@ function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interest
     appendCentralLink(quick.grid, text(item.button_text || item.title), item.button_url || item.url, onNavigate);
   }
   if (quick.grid.childElementCount) root.append(quick.node);
+  window.CentralSeasonal?.appendControl(root);
 }
 
 // Decorative artwork stays local; card content and destinations come from Central.
@@ -573,7 +726,7 @@ function renderNextSteps(root, data, onNavigate, interests) {
   for (const [id, title, eyebrow, defaultIcon] of sections) {
     const setting = config.find((entry) => entry.id === id);
     if (setting?.enabled === false || setting?.enabled === "false") continue;
-    const items = Array.isArray(data[id]) ? data[id] : [];
+    const items = id === "nextSteps" && publicShell() ? publishedSteps(data) : (Array.isArray(data[id]) ? data[id] : []);
     if (!items.length) continue;
     const content = section(title, eyebrow, "", analyticsSections[id]);
     content.node.classList.add("steps-section");
@@ -584,15 +737,19 @@ function renderNextSteps(root, data, onNavigate, interests) {
       applyNavlabAnalyticsAttributes(article, navlabAnalyticsMetadata(id, item));
       const icon = id === "nextSteps" ? (/bapti/i.test(name) ? "water" : /group/i.test(name) ? "people" : /foundation/i.test(name) ? "book" : defaultIcon) : defaultIcon;
       const body = element("div", "card-body");
-      body.append(stepArtwork(icon));
+      const topic = publicShell() && id === "nextSteps" && stepTopic(item);
+      if (topic) {
+        article.classList.add("illustrated-step");
+        article.append(stepPoster(topic));
+      } else body.append(stepArtwork(icon));
       if (id === "serveNeeds" && text(item.ministry)) body.append(element("p", "step-ministry", text(item.ministry)));
       body.append(element("h3", "", name || title));
       if (text(item.description)) body.append(element("p", "live-description", text(item.description)));
       const actions = element("div", "step-actions");
       if (id === "serveNeeds" || id === "campaigns") {
         appendSourceAction(actions, id, item, {onNavigate, interests});
-      } else if (id === "nextSteps" && /^join a pointe group$/i.test(name)) {
-        appendCentralLink(actions, text(item.button_text) || "Explore groups", "#groups", onNavigate);
+      } else if (id === "nextSteps") {
+        appendStepAction(actions, item, onNavigate);
       } else {
         appendCentralLink(actions, text(item.button_text) || "Learn more", text(item.button_url || item.url), onNavigate);
       }
@@ -698,6 +855,7 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
       let pendingController;
       const paintHighlights = () => {
         renderHighlights(home, latest, showDetails, onNavigate, interests);
+        if (publicShell()) renderUpcoming(home, latest, showDetails, onNavigate);
         if (sundayHome) renderHighlights(sundayHome, latest, showDetails, onNavigate, interests);
       };
       const scheduleRefresh = () => {

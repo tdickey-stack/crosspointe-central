@@ -1,5 +1,5 @@
 /* Shared navigation for the public Central shell and the isolated design lab. */
-import {mountCentralContent} from "./navlab-content.js?v=17";
+import {mountCentralContent} from "./navlab-content.js?v=18";
 import {mountGroupDirectory} from "./group-directory.js";
 import {mountSundayStudy, mountEverydayBible} from "./navlab-study.js?v=3";
 import {createSundayPlayer} from "./navlab-player.js?v=2";
@@ -312,7 +312,7 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     if (mobile.matches && navigation.parentElement !== document.body) {
       document.body.append(navigation);
     } else if (!mobile.matches && navigation.parentElement !== headerInner) {
-      headerInner.insertBefore(navigation, byId("theme-toggle"));
+      headerInner.insertBefore(navigation, headerInner.querySelector?.(".header-tools") || byId("theme-toggle"));
     }
     if (pager.clientWidth !== lastPagerWidth) {
       const wasSliding = Boolean(stopPageMotion);

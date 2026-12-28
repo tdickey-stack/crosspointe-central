@@ -2,7 +2,7 @@ import {Library} from "./Library.jsx";
 import React, {useEffect, useState} from "react";
 import {
   actions, guideUrl, switchAction, channelNames, destination, keywordError, linkError, workflowError,
-  channelSubmission, selectedChannels, socialChannels, smsBlock, smsBody, smsStatus, saveChannels, withSmsResult,
+  channelSubmission, selectedChannels, socialChannels, smsBlock, smsPreview, socialPreview, smsStatus, saveChannels, withSmsResult,
   defaultSermonIntro, sermonIntroError, saveSermonReply, replyButtonTitle,
 } from "./workflows.mjs";
 
@@ -57,14 +57,25 @@ function ChannelPicker({draft, data, channels, patch}) {
   </fieldset>;
 }
 
-function SmsPreview({draft}) {
-  const text = smsBody(draft);
+function SmsPreview({draft,data}) {
+  const {text,shortened,url} = smsPreview(draft,data);
   return <div className="sample km-sms-preview">
     <div className="reels-heading"><strong>SMS preview</strong><small className={text.length>320?"notice":""}>{text.length}/320</small></div>
     <span className="bubble guest">{draft.keyword || "KEYWORD"}</span>
     <div className="bubble church">CrossPointe Church: {text || "Your reply"}</div>
+    {shortened && <small className="km-button-target">Destination · {url}</small>}
     <p className="hint">One text per request. No list enrollment. Later social edits won’t change this reply.</p>
   </div>;
+}
+
+function ShortenOption({channel,preview,onChange,disabled}) {
+  const {savings,shortened} = preview;
+  if (!savings) return null;
+  return <label className="km-shorten">
+    <input type="checkbox" checked={shortened} disabled={disabled} onChange={e=>onChange(e.target.checked)}/>
+    Shorten link for {channel}
+    <small>{shortened ? "Saves" : "Save"} {savings} {savings===1 ? "character" : "characters"}</small>
+  </label>;
 }
 
 function ReplyFields({draft, patch, data, channels}) {
@@ -73,6 +84,8 @@ function ReplyFields({draft, patch, data, channels}) {
   const url = destination(draft);
   const error = !draft.revision && draft.keyword && keywordError(draft.keyword, existing);
   const invalid = draft.url && linkError(draft.url,draft.kind);
+  const smsReply = draft.createSms && smsPreview(draft,data);
+  const socialReply = social && socialPreview(draft,data);
   return <section className="panel reply-fields">
     <h2>Keyword &amp; reply</h2>
     <fieldset disabled={!canEdit}>
@@ -98,16 +111,22 @@ function ReplyFields({draft, patch, data, channels}) {
         {draft.kind==="link" && (url===guideUrl ? <small>You Said Yes · PDF on Google Drive</small> :
           <button className="text" onClick={()=>patch({url:guideUrl})}>Use the You Said Yes booklet</button>)}
       </>}
-      {(social || ["message","link"].includes(draft.kind)) && <label>{draft.kind === "message" ? "Message" :
-        draft.createSms && draft.kind!=="link" ? "Social message before the link" : "Message before the link"}
+      <label>{draft.kind === "message" ? "Message" : "Message before the link"}
         <textarea rows="3" maxLength={240} value={draft.message} placeholder="Write your reply…"
           onChange={e=>patch({message:e.target.value.replace(/[\r\n]+/g," ")})}/>
-      </label>}
+      </label>
+      {socialReply?.url && <ShortenOption channel="social" preview={socialReply}
+        onChange={shortenSocial=>patch({shortenSocial})}/>}
+      {smsReply?.url && <ShortenOption channel="SMS" preview={smsReply}
+        onChange={shortenLink=>patch({shortenLink})}/>}
+      {(socialReply?.url || smsReply?.url) && !socialReply?.savings && !smsReply?.savings &&
+        <small>The original link is already short.</small>}
     </fieldset>
   </section>;
 }
 
-function SermonReplyFields({message, invalid, patch, canEdit}) {
+function SermonReplyFields({draft, invalid, patch, canEdit}) {
+  const {message} = draft;
   return <section className="panel reply-fields">
     <h2>SERMON reply</h2>
     <p className="hint">Central adds a button in Messenger and a YouTube link on Instagram.</p>
@@ -115,6 +134,8 @@ function SermonReplyFields({message, invalid, patch, canEdit}) {
       <textarea rows="4" readOnly={!canEdit} value={message} aria-invalid={!!invalid}
         aria-describedby="sermon-intro-help" onChange={e=>patch({message:e.target.value})}/>
     </label>
+    <ShortenOption channel="social" preview={socialPreview(draft,null,true)} disabled={!canEdit}
+      onChange={shortenSocial=>patch({shortenSocial})}/>
     <div className="km-buttons km-sermon-options">
       <small id="sermon-intro-help" role="status" className={invalid?"notice":""}>{invalid || "One line, up to 240 characters. Leave out links."}</small>
       {canEdit && <button className="text" disabled={message===defaultSermonIntro}
@@ -129,12 +150,11 @@ function PreviewLink({href, target, title}) {
   return <a className={className} target="_blank" rel="noopener noreferrer" href={href}>{title || target}</a>;
 }
 
-function ReplyPreview({draft, channels, sermon}) {
+function ReplyPreview({draft, channels, sermon, data}) {
   const social = channels.length>0;
   const label = draft.keyword || "KEYWORD";
-  const url = sermon || linkError(draft.url,draft.kind) ? "" : destination(draft);
+  const {url,target,shortened,label:linkLabel} = socialPreview(draft,data,sermon);
   const href = ["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url;
-  const target = sermon ? "Full sermon on YouTube" : url;
   return <section className="panel km-preview">
     <div className="reels-heading">
       <h2>{social ? channelNames(channels) : draft.createSms ? "SMS only" : "Choose a reply channel"}</h2>
@@ -151,15 +171,16 @@ function ReplyPreview({draft, channels, sermon}) {
           <span className="bubble guest">{label}</span>
           <div className="bubble church">
             {draft.message.trim() || "Your reply"}
-            {draft.kind!=="message" && <PreviewLink {...{href,target,title}}/>}
+            {draft.kind!=="message" && <PreviewLink href={href} target={linkLabel} title={title}/>}
           </div>
-          {title && <small className="km-button-target">Destination · {target}</small>}
+          {(title || shortened) && <small className="km-button-target">Destination · {target}</small>}
         </section>;
       })}
-      {target && <p className="hint">Preview shows the destination. Eligible links go through Central to count clicks.</p>}
+      {shortened && <p className="hint">Central creates the short link when it sends the reply. {channels.includes("instagram") && "The dots stand in for the link code. "}Preview links open the original destination.</p>}
+      {target && !shortened && <p className="hint">The original link goes directly to the destination. Central won’t count clicks.</p>}
     </> : <p>{draft.createSms ? "Check the text before confirming live setup." :
       "Choose Facebook, Instagram or SMS to preview your reply."}</p>}
-    {draft.createSms && <SmsPreview draft={draft}/>}
+    {draft.createSms && <SmsPreview draft={draft} data={data}/>}
   </section>;
 }
 
@@ -181,7 +202,8 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
   const [saved, setSaved] = useState("");
   // Check the originally opened row. Typing SERMON in a new keyword never edits it.
   const sermon = start?.keyword === "SERMON";
-  const changed = draft && (sermon ? draft.message.trim() !== start.message :
+  const changed = draft && (sermon ? draft.message.trim() !== start.message ||
+    (draft.shortenSocial===false)!==(start.shortenSocial===false) :
     draft.createSms || JSON.stringify(channelSubmission(start)) !== JSON.stringify(channelSubmission(draft)));
   useEffect(()=>{ setEditing(!!changed); },[!!changed]);
   function open(w, sms = false) {
@@ -193,7 +215,7 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     setError(""); setSaved("");
     window.scrollTo(0,0);
   }
-  if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setData,busy,setBusy}}/>;
+  if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setSaved,setData,busy,setBusy}}/>;
   const enrollment = draft.kind === "workflow";
   const invalid = sermon && sermonIntroError(draft.message);
   const canEdit = data.canEdit===true;
@@ -235,9 +257,9 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     {closed(draft,data) && <p className="notice">Newsletter signup is closed. You can save this keyword now. Replies will wait until signup opens.</p>}
     {enrollment && start.active && <p className="notice">Saving this draft will pause the current social reply for {draft.keyword}.</p>}
     <fieldset className="grid keyword-grid" disabled={!!busy}>
-      {sermon ? <SermonReplyFields message={draft.message} {...{invalid,patch,canEdit}}/> :
+      {sermon ? <SermonReplyFields draft={draft} {...{invalid,patch,canEdit}}/> :
         <ReplyFields {...{draft,patch,data,channels}}/>}
-      <ReplyPreview {...{draft,channels,sermon}}/>
+      <ReplyPreview {...{draft,channels,sermon,data}}/>
     </fieldset>
     <footer><div className="container">
       {error && <div className="toast error" role="alert">{error}<button aria-label="Dismiss" onClick={()=>setError("")}>×</button></div>}

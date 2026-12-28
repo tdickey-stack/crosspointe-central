@@ -135,7 +135,8 @@ test("signed requests dedupe, count repeats and link opens without raw users",
         SERMON_REPLY_MODE: "live", SERMON_REPLY_FROM: start,
         SOCIAL_SERMON_FALLBACK: "true", SOCIAL_SERMON_DMS: "true"};
       const bodies = [];
-      const webhook = createSermonWebhook({db, env, useRoutes: true,
+      const webhook = createSermonWebhook({preparationMs: 5000,
+        db, env, useRoutes: true,
         now: () => now, latest: async () => ({videoId: "abcdefghijk"}),
         pageToken: () => "mock", appSecret: () => "fixture-secret",
         fetchImpl: async (url, init) => {
@@ -249,6 +250,10 @@ test("destination outages retain GUIDE counts and delivery", async () => {
       if (name === activity) Object.assign(metric, value);
     },
   })})};
+  db.runTransaction = (work) => work({
+    get: async () => ({data: () => ({active: true, revision: 1})}),
+    create: (ref, row) => ref.create(row),
+  });
   const {record} = sermonRecorder({db, env, analyticsKey: "mock",
     now: () => time, pageToken: () => "fixture",
     fetchImpl: async (_, req) => {
@@ -281,6 +286,7 @@ test("slow destination setup falls back to a direct untracked link",
         release = resolve;
       });
       const db = {collection: (name) => ({doc: () => ({
+        get: async () => ({data: () => undefined}),
         create: async () => name === "centralKeywordDestinations" ? slow : {},
         update: async (payload) => updates.push(payload),
       })})};
@@ -305,7 +311,7 @@ test("slow destination setup falls back to a direct untracked link",
       }
     });
 
-test("workflow choices are Planner-only and isolated from SMS availability",
+test("workflow choices require Keyword Manager and survive SMS outages",
     async () => {
       const f = fixture();
       let calls = 0;
@@ -318,11 +324,36 @@ test("workflow choices are Planner-only and isolated from SMS availability",
       const body = {action: "catalog"};
       await call(handler, body, 403);
       assert.equal(calls, 0);
-      f.profile.pageAccess = {planner: "edit"};
+      f.profile.pageAccess = {keywordManager: "edit", planner: "none"};
       const data = await call(handler, body);
       assert.deepEqual(data.automations, [{id: "42", name: "Welcome"}]);
       const outage = await call(handler, body);
       assert.equal(outage.automationError, true);
       assert.deepEqual(outage.rows, data.rows);
       assert.doesNotMatch(JSON.stringify(outage), /private/);
+    });
+
+test("Keyword Manager controls detailed data while Reporting keeps totals",
+    async () => {
+      const f = fixture();
+      const catalog = {action: "catalog"};
+      f.profile.pageAccess = {keywordManager: "none", planner: "admin",
+        integrations: "admin"};
+      await call(f.run, catalog, 403);
+      await call(f.run, query, 403);
+      assert.equal(f.reads(), 0);
+      f.profile.pageAccess.reporting = "view";
+      const report = await call(f.run);
+      assert.equal(report.canManageKeywords, false);
+      assert.deepEqual(report.top, []);
+      await call(f.run, catalog, 403);
+      f.profile.pageAccess = {keywordManager: "view", planner: "none",
+        integrations: "admin"};
+      assert.equal((await call(f.run)).canManageKeywords, true);
+      assert.equal((await call(f.run, catalog)).canCreateSms, false);
+      f.profile.pageAccess.keywordManager = "edit";
+      assert.equal((await call(f.run, catalog)).canCreateSms, true);
+      f.profile.pageAccess.integrations = "none";
+      f.profile.pageAccess.settings = "admin";
+      assert.equal((await call(f.run, catalog)).canCreateSms, false);
     });

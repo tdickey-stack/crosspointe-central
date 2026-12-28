@@ -1,3 +1,4 @@
+import {socialSavings} from "./social-link.js";
 import {startActivity} from "./keyword-activity.js";
 import {directCandidates} from "./sermon-direct.js";
 import {readSermonReply} from "./sermon-intro.js";
@@ -107,8 +108,7 @@ export function sermonReceipts(payload, env) {
   return resolveReceipts(commentCandidates(payload), env);
 }
 
-// A slow optional read must not consume the send deadline. Both preparation
-// tasks run in parallel so the total wait is bounded by a single window.
+// Bound each optional read so a slow lookup leaves time for delivery.
 async function prepareWithinDeadline(task, ms = 400) {
   let timer;
   try {
@@ -127,6 +127,7 @@ async function prepareWithinDeadline(task, ms = 400) {
 // endpoint is exposed. A test session allows only one attempt per platform.
 export function sermonRecorder({
   db, env, pageToken, fetchImpl = fetch, now = Date.now, analyticsKey,
+  preparationMs = 400,
 }) {
   async function claimTest(platform) {
     const session = createHash("sha256")
@@ -168,7 +169,22 @@ export function sermonRecorder({
     try {
       // This single atomic create is also the permission to attempt a send.
       // Replays of test, ignored and historical receive-only matches stop here.
-      await ref.create(receipt);
+      if (workflow) {
+        // A keyword can be deleted or edited between matching the webhook
+        // and claiming the reply. Only the current revision may claim it.
+        const route = db.collection("centralSocialWorkflows")
+            .doc(workflow.keyword);
+        const claimed = await db.runTransaction(async (tx) => {
+          const current = (await tx.get(route)).data();
+          if (current?.active !== true || current.deleted ||
+              current.revision !== workflow.revision) return false;
+          tx.create(ref, receipt);
+          return true;
+        });
+        if (!claimed) return;
+      } else {
+        await ref.create(receipt);
+      }
     } catch (error) {
       if (error.code === 6) return "duplicate";
       throw error;
@@ -180,25 +196,27 @@ export function sermonRecorder({
 
     // Share one read per delivery, only after a SERMON claim succeeds.
     if (!workflow && !sermonReply) {
-      sermonReply = prepareWithinDeadline(readSermonReply(db));
+      sermonReply = prepareWithinDeadline(readSermonReply(db), preparationMs);
     }
-    const activity = startActivity(db, match, env, analyticsKey,
-        now()).catch(() => {
+    const settings = workflow || await sermonReply;
+    const shortenSocial = !!settings && settings.shortenSocial !== false;
+    const activity = startActivity(db, {...match, shortenSocial}, env,
+        analyticsKey, now()).catch(() => {
       console.warn("Keyword analytics unavailable");
       return null;
     });
-    // Direct links never wait for analytics. Tracked links get a small
-    // preparation window, leaving time for Instagram verification and send.
+    // Leave time for Instagram verification and send even on slow storage.
     let link;
-    if (env.KEYWORD_TRACK_LINKS === "true" && context.deadline - now() > 8500) {
-      link = (await prepareWithinDeadline(activity))?.link;
+    if (shortenSocial && socialSavings(workflow?.url || sermonUrl) &&
+        context.deadline - now() > 8500) {
+      link = (await prepareWithinDeadline(activity, preparationMs))?.link;
     }
     const reply = await sendPrivateReply(match, token, {...context, link,
-      sermonIntro: workflow ? undefined : (await sermonReply)?.message});
+      sermonIntro: workflow ? undefined : settings?.message});
     console.info(workflow ? "Keyword private reply" : "SERMON private reply",
         platform, reply.status, reply.code);
     await Promise.all([ref.update({reply}), activity.then((metric) => {
-      if (!metric) return;
+      if (!metric?.ref) return;
       const update = {status: reply.status};
       if (!link && metric.link) update.target = null;
       return metric.ref.update(update).catch(() =>
@@ -213,6 +231,7 @@ export function sermonRecorder({
 export function createSermonWebhook({
   db, appSecret, verifyToken, env = process.env, pageToken = () => "",
   fetchImpl = fetch, now = Date.now, useRoutes = false, latest, syncPlans,
+  preparationMs,
 }) {
   const lookup = workflowLookup(db, now);
   return async (req, res) => {
@@ -248,7 +267,7 @@ export function createSermonWebhook({
       return res.status(400).end();
     }
     const {record, deadline} = sermonRecorder({
-      db, env, pageToken, fetchImpl, now, analyticsKey: secret,
+      db, env, pageToken, fetchImpl, now, analyticsKey: secret, preparationMs,
     });
     const keywords = useRoutes && workflowMode(env) !== "off";
     const candidates = commentCandidates(payload, keywords)

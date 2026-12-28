@@ -226,8 +226,10 @@ function renderCentralAppNavigation_(user, userRecord) {
   }
   if (getCentralNavigationPermission_(pageAccess, "planner") !== "none") {
     destinations.push({href: "/planner", label: "Planner"});
-    destinations.push({href: "/keyword-manager", label: "Keyword Manager"});
     destinations.push({href: "/annual-planner", label: "Annual Planner"});
+  }
+  if (getCentralNavigationPermission_(pageAccess, "keywordManager") !== "none") {
+    destinations.push({href: "/keyword-manager", label: "Keyword Manager"});
   }
   if (getCentralNavigationPermission_(pageAccess, "approvals") !== "none") {
     destinations.push({href: "/approvals", label: "Approvals"});
@@ -312,6 +314,10 @@ function getCentralNavigationPermission_(pageAccess, pageAccessKey) {
 
   if (pageAccessKey === "studio") {
     return normalizeCentralNavigationPermission_(pageAccess.settings);
+  }
+
+  if (pageAccessKey === "keywordManager") {
+    return getCentralNavigationPermission_(pageAccess, "planner");
   }
 
   if (pageAccessKey === "planner") {

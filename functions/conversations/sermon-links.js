@@ -1,3 +1,6 @@
+import {
+  canEditKeywords, getKeywordManagerPageAccess_,
+} from "./keyword-access.js";
 import {loadPosts, loadReels, loadUpcomingReels} from "./sermon-catalog.js";
 import {reserve, upcomingRows} from "./sermon-upcoming.js";
 import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
@@ -5,19 +8,15 @@ import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
 import {
-  InputError, listWorkflows, saveWorkflow,
+  InputError, deleteWorkflow, listWorkflows, saveWorkflow,
 } from "./keyword-workflows.js";
 
 function permissions(user) {
-  const pages = user?.pageAccess || {};
-  const key = ["planner", "studio", "settings"].find((k) =>
-    Object.hasOwn(pages, k));
-  const level = pages[key];
   if (user?.active !== true ||
-      !["admin", "approve", "edit", "view", "propose"].includes(level)) {
-    throw new InputError(403, "You need access to Central Planner.");
+      getKeywordManagerPageAccess_(user.pageAccess) === "none") {
+    throw new InputError(403, "You need Keyword Manager access.");
   }
-  return ["admin", "approve", "edit"].includes(level);
+  return canEditKeywords(user.pageAccess);
 }
 
 function keyOf(clip) {
@@ -265,10 +264,17 @@ export function createSermonLinksApi({
         ]);
         return res.json({...result, sermonReply});
       }
-      if (!canEdit) throw new InputError(403, "You need Planner edit access.");
+      if (!canEdit) {
+        throw new InputError(403, "You need Keyword Manager edit access.");
+      }
       if (body?.action === "saveSermonReply") {
         return res.json(await saveSermonReply({
           db, body, uid, userRef, permissions,
+        }));
+      }
+      if (body?.action === "deleteWorkflow") {
+        return res.json(await deleteWorkflow({
+          db, body, uid, userRef, permissions, env,
         }));
       }
       if (body?.action === "saveWorkflow") {

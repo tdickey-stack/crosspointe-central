@@ -2,24 +2,28 @@ import {newsletterConfigured, validId} from "../social-optin/config.js";
 import {InputError, safeDestination, validateMessage}
   from "./keyword-workflows.js";
 import {setupNativeKeyword} from "./native-keyword.js";
+import {handleSmsDelete} from "./keyword-delete.js";
+import {smsReply} from "./sms-reply.js";
 import {setupSermonText} from "./sermon-text.js";
 
 function validate(body) {
-  const {action, keyword, revision, confirm} = body || {};
+  const {action, keyword, revision, confirm, shortenLink} = body || {};
   if (action !== "createSms" || typeof keyword !== "string" ||
       !/^[A-Z][A-Z0-9]{3,23}$/.test(keyword) || confirm !== keyword ||
       !Number.isSafeInteger(revision) ||
       (keyword === "SERMON" ? revision !== 0 : revision < 1) ||
-      Object.keys(body).length !== 4) {
+      (shortenLink !== undefined && (typeof shortenLink !== "boolean" ||
+        keyword === "SERMON")) ||
+      Object.keys(body).length !== (shortenLink === undefined ? 4 : 5)) {
     throw new InputError(400, "Confirm the exact SMS keyword.");
   }
-  return {keyword, revision};
+  return {keyword, revision, shortenLink};
 }
 
-async function savedReply(db, env, keyword, revision, uploads) {
-  const doc = await db.collection("centralSocialWorkflows").doc(keyword).get();
-  const saved = doc.data();
-  if (saved?.keyword !== keyword || saved.revision !== revision) {
+function savedReply(env, setup, saved) {
+  const {keyword, revision, shortenLink} = setup;
+  if (saved?.deleted || saved?.keyword !== keyword ||
+      saved.revision !== revision) {
     throw new InputError(409, "Workflow changed. Refresh before setup.");
   }
   if (saved.kind === "workflow") {
@@ -32,22 +36,18 @@ async function savedReply(db, env, keyword, revision, uploads) {
   if (url !== saved.url) {
     throw new InputError(400, "Save a supported reply before setting up SMS.");
   }
-  if (saved.kind === "sermon" && uploads) {
-    const videoId = new URL(url).searchParams.get("v");
-    const [verified] = await uploads([{videoId}]);
-    if (!verified || verified.videoId !== videoId) {
-      throw new InputError(400, "Choose a public CrossPointe upload.");
-    }
+  // Older editors confirmed generic copy for these actions. Require a new
+  // preview before publishing their saved message to a live keyword.
+  if (url && saved.kind !== "link" && shortenLink === undefined) {
+    throw new InputError(409, "Refresh and review the SMS reply again.");
   }
-  let text = "Here is your CrossPointe link: " + url;
-  if (saved.kind === "message" || saved.kind === "link") {
-    const message = validateMessage(saved.message, url);
-    text = url ? message + " " + url : message;
-  }
-  if (text.length > 320) {
+  const message = validateMessage(saved.message, url);
+  const reply = smsReply({keyword, message, url, revision,
+    shortenLink: !!shortenLink});
+  if (reply.text.length > 320) {
     throw new InputError(400, "Use up to 320 characters including the link.");
   }
-  return text;
+  return {...reply, kind: saved.kind};
 }
 
 export function createKeywordSetup({db, authorize, env = process.env,
@@ -62,10 +62,17 @@ export function createKeywordSetup({db, authorize, env = process.env,
           await authorize(req) !== true) {
         throw new InputError(403, "SMS setup is unavailable.");
       }
-      const {keyword, revision} = validate(req.body);
-      const sermon = keyword === "SERMON";
-      const text = sermon ? null : await savedReply(db, env, keyword, revision);
       const accountId = env.REPORTING_CLEARSTREAM_ACCOUNT_ID;
+      if (["reviewSmsDelete", "deleteSms"].includes(req.body?.action)) {
+        return await handleSmsDelete({db, req, res, apiKey, accountId,
+          authorize, fetchImpl});
+      }
+      const setup = validate(req.body);
+      const {keyword, revision} = setup;
+      const sermon = keyword === "SERMON";
+      const workflow = db.collection("centralSocialWorkflows").doc(keyword);
+      const reply = sermon ? null :
+        savedReply(env, setup, (await workflow.get()).data());
       const key = apiKey().trim();
       if (!key || !validId(accountId)) {
         throw new Error("Clearstream unavailable.");
@@ -73,19 +80,46 @@ export function createKeywordSetup({db, authorize, env = process.env,
 
       const ref = db.collection("centralKeywordSmsSetups").doc(keyword);
       const beforeCreate = async () => {
-        // Recheck after the provider reads. Keep the reservation across
-        // crashes, timeouts and failed verification. Never retry a POST.
-        if (!sermon &&
-            await savedReply(db, env, keyword, revision, uploads) !== text) {
-          throw new InputError(409, "Workflow changed. Refresh before setup.");
+        if (reply?.kind === "sermon") {
+          const videoId = new URL(reply.url).searchParams.get("v");
+          const [verified] = await uploads([{videoId}]);
+          if (verified?.videoId !== videoId) {
+            throw new InputError(400, "Choose a public CrossPointe upload.");
+          }
         }
-        try {
-          await ref.create({keyword, revision, status: "review",
-            createdAt: new Date()});
-        } catch (error) {
-          if (error.code !== 6 && error.code !== "already-exists") throw error;
+        if (await authorize(req) !== true) {
+          throw new InputError(403, "SMS setup is unavailable.");
+        }
+        // Recheck the draft and reserve in the same commit.
+        // Never put a provider write inside a retriable transaction.
+        const claimed = await db.runTransaction(async (tx) => {
+          if (!sermon) {
+            const current = savedReply(env, setup,
+                (await tx.get(workflow)).data());
+            if (current.text !== reply.text || current.url !== reply.url ||
+                current.kind !== reply.kind) {
+              throw new InputError(409, "Workflow changed. Refresh first.");
+            }
+          }
+          const old = (await tx.get(ref)).data();
+          if (old && (old.status !== "deleted" ||
+              (!sermon && !(revision > old.revision)))) return false;
+          const claim = {keyword, revision, accountId, status: "review",
+            createdAt: new Date()};
+          // Preserve every URL already issued, including legacy short links.
+          if (old?.shortDestination) {
+            claim.shortDestination = old.shortDestination;
+          }
+          if (old?.shortDestinations || reply?.shortened) {
+            claim.shortDestinations = {...old?.shortDestinations};
+            if (reply?.shortened) claim.shortDestinations[revision] = reply.url;
+          }
+          tx.set(ref, claim);
+          return true;
+        });
+        if (!claimed) {
           conflict = true;
-          throw error;
+          throw new Error("Check the existing setup.");
         }
         reserved = true;
       };
@@ -94,13 +128,14 @@ export function createKeywordSetup({db, authorize, env = process.env,
         apply: true};
       const result = sermon ?
         await setupSermonText({...options, latest}) :
-        await setupNativeKeyword({...options, keyword, text});
+        await setupNativeKeyword({...options, keyword, text: reply.text});
       if (result.status === "already-exists") {
         return res.status(409).json({status: result.status,
           error: "This keyword already exists in Clearstream."});
       }
       if (result.status !== "verified") throw new Error("Review required.");
-      await ref.update({status: "verified", verifiedAt: new Date()});
+      await ref.update({status: "verified", providerId: result.id,
+        verifiedAt: new Date()});
       return res.json({status: "verified", keyword});
     } catch (error) {
       if (reserved || conflict) {

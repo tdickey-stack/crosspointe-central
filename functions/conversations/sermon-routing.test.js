@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
@@ -64,7 +65,7 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
       }
       assert.equal(name, "centralSermonReceipts");
       return {doc: (id) => ({
-        async create(data) {
+        create(data) {
           if (docs.has(id)) throw Object.assign(new Error(), {code: 6});
           docs.set(id, data);
         },
@@ -72,6 +73,10 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
           Object.assign(docs.get(id), data);
         },
       })};
+    },
+    runTransaction(work) {
+      return work({get: async (ref) => ({data: () => workflows.get(ref.id)}),
+        create: (ref, data) => ref.create(data)});
     },
     async getAll(...refs) {
       if (refs[0]?.social) {
@@ -87,7 +92,7 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
   };
   const env = {SERMON_REPLY_MODE: "live",
     SERMON_REPLY_FROM: new Date(clock - 60000).toISOString(), ...settings};
-  const handler = createSermonWebhook({
+  const handler = createSermonWebhook({preparationMs: 5000,
     db: firestore || db, env, useRoutes: true, now: () => clock, latest,
     syncPlans,
     appSecret: () => "fixture", pageToken: () => "fixture",
@@ -255,8 +260,13 @@ test("Firestore resolves saved, paused and missing clips in one read",
         comment(fallback, id + "0")];
       assert.deepEqual(await Promise.all([f.run(batch), f.run(batch)]),
           [200, 200]);
-      assert.deepEqual(f.sends.sort(), [[id, fb.videoId],
-        [id + "0", pilot.SERMON_YOUTUBE_VIDEO_ID]].sort());
+      assert.equal(f.sends.length, 2);
+      for (const [key, video] of [[id, fb.videoId],
+        [id + "0", pilot.SERMON_YOUTUBE_VIDEO_ID]]) {
+        const link = f.messages.get(key).split("\n").pop();
+        assert.equal(await resolveSocialLink(db, link),
+            "https://www.youtube.com/watch?v=" + video);
+      }
       assert.deepEqual(f.lookups, []);
     });
 
@@ -666,3 +676,14 @@ test("plan lookup outage allows known replies and retries the missing link",
       assert.equal(await f.run(batch), 503);
       assert.deepEqual(f.sends, [["10", fb.videoId]]);
     });
+
+test("a deleted match cannot claim a social send", async () => {
+  const f = keywordFixture();
+  const run = f.db.runTransaction;
+  f.db.runTransaction = (work) => {
+    f.workflows.set("GUIDE", {deleted: true, revision: 2});
+    return run(work);
+  };
+  assert.equal(await f.run(comment(fb, "9876", {message: "GUIDE"})), 200);
+  assert.equal(f.sends.length + f.docs.size, 0);
+});

@@ -17,6 +17,7 @@ function buildFirstAdminPageAccess_() {
     bulletin: "admin",
     studio: "admin",
     planner: "admin",
+    keywordManager: "admin",
     reporting: "admin",
     scoreboard: "admin",
     reportingFinance: "admin",

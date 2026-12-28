@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
 import test from "node:test";
@@ -225,6 +226,13 @@ test("Firestore saves trusted metadata atomically and protects paused pilots",
       assert.equal(refreshed.videoId, "");
       assert.equal(refreshed.title, "");
 
+      const downgrade = api({...options, verify: async () => {
+        await user.update({"pageAccess.keywordManager": "view"});
+        return pilot;
+      }});
+      await downgrade(save([savedInsta], pilot.videoId), 403);
+      assert.equal((await instaRef.get()).data().revision, 1);
+      await user.set(editor);
       const revoke = api({...options, verify: async () => {
         await user.update({active: false});
         return pilot;
@@ -311,6 +319,8 @@ function workflowFixture(user = editor, options = {}) {
     throw Error("Keyword management must work without the Meta feed.");
   }, ...options});
   state.list = (...args) => run(workflows, ...args);
+  state.remove = (changes, ...args) => run({action: "deleteWorkflow",
+    keyword: "GUIDE", confirm: "GUIDE", revision: 1, ...changes}, ...args);
   state.reply = (updates, ...args) => run({
     action: "saveSermonReply", revision: 0, message: "Your sermon!", ...updates,
   }, ...args);
@@ -320,7 +330,7 @@ function workflowFixture(user = editor, options = {}) {
   return state;
 }
 
-test("SERMON intro requires Planner edit access through commit", async () => {
+test("SERMON intro requires edit access through commit", async () => {
   const f = workflowFixture();
   await f.reply({}, 401, "Bearer guest");
   f.user = {active: true, pageAccess: {planner: "view", studio: "admin"}};
@@ -364,7 +374,7 @@ test("SERMON edits validate one line, isolate settings and reject stale saves",
       assert.equal(f.feeds, 0);
     });
 
-test("workflows require authenticated Planner access even on commit",
+test("workflows require current Keyword Manager edit access on commit",
     async () => {
       const f = workflowFixture();
       await f.list(401, "Bearer guest");
@@ -382,10 +392,11 @@ test("workflows require authenticated Planner access even on commit",
       assert.equal(f.records.size, 0);
     });
 
-test("only signed-in Planner users can load recent post labels for analytics",
+test("post labels require signed-in Keyword Manager access",
     async () => {
       let calls = 0;
-      const run = api({postCatalog: async () => {
+      const db = readOnly({active: true, pageAccess: {keywordManager: "view"}});
+      const run = api({db, postCatalog: async () => {
         calls++;
         return {clips: [fb, ig]};
       }});
@@ -513,7 +524,7 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       const config = {...env, SERMON_REPLY_MODE: "live",
         SOCIAL_KEYWORD_REPLIES: "true",
         SERMON_REPLY_FROM: new Date(Date.now() - 60000).toISOString()};
-      const handle = createSermonWebhook({
+      const handle = createSermonWebhook({preparationMs: 5000,
         db, useRoutes: true, pageToken: () => "mock", appSecret: () => "mock",
         env: config,
         fetchImpl: async (url, init) => {
@@ -556,11 +567,24 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       assert.deepEqual(buttons, [
         {type: "web_url", title: "Watch sermon", url: link},
       ]);
-      assert.match(link, /^https:\/\/central\.crosspointe\.tv\/k\//);
-      const destination = await db.collection("centralKeywordDestinations")
-          .doc(new URL(link).pathname.split("/")[2]).get();
-      assert.equal(destination.data().url,
-          "https://www.youtube.com/watch?v=" + pilot.videoId);
+      const fullVideo = "https://www.youtube.com/watch?v=" + pilot.videoId;
+      assert.equal(await resolveSocialLink(db, link), fullVideo);
+      await run({...reply, revision: reply.revision + 1, shortenSocial: false});
+      assert.equal(await send(id + "2", "SERMON"), 200);
+      assert.equal(messages[2].buttons[0].url, fullVideo);
+
+      const url = "https://crosspointetv.churchcenter.com/people/forms/123456";
+      const form = {...workflow, kind: "form", url, revision: 2};
+      await run({...save, workflow: form});
+      assert.equal(await send(id + "3"), 200);
+      const button = messages[3].buttons[0];
+      assert.equal(button.title, "Open form");
+      assert.ok(button.url.length < url.length);
+      assert.equal(await resolveSocialLink(db, button.url), url);
+      await run({...save, workflow: {...form, revision: 3,
+        shortenSocial: false}});
+      assert.equal(await send(id + "4"), 200);
+      assert.equal(messages[4].buttons[0].url, url);
     });
 
 test("custom words support plain messages, forms, newsletter and one guide",
@@ -687,4 +711,113 @@ test("broadcasts cannot reappear via latest, history or a pasted watch URL",
       }})(list);
       assert.deepEqual(fail.videos, []);
       assert.ok(fail.unavailable.includes("youtube"));
+    });
+
+test("Central deletion requires edit rights and the exact saved revision",
+    async () => {
+      const f = workflowFixture();
+      await f.save({});
+      await f.remove({}, 401, "Bearer guest");
+      f.user = {active: true, pageAccess: {planner: "view"}};
+      await f.remove({}, 403);
+      f.user = editor;
+      for (const changes of [{keyword: "SERMON", confirm: "SERMON"},
+        {keyword: "A/B", confirm: "A/B"}, {confirm: "guide"}, {revision: 0},
+        {revision: "1"}, {deleteSms: true}]) await f.remove(changes, 400);
+      await f.remove({revision: 2}, 409);
+      f.revoke = true;
+      await f.remove({}, 403);
+      assert.equal(f.records.get("GUIDE").active, true);
+    });
+
+test("deletion removes the reply and keeps reused names safe from stale edits",
+    async () => {
+      const f = workflowFixture();
+      await f.save({});
+      const result = await f.remove({});
+      assert.deepEqual(result, {deleted: true, keyword: "GUIDE", revision: 2});
+      const marker = f.records.get("GUIDE");
+      assert.equal(marker.deletedBy, "editor");
+      for (const field of ["url", "message", "channels", "active"]) {
+        assert.equal(marker[field], undefined);
+      }
+      assert.deepEqual((await f.list()).workflows, []);
+      assert.deepEqual((await f.list()).removedRevisions, {GUIDE: 2});
+      await f.remove({}, 409);
+      await f.save({revision: 1}, 409);
+      await f.save({}, 409);
+      assert.equal((await f.save({revision: 2})).workflow.revision, 3);
+      await f.remove({}, 409);
+      assert.equal((await f.list()).workflows.length, 1);
+      assert.equal(f.feeds, 0);
+    });
+
+test("only SMS admins may discard a Central SMS-only draft", async () => {
+  const f = workflowFixture();
+  f.KEYWORD_SMS_CREATION = "true";
+  const admin = {...editor, pageAccess: {planner: "edit",
+    integrations: "admin"}};
+  f.user = admin;
+  await f.save({smsOnly: true, active: false, channels: []});
+  f.user = {...editor, pageAccess: {keywordManager: "edit",
+    integrations: "none"}};
+  await f.remove({}, 403);
+  await f.save({revision: 1}, 403);
+  assert.equal(f.records.get("GUIDE").smsOnly, true);
+  f.user = admin;
+  await f.remove({});
+  assert.deepEqual((await f.list()).workflows, []);
+});
+
+test("social link opt-out persists for saved keywords and SERMON", async () => {
+  const f = workflowFixture();
+  await f.save({shortenSocial: "false"}, 400);
+  await f.reply({shortenSocial: 0}, 400);
+  await f.save({shortenSocial: false});
+  await f.reply({shortenSocial: false});
+  const result = await f.list();
+  assert.equal(result.workflows[0].shortenSocial, false);
+  assert.equal(result.sermonReply.shortenSocial, false);
+  await f.save({revision: 1});
+  await f.reply({revision: 1});
+  const legacyEdit = await f.list();
+  assert.equal(legacyEdit.workflows[0].shortenSocial, false);
+  assert.equal(legacyEdit.sermonReply.shortenSocial, false);
+  await f.save({revision: 2, shortenSocial: true});
+  await f.reply({revision: 2, shortenSocial: true});
+  const updated = await f.list();
+  assert.notEqual(updated.workflows[0].shortenSocial, false);
+  assert.notEqual(updated.sermonReply.shortenSocial, false);
+});
+
+test("Keyword Manager grants work without Planner and take precedence",
+    async () => {
+      const role = (keywordManager, planner = "admin") =>
+        ({active: true, pageAccess: {keywordManager, planner}});
+      const f = workflowFixture(role("edit", "none"));
+      assert.equal((await f.list()).canEdit, true);
+      await f.save({});
+      await f.reply({});
+      assert.equal(f.records.has("GUIDE"), true);
+      for (const permission of ["view", "propose"]) {
+        f.user = role(permission);
+        assert.equal((await f.list()).canEdit, false);
+        await f.save({}, 403);
+        await f.reply({}, 403);
+        await api({db: readOnly(f.user)})(verify, 403);
+      }
+      for (const permission of ["none", "bogus", "", null, true]) {
+        f.user = role(permission);
+        await f.list(403);
+        await f.reply({}, 403);
+        await f.save({}, 403);
+        const run = api({db: readOnly(f.user)});
+        for (const action of ["list", "postLabels", "verify", "save", "plan",
+          "saveUpcoming", "cancelPlan"]) await run({action}, 403);
+      }
+      for (const permission of ["edit", "approve", "admin"]) {
+        const run = api({db: readOnly(role(permission, "none"))});
+        assert.equal((await run(list)).canEdit, true);
+        assert.deepEqual(await run(verify), sermon);
+      }
     });

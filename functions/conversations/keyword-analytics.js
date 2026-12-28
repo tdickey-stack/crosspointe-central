@@ -1,3 +1,4 @@
+import {getKeywordManagerPageAccess_} from "./keyword-access.js";
 import {canSetUpSms} from "./keyword-workflows.js";
 import {getAccess, verifySignIn} from "../reporting/handler.js";
 import {activity, retentionDays, trackingStart} from "./keyword-activity.js";
@@ -113,6 +114,7 @@ async function socialActivity(db, range, env, time) {
 
 async function savedKeywords(db) {
   const {docs} = await db.collection("centralSocialWorkflows")
+      .where("active", "in", [true, false])
       .select("keyword").limit(501).get();
   if (docs.length > 500) throw new Error("Too many workflows.");
   return docs.filter((d) => word.test(d.id) && d.id === d.data().keyword)
@@ -157,12 +159,9 @@ export async function keywordAccess(req, db, auth, env) {
       .doc(actor.uid).get();
   const access = getAccess(profile, actor);
   const pages = profile.data().pageAccess || {};
-  const level = ["planner", "studio", "settings"].find((key) =>
-    Object.hasOwn(pages, key));
-  const planner = ["admin", "approve", "edit", "propose", "view"]
-      .includes(pages[level]);
+  const canViewKeywords = getKeywordManagerPageAccess_(pages) !== "none";
   const canCreateSms = canSetUpSms(pages, env);
-  return {planner, access, canCreateSms};
+  return {canViewKeywords, access, canCreateSms};
 }
 
 export function createKeywordAnalytics({db, auth, readSms, env = process.env,
@@ -175,11 +174,11 @@ export function createKeywordAnalytics({db, auth, readSms, env = process.env,
       "Keyword data is unavailable. Please try again."});
     if (req.method !== "POST") return fail(405);
     try {
-      const {access, planner, canCreateSms} =
+      const {access, canViewKeywords, canCreateSms} =
         await keywordAccess(req, db, auth, env);
       const {action, start, end} = req.body || {};
       if (action === "catalog") {
-        if (!planner) return fail(403);
+        if (!canViewKeywords) return fail(403);
         const [result, catalog] = await Promise.all([
           readSms({fresh: canCreateSms}),
           listAutomations ? listAutomations().catch(() => null) : [],
@@ -189,7 +188,7 @@ export function createKeywordAnalytics({db, auth, readSms, env = process.env,
         return res.json({canCreateSms, rows, partial: result.partial,
           automations, automationError: !catalog});
       }
-      if (!planner && !access.view) return fail(403);
+      if (!canViewKeywords && !access.view) return fail(403);
       if (action !== "analytics") return fail(400);
       const range = period(start, end);
       const [social, sms, outcomes, saved] = await Promise.allSettled([
@@ -197,7 +196,7 @@ export function createKeywordAnalytics({db, auth, readSms, env = process.env,
         readOutcomes(db, range), savedKeywords(db),
       ]);
       const result = combine(range, social.value, sms.value, outcomes.value,
-          planner, saved.value);
+          canViewKeywords, saved.value);
       if (saved.status === "rejected") result.partial = true;
       result.coverage.catalogError = saved.status === "rejected";
       result.coverage.socialError = social.status === "rejected";

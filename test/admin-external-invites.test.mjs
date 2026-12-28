@@ -4,9 +4,15 @@ import path from "node:path";
 import test from "node:test";
 import {fileURLToPath} from "node:url";
 
+import {getKeywordManagerPageAccess_} from "../functions/conversations/keyword-access.js";
 import {
+  createAdminUserManagementError_,
   getAdminUserManagementStatusCode_,
+  getFirestoreTimestampMillis_,
+  hasManagedAdminPageAccessKey_,
   isVerifiedGoogleInviteIdentity_,
+  normalizeAdminEmail_,
+  normalizePreviewPermissionValue_,
 } from "../functions/helpers/helpers.js";
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -143,4 +149,66 @@ test("an invited external user reaches only their granted workspace overview", (
   assert.match(adminSource, /Confirming your Central workspace invitation\./);
   assert.match(backendSource, /You've been invited to CrossPointe Central\./);
   assert.doesNotMatch(backendSource, /You've been invited to be an admin in CrossPointe Central\./);
+});
+
+test("claiming an invitation writes the correct independent Keyword Manager grant", async () => {
+  const backendSource = fs.readFileSync(path.join(projectRoot, "functions/index.js"), "utf8");
+  const dependencies = {
+    getKeywordManagerPageAccess_,
+    createAdminUserManagementError_,
+    getFirestoreTimestampMillis_,
+    hasManagedAdminPageAccessKey_,
+    isVerifiedGoogleInviteIdentity_,
+    normalizeAdminEmail_,
+    normalizePreviewPermissionValue_,
+    getCentralAdminInviteDocPath_: (id) => `invites/${id}`,
+    getCentralAdminUserDocPath_: (uid) => `users/${uid}`,
+    hashCentralOpaqueToken_: () => "test-invite-token-hash",
+    scoreboardMinistriesForWrite_: () => [],
+    admin: {firestore: {FieldValue: {serverTimestamp: () => 0, delete: () => null}}},
+  };
+  const createClaim = new Function(...Object.keys(dependencies), "firestore", [
+    sourceBetween(backendSource, "const MANAGED_ADMIN_PAGE_CONFIGS", "const ADMIN_PERMISSION_LABELS"),
+    sourceBetween(backendSource, "function normalizeManagedAdminPageAccessForWrite_", "function assertActiveManagedAdminPageAccess_"),
+    sourceBetween(backendSource, "async function claimAdminInvite_", "async function resolveAdminUserAuthRecord_"),
+    "return claimAdminInvite_;",
+  ].join("\n"));
+
+  async function claim(pageAccess, existingUserPageAccess) {
+    const documents = new Map([
+      ["invites/invite", {
+        invitedEmail: "volunteer@example.com",
+        inviteTokenHash: "test-invite-token-hash",
+        status: "pending",
+        pageAccess,
+      }],
+    ]);
+    if (existingUserPageAccess) {
+      documents.set("users/volunteer", {pageAccess: existingUserPageAccess});
+    }
+    const firestore = {
+      doc: (path) => path,
+      runTransaction: (callback) => callback({
+        get: async (ref) => ({exists: documents.has(ref), data: () => documents.get(ref)}),
+        set: (ref, data) => documents.set(ref, {...documents.get(ref), ...data}),
+      }),
+    };
+
+    await createClaim(...Object.values(dependencies), firestore)(
+      googleIdentity({uid: "volunteer"}),
+      {inviteId: "invite", token: "token"},
+    );
+    return documents.get("users/volunteer").pageAccess;
+  }
+
+  const independent = await claim({keywordManager: "edit"});
+  assert.equal(independent.keywordManager, "edit");
+  assert.equal(independent.planner, "none");
+  assert.equal(independent.integrations, "none");
+  assert.equal((await claim({planner: "none", studio: "admin"})).keywordManager, "none");
+  assert.equal((await claim({studio: "view", settings: "admin"})).keywordManager, "view");
+  assert.equal((await claim({settings: "approve"})).keywordManager, "approve");
+  assert.equal((await claim(undefined, {planner: "admin"})).keywordManager, "none");
+  assert.equal((await claim({planner: "admin"}, {keywordManager: "none"})).keywordManager, "none");
+  assert.equal((await claim({keywordManager: "none", planner: "admin"}, {keywordManager: "edit"})).keywordManager, "none");
 });

@@ -1,3 +1,5 @@
+import {socialExample,socialSavings} from "../../functions/conversations/social-link.js";
+import {smsReply} from "../../functions/conversations/sms-reply.js";
 import {watch,youtubeId} from "./domain.mjs";
 import {guideUrl,replyButtonTitle} from "../../functions/conversations/social-button.js";
 
@@ -42,8 +44,10 @@ export async function saveSermonReply(draft,data,request) {
   if (invalid) throw Error(invalid);
   const message = draft.message.trim();
   const {revision} = draft;
-  const result = await request({action:"saveSermonReply",message,revision});
-  if (result?.sermonReply?.revision!==revision+1 || result.sermonReply.message!==message) {
+  const result = await request({action:"saveSermonReply",message,revision,
+    shortenSocial:draft.shortenSocial!==false});
+  if (result?.sermonReply?.revision!==revision+1 || result.sermonReply.message!==message ||
+      (result.sermonReply.shortenSocial===false)!==(draft.shortenSocial===false)) {
     throw Error("Central couldn’t confirm the save. Refresh the keyword list to check the SERMON reply.");
   }
   return result.sermonReply;
@@ -118,6 +122,7 @@ export function channelSubmission(w) {
   const channels = selectedChannels(w);
   return {keyword:w.keyword, revision:w.revision, active:!enrollment && channels.length>0 && w.active, kind:w.kind,
     ...(enrollment ? {workflowId:w.workflowId,workflowChannel:w.workflowChannel} : {}),
+    ...(channels.length && w.kind!=="message" ? {shortenSocial:w.shortenSocial!==false} : {}),
     url:["link","form","sermon"].includes(w.kind) ? destination(w) : "", message:w.message.trim(),
     items:[], ...(channels.length ? {channels} : {smsOnly:true})};
 }
@@ -135,14 +140,29 @@ export function smsBlock(draft,data) {
   return "";
 }
 
-export function smsBody(w) {
-  if (w.keyword==="SERMON") return "Watch the latest sermon here: https://central.crosspointe.tv/sermon";
-  if (w.kind==="message") return w.message.trim();
-  if (w.kind==="workflow") return "";
+export function socialPreview(w,data,sermon=false) {
+  const raw = sermon || linkError(w.url,w.kind) ? "" :
+    destination({...w,revision:w.revision || data?.removedRevisions?.[w.keyword] || 0});
+  const url = raw ? new URL(raw).href : "";
+  const target = sermon ? "Full sermon on YouTube" : url;
+  // The selected YouTube ID and social redirect code are assigned at send time.
+  const savings = socialSavings(sermon ? watch("0".repeat(11)) : url);
+  const shortened = w.shortenSocial!==false && savings>0;
+  return {url,target,savings,shortened,label:shortened ? socialExample : target};
+}
+
+export function smsPreview(w,data) {
+  if (w.keyword==="SERMON") return {text:"Watch the latest sermon here: https://central.crosspointe.tv/sermon"};
+  if (w.kind==="workflow") return {text:""};
   const url = destination(w);
-  if (!url || linkError(url,w.kind)) return "";
-  const prefix = w.kind==="link" ? w.message.trim() : "Here is your CrossPointe link:";
-  return prefix+" "+new URL(url).href;
+  if (w.kind!=="message" && (!url || linkError(url,w.kind))) return {text:""};
+  return smsReply({keyword:w.keyword || "KEYWORD",message:w.message,
+    revision:(w.revision || data?.removedRevisions?.[w.keyword] || 0)+1,
+    url:url ? new URL(url).href : "",shortenLink:w.shortenLink});
+}
+
+export function smsBody(w) {
+  return smsPreview(w).text;
 }
 
 export function channelError(draft,data) {
@@ -155,21 +175,24 @@ export function channelError(draft,data) {
     const blocked = smsBlock(draft,data);
     if (blocked) return blocked;
     if (!/^[A-Z][A-Z0-9]{3,23}$/.test(draft.keyword)) return "For SMS, use 4–24 letters or numbers, starting with a letter.";
-    const body = smsBody(draft);
+    const body = smsPreview(draft,data).text;
     if (!body || body.length>320) return "Enter an SMS reply of up to 320 characters, including the link.";
   }
   return "";
 }
 
-export function smsConfirmation(w) {
+export function smsConfirmation(w,data) {
+  const reply = smsPreview(w,data);
   return "Create a live "+w.keyword+" SMS reply on the church number ending in 4740?"+
-    "\n\nCrossPointe Church: "+smsBody(w)+
+    "\n\nCrossPointe Church: "+reply.text+
+    (reply.shortened ? "\n\nDestination: "+reply.url : "")+
     "\n\nOne text per request. No list enrollment. Later social edits won’t change this reply.";
 }
 
-export async function createSmsReply({keyword,revision},request) {
+export async function createSmsReply({keyword,revision,kind,shortenLink=true},request) {
+  const options = keyword==="SERMON" || kind==="message" ? {} : {shortenLink};
   try {
-    const result = await request({action:"createSms",keyword,revision,confirm:keyword});
+    const result = await request({action:"createSms",keyword,revision,confirm:keyword,...options});
     if (result?.status==="verified" && result.keyword===keyword) return "verified";
   } catch (error) {
     if (error?.code==="already-exists") return "already-exists";
@@ -193,23 +216,27 @@ export async function saveChannels(draft,data,request,ask) {
     workflowError(workflow,data.sms) || linkError(workflow.url,workflow.kind) ||
     (!workflow.message && "Enter a short message.") || channelError(draft,data);
   if (invalid) throw Error(invalid);
+  if (!workflow.revision) workflow.revision = data.removedRevisions?.[workflow.keyword] || 0;
   const notices = [];
   if (workflow.active && data.mode==="live") {
     notices.push("Enable private replies on "+channelNames(workflow.channels)+"?"+
       "\n\nThis applies to new top-level comments on all posts and Reels, and to new direct messages. "+
       "Guests must send "+workflow.keyword+" by itself. Capitalization doesn’t matter.");
   }
-  if (draft.createSms) notices.push(smsConfirmation(workflow));
+  if (draft.createSms) notices.push(smsConfirmation(draft,data));
   if (notices.length && !ask(notices.join("\n\n"))) return null;
   const {workflow:saved} = await request({action:"saveWorkflow",workflow});
-  if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1) {
+  if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1 ||
+      (saved.shortenSocial===false)!==(workflow.shortenSocial===false)) {
     throw Error("Central couldn’t confirm the save. Refresh to check this keyword. No SMS setup was requested.");
   }
   if (!draft.createSms) return {saved};
-  if (saved.kind!==workflow.kind || smsBody(saved)!==smsBody(workflow)) {
+  // Two different destinations can produce the same short URL.
+  if (saved.kind!==workflow.kind || saved.message!==workflow.message ||
+      saved.url!==smsPreview(draft).url) {
     return {saved,smsResult:"blocked"};
   }
-  return {saved,smsResult:await createSmsReply(saved,request)};
+  return {saved,smsResult:await createSmsReply({...saved,shortenLink:draft.shortenLink},request)};
 }
 
 export function withSmsResult(data,keyword,result) {

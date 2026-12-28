@@ -5,12 +5,13 @@ import {Analytics} from "./Analytics.jsx";
 import {Keywords} from "./Keywords.jsx";
 import {ScheduledLinks} from "./ScheduledLinks.jsx";
 import {scheduledTime} from "./scheduled.mjs";
+import {CentralHeader} from "./CentralHeader.jsx";
+import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import "./style.css";
 
 const icons = {
   check: "M5 12l4 4L19 6",
   refresh: "M20 10a8 8 0 1 0-1 6M20 4v6h-6",
-  back: "M20 12H4m7-7-7 7 7 7",
   link: "M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
   search: "M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0Zm-2 6 5 5",
   open: "M10 5H4v15h15v-6M14 4h6v6M20 4l-10 10",
@@ -42,7 +43,7 @@ function Preview({url, label}) {
 async function request(user, body) {
   const token = await user.getIdToken();
   const path = ["analytics","catalog"].includes(body.action) ? "/api/keyword-analytics" :
-    body.action === "createSms" ? "/api/keyword-setup" : "/api/sermon-links";
+    ["createSms","reviewSmsDelete","deleteSms"].includes(body.action) ? "/api/keyword-setup" : "/api/sermon-links";
   const response = await fetch(path, {
     method:"POST", headers:{Authorization:"Bearer " + token, "Content-Type":"application/json"},
     body:JSON.stringify(body),
@@ -173,7 +174,7 @@ function ClipRow({group, chosen, toggle, canEdit, upcoming = false}) {
   </div>;
 }
 
-function Editor({user}) {
+function Editor({user, profile}) {
   const [tab,setTab] = useState(() => {
     const requested = new URLSearchParams(location.search).get("tab");
     if (["analytics","sermons","keywords"].includes(requested)) return requested;
@@ -351,13 +352,7 @@ function Editor({user}) {
   const shown = new Set(visible.flat().map(key));
   const hidden = picked.filter(c => !shown.has(key(c))).length;
   return <>
-    <header><div className="container nav">
-      <div className="brand"><img src="/favicon.svg" alt=""/>CrossPointe Central</div>
-      <a href="/planner"><Icon name="back"/>Planner</a>
-      <button className="text signout" onClick={() => {
-        if (!editing || confirm("Discard unsaved keyword changes and sign out?")) window.firebase.auth().signOut();
-      }}>Sign out</button>
-    </div></header>
+    <CentralHeader profile={profile} editing={editing}/>
     <main className="container">
       <div className="title"><h1>Keyword Manager</h1></div>
       <div className="subnav">
@@ -374,7 +369,7 @@ function Editor({user}) {
         {message && <p className="notice" role="alert">{message.text}</p>}
         {!library ? <div className="placeholder">{busy || <button onClick={loadLibrary}>Try again</button>}</div> :
           <>
-            {!library.canEdit && <p className="notice">View only. Planner editors can edit keywords.</p>}
+            {!library.canEdit && <p className="notice">View only. Ask a Central admin for Keyword Manager edit access to change replies.</p>}
             <Keywords data={library} navigate={switchPage} request={body=>request(user,body)} refresh={loadLibrary}
               setData={setLibrary} editing={editing} setEditing={setEditing} busy={busy} setBusy={setBusy}/>
           </>}
@@ -382,7 +377,7 @@ function Editor({user}) {
       {data && <LatestSermon data={data}/>}
       {!data && <div className="placeholder">{busy || <button onClick={refresh}>Try again</button>}</div>}
       {data && <>
-        {!data.canEdit && <p className="notice">View only. Planner editors can change sermon links.</p>}
+        {!data.canEdit && <p className="notice">View only. Ask a Central admin for Keyword Manager edit access to link Reels.</p>}
         {!!data.unavailable.length && <p className="notice">Couldn’t refresh {data.unavailable.map(k => platformName[k]).join(" or ")}. Saved links are still available.</p>}
         <fieldset className="grid" disabled={!!busy}>
           <VideoList choices={displayedVideoView === "scheduled" ? (data.scheduledVideos || []) :
@@ -444,6 +439,33 @@ function Editor({user}) {
   </>;
 }
 
+function Workspace({user}) {
+  const [profile, setProfile] = useState();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!window.firebase.firestore) {
+      setError(true);
+      return;
+    }
+    return window.firebase.firestore().doc(`centralAdmin/root/users/${user.uid}`)
+      .onSnapshot(snapshot => setProfile(snapshot.data() || null), () => setError(true));
+  }, [user.uid]);
+
+  const access = profile?.active === true ? getKeywordManagerPageAccess_(profile.pageAccess) : "none";
+  // Drop cached editor data and reload when the user's permission changes.
+  if (!error && access !== "none") return <Editor key={access} user={user} profile={profile}/>;
+  return <>
+    <CentralHeader profile={profile}/>
+    <main className="container placeholder">
+      <h1>Keyword Manager</h1>
+      {error ? <><p role="alert">Central couldn’t check your access.</p>
+        <button className="primary" onClick={() => location.reload()}>Try again</button></> :
+        <p role="status">{profile === undefined ? "Checking access…" :
+          "Ask a Central admin to give you Keyword Manager access in Team & Permissions."}</p>}
+    </main>
+  </>;
+}
+
 function App() {
   const [user, setUser] = useState();
   const [error, setError] = useState("");
@@ -451,8 +473,8 @@ function App() {
     if (!window.firebase?.apps?.length) return setError("Central sign-in didn’t load. Refresh and try again.");
     return window.firebase.auth().onAuthStateChanged(setUser, () => setError("Couldn’t sign in. Refresh and try again."));
   }, []);
-  if (user) return <Editor key={user.uid} user={user}/>;
-  return <main className="container placeholder"><h1>Social replies</h1>
+  if (user) return <Workspace key={user.uid} user={user}/>;
+  return <main className="container placeholder"><h1>Keyword Manager</h1>
     <p>{error || (user === undefined ? "Opening Central…" : "Sign in with your CrossPointe Central account.")}</p>
     {user === null && <button className="primary" onClick={() => window.firebase.auth()
       .signInWithPopup(new window.firebase.auth.GoogleAuthProvider()).catch(() => setError("Couldn’t sign in. Try again."))}>Sign in with Google</button>}

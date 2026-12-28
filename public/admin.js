@@ -275,10 +275,10 @@
       id: "sermon-links",
       label: "Keyword Manager",
       route: "/keyword-manager",
-      pageAccessKey: "planner",
+      pageAccessKey: "keywordManager",
       summary: "Manage social replies, view Clearstream keywords and track usage across channels.",
       collectionPath: "",
-      status: "Planner workspace",
+      status: "Keyword workspace",
       externalRoute: true,
     },
     {
@@ -734,6 +734,7 @@
     embeds: "admin",
     studio: "admin",
     planner: "admin",
+    keywordManager: "admin",
     approvals: "admin",
     reporting: "admin",
     scoreboard: "admin",
@@ -794,8 +795,8 @@
     },
     {
       label: "Creative",
-      description: "Controlled document, graphic, and promotion planning tools.",
-      keys: ["studio", "planner", "approvals"],
+      description: "Keyword Manager editors can change social replies and link Reels. SMS creation also requires Integrations Admin.",
+      keys: ["studio", "planner", "keywordManager", "approvals"],
     },
     {
       label: "Reporting",
@@ -15253,9 +15254,6 @@
     var currentPreset = getAdminUserAccessPreset_(
         adminState.adminUsersDraft.pageAccess,
     );
-    var hasAnyAccess = hasAnyAdminUserPageAccess_(
-        adminState.adminUsersDraft.pageAccess,
-    );
     var hasAnyDraftAccess = hasAnyAdminUserPageAccess_(
         adminState.adminUsersDraft.pageAccess,
     );
@@ -15436,6 +15434,11 @@
         var permissionOptions = pageAccessKey === "wayfinder" ?
           ["none", "view", "admin"] :
           ADMIN_PERMISSION_OPTIONS;
+        var selectedPermission = getAdminUserDraftPermissionValue_(pageAccessKey);
+        if (pageAccessKey === "keywordManager") {
+          permissionOptions = ["none", "view", "edit"];
+          selectedPermission = getKeywordManagerPermissionOption_(selectedPermission);
+        }
 
         return [
           "<label class=\"central-admin-permission-row\">",
@@ -15451,9 +15454,7 @@
               (PERMISSION_LABELS[permission] || permission);
             return [
               "<option value=\"", escapeAttr_(permission), "\"",
-              getAdminUserDraftPermissionValue_(pageAccessKey) === permission ?
-                " selected" :
-                "",
+              selectedPermission === permission ? " selected" : "",
               ">",
               escapeHtml_(label),
               "</option>",
@@ -15594,6 +15595,9 @@
         ".central-admin-permission-custom-status",
     );
     if (customStatusEl) {
+      var hasAnyAccess = hasAnyAdminUserPageAccess_(
+          adminState.adminUsersDraft.pageAccess,
+      );
       customStatusEl.hidden = !!currentPreset;
       customStatusEl.textContent = hasAnyAccess ?
         "Custom access" :
@@ -29009,6 +29013,7 @@
       {key: "bulletin", label: "Print Mode"},
       {key: "studio", label: "Studio"},
       {key: "planner", label: "Promotion Planner"},
+      {key: "keywordManager", label: "Keyword Manager"},
       {key: "approvals", label: "Central Approvals"},
       {key: "reporting", label: "Central Reporting"},
       {key: "scoreboard", label: "Central Scoreboard"},
@@ -29071,11 +29076,15 @@
 
   function getAdminUserAccessPreset_(pageAccess) {
     var normalizedPageAccess = normalizeAdminUserPageAccess_(pageAccess);
+    normalizedPageAccess.keywordManager = getKeywordManagerPermissionOption_(
+        normalizedPageAccess.keywordManager,
+    );
     return ADMIN_USER_ACCESS_PRESETS.find(function(preset) {
-      return areAdminValuesEqual_(
-          normalizedPageAccess,
-          createAdminUserPresetPageAccess_(preset.id),
+      var presetPageAccess = createAdminUserPresetPageAccess_(preset.id);
+      presetPageAccess.keywordManager = getKeywordManagerPermissionOption_(
+          presetPageAccess.keywordManager,
       );
+      return areAdminValuesEqual_(normalizedPageAccess, presetPageAccess);
     }) || null;
   }
 
@@ -29088,6 +29097,14 @@
 
   function getAdminUserPageAccessLevel_(pageAccess, pageAccessKey) {
     var source = pageAccess || {};
+
+    if (pageAccessKey === "keywordManager") {
+      var accessKey = ["keywordManager", "planner", "studio", "settings"].find(function(key) {
+        return Object.prototype.hasOwnProperty.call(source, key);
+      });
+      var permission = source[accessKey];
+      return ADMIN_PERMISSION_OPTIONS.indexOf(permission) !== -1 ? permission : "none";
+    }
 
     if (Object.prototype.hasOwnProperty.call(source, pageAccessKey)) {
       return normalizeAdminPermissionValue_(source[pageAccessKey]);
@@ -29117,6 +29134,14 @@
     }
 
     return "none";
+  }
+
+  function getKeywordManagerPermissionOption_(permission) {
+    if (isEditorLevelPermission_(permission)) {
+      return "edit";
+    }
+
+    return permission === "propose" ? "view" : permission;
   }
 
   function normalizeAdminUserPageAccess_(pageAccess) {
@@ -29154,6 +29179,10 @@
             source.settings,
       );
     }
+
+    nextPageAccess.keywordManager = getAdminUserPageAccessLevel_(
+        source, "keywordManager",
+    );
 
     return nextPageAccess;
   }
@@ -30340,6 +30369,12 @@
     }
 
     var pageAccess = adminState.userDocData.pageAccess || {};
+    if (pageAccessKey === "keywordManager") {
+      return getKeywordManagerPermissionOption_(
+          getAdminUserPageAccessLevel_(pageAccess, pageAccessKey),
+      );
+    }
+
     if (Object.prototype.hasOwnProperty.call(pageAccess, pageAccessKey)) {
       return normalizeAdminPermissionValue_(pageAccess[pageAccessKey]);
     }

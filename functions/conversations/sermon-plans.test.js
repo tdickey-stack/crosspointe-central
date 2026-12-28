@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
@@ -22,6 +23,14 @@ const fb = {platform: "facebook", mediaId: accounts.facebook + "_100",
   caption, publishedAt: iso(20), url: "https://www.facebook.com/reel/200/"};
 const ig = {platform: "instagram", mediaId: "200", caption,
   publishedAt: iso(19), url: "https://www.instagram.com/reel/ABC/"};
+
+async function checkSentVideo({sent, db}) {
+  const {message} = JSON.parse(sent[0]);
+  const link = message.attachment?.payload.buttons[0].url ||
+    message.text.split("\n").pop();
+  assert.equal(await resolveSocialLink(db, link),
+      "https://www.youtube.com/watch?v=" + video.videoId);
+}
 
 async function fixture(t) {
   const {initializeApp, deleteApp} = await import("firebase-admin/app");
@@ -71,7 +80,8 @@ async function fixture(t) {
   f.route = (clip) => db.collection("centralSermonLinks")
       .doc(routeKey(clip.platform, clip.mediaId));
   f.sync = createPlanSync({db, now, env, reels: catalog, uploads});
-  const handler = createSermonWebhook({db, now, env, useRoutes: true,
+  const handler = createSermonWebhook({preparationMs: 5000,
+    db, now, env, useRoutes: true,
     syncPlans: f.sync, appSecret: () => "mock", pageToken: () => "mock",
     latest: async () => ({videoId: "wrong1234_-"}),
     fetchImpl: async (url, init) => {
@@ -168,7 +178,7 @@ test("first comment and scheduler hold both links until public",
       await f.comment("124");
       await f.comment("124");
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
     });
 
 test("ambiguous or missing clips stay unresolved, manual choices win",
@@ -241,6 +251,8 @@ const reserve = {action: "saveUpcoming", videoId: video.videoId,
 test("Scheduled mirrors Published without leaking unpublished Reel data",
     {skip: !local}, async (t) => {
       const f = await fixture(t);
+      await f.user.set({active: true,
+        pageAccess: {planner: "none", keywordManager: "edit"}});
       f.upcoming = [scheduled];
       const {upcomingClips} = await f.request({action: "list"});
       assert.equal(upcomingClips.length, 1);
@@ -259,7 +271,8 @@ test("Scheduled mirrors Published without leaking unpublished Reel data",
       assert.equal(data.thumbnail, undefined);
       await f.request(reserve, 409);
       await f.request({...reserve, action: "save", items: updates}, 409);
-      await f.user.set(viewer);
+      await f.user.set({active: true,
+        pageAccess: {planner: "admin", keywordManager: "view"}});
       await f.request(reserve, 403);
       const view = await f.request({action: "list"});
       assert.equal(view.upcomingClips, undefined);
@@ -305,7 +318,7 @@ test("first Facebook comment publishes exact ID and both pending routes",
         c.videoId === video.videoId));
       await f.comment("1202");
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
     });
 
 test("Instagram can appear before Facebook without a premature link",
@@ -400,7 +413,7 @@ test("first signed Instagram comment uses the reserved video exactly once",
       await f.comment("1210", 200, true);
       await f.comment("1210", 200, true);
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
       assert.doesNotMatch(f.sent[0], /wrong1234_-/);
     });
 

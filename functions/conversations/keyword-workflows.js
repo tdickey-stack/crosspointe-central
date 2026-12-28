@@ -1,3 +1,4 @@
+import {canEditKeywords} from "./keyword-access.js";
 import {newsletterConfigured} from "../social-optin/config.js";
 import {routeKey} from "./sermon-routes.js";
 import {guideUrl} from "./social-button.js";
@@ -66,10 +67,7 @@ function key(item) {
 }
 
 export function canSetUpSms(pages, env) {
-  const level = ["planner", "studio", "settings"].find((key) =>
-    Object.hasOwn(pages, key));
-  return env.KEYWORD_SMS_CREATION === "true" &&
-    ["admin", "approve", "edit"].includes(pages[level]) &&
+  return env.KEYWORD_SMS_CREATION === "true" && canEditKeywords(pages) &&
     (Object.hasOwn(pages, "integrations") ? pages.integrations :
       pages.settings) === "admin";
 }
@@ -99,6 +97,13 @@ function validate(input, stored = false) {
     throw new InputError(400, "Check the workflow settings.");
   }
   const selection = {};
+  if (input.shortenSocial !== undefined &&
+      typeof input.shortenSocial !== "boolean") {
+    throw new InputError(400, "Check the social link setting.");
+  }
+  if (kind !== "message" && input.shortenSocial === false) {
+    selection.shortenSocial = false;
+  }
   if (kind === "workflow") {
     const {workflowId, workflowChannel} = input;
     if (typeof workflowId !== "string" || !/^[1-9]\d*$/.test(workflowId) ||
@@ -143,7 +148,8 @@ function validate(input, stored = false) {
 
 function storedWorkflow(doc) {
   const data = doc.data();
-  if (!data || data.keyword !== doc.id || !data.revision) return;
+  if (!data || data.deleted || data.keyword !== doc.id ||
+      !data.revision) return;
   try {
     const row = validate(data, true);
     if (row.kind === "workflow") {
@@ -160,9 +166,45 @@ function storedWorkflow(doc) {
 export async function listWorkflows({db, canEdit, env}) {
   const {docs} = await db.collection(collection).get();
   const workflows = docs.map(storedWorkflow).filter(Boolean);
-  return {workflows, canEdit, mode: workflowMode(env),
+  const removedRevisions = Object.fromEntries(docs
+      .filter((doc) => doc.data().deleted === true)
+      .map((doc) => [doc.id, doc.data().revision]));
+  return {workflows, removedRevisions, canEdit, mode: workflowMode(env),
     newsletterEnabled: newsletterConfigured(env),
     unavailable: [], clips: []};
+}
+
+export async function deleteWorkflow({db, body, userRef, permissions, uid,
+  env}) {
+  const {keyword, revision, confirm} = body;
+  if (typeof keyword !== "string" || !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
+      keyword === "SERMON" || confirm !== keyword ||
+      !Number.isSafeInteger(revision) || revision < 1 ||
+      Object.keys(body).length !== 4) {
+    throw new InputError(400, "Confirm the exact Central keyword.");
+  }
+  const ref = db.collection(collection).doc(keyword);
+  return db.runTransaction(async (tx) => {
+    const [user, doc] = await tx.getAll(userRef, ref);
+    if (!permissions(user.data())) throw new InputError(403, "View only.");
+    const current = storedWorkflow(doc);
+    if (current?.revision !== revision) {
+      throw new InputError(409, "Keyword changed. Refresh before deleting.");
+    }
+    if (current.smsOnly && !canSetUpSms(user.data().pageAccess || {}, env)) {
+      throw new InputError(403, "SMS drafts require administrator access.");
+    }
+    // Discard the reply and its route. Keep a version so reusing the name
+    // cannot revive a pending signup, old edit or SMS setup request.
+    const marker = {deleted: true, revision: revision + 1,
+      deletedBy: uid, deletedAt: new Date()};
+    if (["next", "newsletter"].includes(current.kind)) {
+      // Retain the source label for past signup reports.
+      Object.assign(marker, {keyword, kind: current.kind});
+    }
+    tx.set(ref, marker);
+    return {deleted: true, keyword, revision: marker.revision};
+  });
 }
 
 export async function saveWorkflow({
@@ -199,19 +241,26 @@ export async function saveWorkflow({
   return db.runTransaction(async (tx) => {
     const [user, doc] = await tx.getAll(userRef, ref);
     if (!permissions(user.data())) throw new InputError(403, "View only.");
-    if (workflow.smsOnly) {
-      if (!canSetUpSms(user.data().pageAccess || {}, env)) {
-        throw new InputError(403, "SMS setup requires administrator access.");
-      }
-      if (doc.exists && !doc.data().smsOnly) {
-        throw new InputError(409, "Keep at least one social channel.");
-      }
+    // Converting a saved SMS-only draft replaces that draft, too.
+    if ((workflow.smsOnly || doc.data()?.smsOnly) &&
+        !canSetUpSms(user.data().pageAccess || {}, env)) {
+      throw new InputError(403, "SMS setup requires administrator access.");
     }
-    const current = doc.exists ? storedWorkflow(doc)?.revision : 0;
+    if (workflow.smsOnly && doc.exists && !doc.data().deleted &&
+        !doc.data().smsOnly) {
+      throw new InputError(409, "Keep at least one social channel.");
+    }
+    const current = doc.data()?.deleted === true ? doc.data().revision :
+      doc.exists ? storedWorkflow(doc)?.revision : 0;
     if (current !== revision) {
       throw new InputError(409, "Workflow changed. Refresh and try again.");
     }
     const update = {...workflow, revision: revision + 1};
+    // Editors opened before this option existed omit the setting.
+    if (input.shortenSocial === undefined && workflow.kind !== "message" &&
+        !workflow.smsOnly && doc.data()?.shortenSocial === false) {
+      update.shortenSocial = false;
+    }
     tx.set(ref, {...update, updatedAt: new Date(), updatedBy: uid});
     delete update.workflowAccount;
     return {workflow: update};

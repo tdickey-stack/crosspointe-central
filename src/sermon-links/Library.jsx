@@ -2,7 +2,8 @@ import React,{useState} from "react";
 import {actions,templates,newWorkflow,socialChannels,selectedChannels,channelNames,smsBlock,smsBody,smsConfirmation,createSmsReply,withSmsResult,smsStatus,hasSermonReply} from "./workflows.mjs";
 
 const stepNames = {add_to_list:"List enrollment",collect_data:"Contact collection",pushtopco:"Planning Center",
-  autoresponse:"Text reply",add_a_tag:"Tagging",wait:"Delay",send_email:"Email"};
+  autoresponse:"Text reply",add_a_tag:"Tagging",wait:"Delay",send_email:"Email",
+  remove_from_list:"Remove from list",add_tag:"Add tag",remove_tag:"Remove tag",planning_center:"Planning Center"};
 const sermon = {keyword:"SERMON",revision:0};
 const platforms = {...socialChannels,sms:"SMS"};
 // SERMON texts always point to the latest sermon, independent of the social reply.
@@ -30,10 +31,84 @@ function SermonText({data,request,setData,setBusy,busy}) {
   </>;
 }
 
-export function Library({data,open,refresh,saved,navigate,request,setData,busy,setBusy}) {
+function ClearstreamDelete({word,request,data,setData,setBusy,busy,notify}) {
+  const [choices,setChoices] = useState(null);
+  const [error,setError] = useState("");
+  const [uncertain,setUncertain] = useState(false);
+  async function review() {
+    if (busy || uncertain) return;
+    setBusy("Checking Clearstream…"); setError("");
+    try {
+      const result = await request({action:"reviewSmsDelete",keyword:word});
+      if (result?.keyword!==word || !result.choices?.length) throw Error("Refresh the directory before deleting.");
+      setChoices(result.choices);
+    } catch (err) {setError(err.message);}
+    finally {setBusy("");}
+  }
+  async function remove({id,number,version}) {
+    if (busy || uncertain || !confirm("Delete "+word+" from Clearstream on "+number+"?"+
+      "\n\nThis removes the entire text workflow for this number. Central replies and other numbers will stay unchanged."+
+      "\n\nYou can’t undo this in Central.")) return;
+    setBusy("Deleting from Clearstream…"); setError("");
+    try {
+      const result = await request({action:"deleteSms",keyword:word,confirm:word,id,number,version});
+      if (result?.status!=="deleted" || result.keyword!==word || result.id!==id) throw Error();
+      const remaining = choices.filter(choice=>choice.id!==id);
+      const rows = data.sms.rows.filter(row=>row.keyword!==word);
+      if (remaining.length) rows.push({keyword:word,steps:[...new Set(remaining.flatMap(c=>c.steps))]});
+      setChoices(null);
+      setData({...data,sms:{...data.sms,rows},...(result.needsReview ?
+        {smsReview:{...data.smsReview,[word]:true}} : {})});
+      notify(word+" was deleted from Clearstream on "+number+". Central replies are unchanged."+
+        (result.needsReview?" An earlier SMS setup still needs manual review before reuse.":""),!!result.needsReview);
+    } catch (err) {
+      setChoices(null);
+      const blocked = [400,401,403,409].includes(err.status);
+      setUncertain(!blocked);
+      setError(blocked ? err.message : "Deletion unconfirmed. Check Clearstream before continuing.");
+    } finally {setBusy("");}
+  }
+  return <div className="km-delete-sms">
+    {choices ? <>
+      <h3>Delete {word} from Clearstream?</h3>
+      <p>Choose which number should stop responding to {word}. This deletes the keyword’s entire workflow on that number.</p>
+      {choices.map(choice=><div className="km-delete-choice" key={choice.id}>
+        <strong>{choice.number}</strong>
+        <small>{choice.optIn ? "Opt-in enabled" : "No opt-in"} · {choice.steps.map(s=>stepNames[s]||"Other step").join(" → ") || "No steps"}</small>
+        <button className="km-action km-delete" onClick={()=>remove(choice)}>Delete on {choice.number}</button>
+      </div>)}
+      <button className="text" onClick={()=>setChoices(null)}>Cancel</button>
+    </> : <button className="km-delete" disabled={uncertain} onClick={review}>Delete from Clearstream</button>}
+    {error && <p className="notice" role="alert">{error}</p>}
+  </div>;
+}
+
+export function Library({data,open,refresh,saved,setSaved,navigate,request,setData,busy,setBusy}) {
   const [search,setSearch] = useState("");
   const [channel,setChannel] = useState("");
   const [selected,select] = useState(saved?.keyword || "");
+  function notify(text,warning=false) {
+    setSaved({text,warning});
+    window.scrollTo(0,0);
+  }
+  async function removeCentral({keyword,revision,smsOnly}) {
+    const scope = smsOnly ? "This removes the saved SMS draft." :
+      "This removes the saved reply and stops new requests for this word. Replies already in progress may still arrive.";
+    if (busy || !confirm("Delete "+keyword+" from Central?\n\n"+scope+
+      " Clearstream texts and previously sent links will stay unchanged. You can’t undo this.")) return;
+    setBusy("Deleting from Central…");
+    try {
+      const result = await request({action:"deleteWorkflow",keyword,revision,confirm:keyword});
+      if (!result?.deleted || result.keyword!==keyword || result.revision!==revision+1) {
+        throw Error("Couldn’t confirm deletion. Refresh the directory.");
+      }
+      setData({...data,workflows:data.workflows.filter(w=>w.keyword!==keyword),
+        removedRevisions:{...data.removedRevisions,[keyword]:result.revision}});
+      const template = templates.some(t=>t.keyword===keyword);
+      notify(keyword+" was deleted from Central. Clearstream is unchanged."+(template?" The built-in template is still available.":""));
+    } catch (err) {notify(err.message,true);}
+    finally {setBusy("");}
+  }
   const replyAvailable = hasSermonReply(data.sermonReply);
   const social = new Map(data.workflows.map(w=>[w.keyword,w]));
   const texts = new Map((Array.isArray(data.sms?.rows)?data.sms.rows:[]).filter(w=>w?.keyword).map(w=>[w.keyword,w]));
@@ -74,6 +149,7 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
         const state = isSermon ? "Reply & links" : w ?
           w.smsOnly?"Not set up":w.kind==="workflow"?"Paused draft":!w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
           t?"Template":"Not set up";
+        const canReplaceDraft = !w?.smsOnly || data.sms?.canCreateSms;
         const edit = w && !w.smsOnly ? data.canEdit?"Edit keyword":"View keyword" : "Set up social reply";
         return <article key={word}>
           <button className="km-row" aria-expanded={expanded} onClick={()=>select(expanded?"":word)}>
@@ -85,12 +161,12 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
           </button>
           {expanded && <div className="km-detail">
             <div>
-              <h3>{networks.length ? channelNames(networks) : "Social reply"}</h3>
+              <h3>{networks.length ? channelNames(networks) : w?.smsOnly ? "Saved SMS draft" : "Social reply"}</h3>
               {isSermon ? <>
                 {replyAvailable ? <p>{data.sermonReply.message}</p> :
                   <p className="notice">Reply unavailable. Refresh the keyword list to try again.</p>}
                 <small>Linked Reels send their own sermon. Other requests use the latest sermon.</small>
-              </> : <p>{w && !w.smsOnly?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>}
+              </> : <p>{w?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>}
               {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
               {!isSermon && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
               <div className="km-buttons">
@@ -98,15 +174,19 @@ export function Library({data,open,refresh,saved,navigate,request,setData,busy,s
                   {replyAvailable && <button className="km-action" onClick={()=>open({...data.sermonReply,keyword:word})}>
                     {data.canEdit===true?"Edit SERMON reply":"View SERMON reply"}</button>}
                   <button className="km-action" onClick={()=>navigate("sermons")}>Manage sermon links</button>
-                </> : ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
+                </> : canReplaceDraft && ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
                   <button className="km-action" onClick={()=>open(w||newWorkflow(word))}>{edit}</button>}
                 <button className="text" onClick={()=>navigate("analytics",word)}>View analytics →</button>
+                {!isSermon && w && data.canEdit && canReplaceDraft &&
+                  <button className="km-delete" onClick={()=>removeCentral(w)}>Delete from Central</button>}
               </div>
             </div>
             <div><h3>SMS · Clearstream</h3>
               {sms ? <>
                 <p>Managed in Clearstream. Saving or pausing a social reply leaves the existing text workflow unchanged.</p>
                 <div className="km-tags">{sms.steps?.map(s=><span key={s}>{stepNames[s]||"Other step"}</span>)}</div>
+                {data.canEdit && data.sms.canCreateSms && !data.sms.partial &&
+                  <ClearstreamDelete {...{word,request,data,setData,setBusy,busy,notify}}/>}
               </> : blocked ? <p>{blocked}</p> : isSermon ?
                 <SermonText {...{data,request,setData,busy,setBusy}}/> : <>
                   <p>Choose SMS in the keyword editor and review the reply before it goes live.</p>

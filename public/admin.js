@@ -59,7 +59,7 @@
       id: "front",
       label: "Front Page",
       shortLabel: "Front",
-      description: "Choose giving, campaign, and serve information.",
+      description: "Choose what appears on the front of your bulletin.",
     },
     {
       id: "events",
@@ -157,10 +157,10 @@
   var ADMIN_PAGES = [
     {
       id: "overview",
-      label: "Overview",
+      label: "Dashboard",
       route: "/admin",
       pageAccessKey: "",
-      summary: "Firebase status, auth state, and rollout guidance for the dashboard foundation.",
+      summary: "Manage the pages and apps available to your account.",
       collectionPath: "",
       status: "Foundation ready",
     },
@@ -434,53 +434,127 @@
       status: "Approval queue",
     },
   ];
+  // One route table owns access. Sections only arrange the pages that survived
+  // getVisibleAdminPages_(), including accounts with access to just a child.
   var ADMIN_SIDEBAR_GROUPS = [
-    {
-      id: "hub",
-      label: "Hub",
-      pageIds: [
-        "hub",
-        "home-promotions",
-        "quick-links",
-        "status-banner",
-        "serve-needs",
-        "resources",
-        "campaigns",
-        "next-steps",
-      ],
-    },
-    {
-      id: "settings",
-      label: "Settings",
-      pageIds: [
-        "settings",
-        "settings-sunday-mode",
-        "settings-livestream",
-        "settings-rooms",
-        "settings-team",
-      ],
-    },
+    {id: "hub", label: "Homepage", pageIds: [
+      "hub", "home-promotions", "quick-links", "status-banner",
+    ]},
+    {id: "sunday", label: "Sunday", pageIds: [
+      "sunday", "settings-sunday-mode", "settings-livestream",
+    ]},
+    {id: "next-steps", label: "Next Steps", pageIds: [
+      "next-steps", "serve-needs", "campaigns", "resources",
+    ]},
+    {id: "settings", label: "Settings", pageIds: [
+      "settings", "settings-rooms", "settings-team",
+    ]},
   ];
-  var ADMIN_SIDEBAR_ROOT_ITEMS = [
-    {type: "page", id: "overview"},
-    {type: "group", id: "hub"},
-    {type: "page", id: "sunday"},
-    {type: "page", id: "events"},
-    {type: "page", id: "bulletin"},
-    {type: "page", id: "embeds"},
-    {type: "page", id: "studio"},
-    {type: "page", id: "planner"},
-    {type: "page", id: "sermon-links"},
-    {type: "page", id: "annual-planner"},
-    {type: "page", id: "scoreboard"},
-    {type: "page", id: "reporting"},
-    {type: "page", id: "approvals"},
-    {type: "group", id: "settings"},
-    {type: "page", id: "notifications"},
-    {type: "page", id: "integrations"},
-    {type: "page", id: "wayfinder"},
-    {type: "page", id: "change-requests"},
+  var ADMIN_NAV_SECTIONS = [
+    {label: "", items: ["overview", "change-requests"]},
+    {label: "Content", items: ["hub", "sunday", "bulletin", "events", "next-steps"]},
+    {label: "Administration", items: ["notifications", "integrations", "wayfinder", "settings"]},
   ];
+  var ADMIN_TAB_LABELS = {
+    hub: "Page & slides",
+    "home-promotions": "Highlights",
+    sunday: "Sermon",
+    "settings-livestream": "Livestream",
+    "next-steps": "Pathways",
+    settings: "General",
+  };
+  var ADMIN_APP_ORDER = [
+    "planner", "annual-planner", "studio", "approvals",
+    "sermon-links", "embeds", "reporting", "scoreboard",
+  ];
+  var ADMIN_PAGE_HINTS = {
+    overview: "Your Admin dashboard",
+    hub: "Slides, buttons and layout",
+    "home-promotions": "Scheduled highlights",
+    "quick-links": "Shortcuts and URLs",
+    "status-banner": "Urgent announcements",
+    sunday: "Sermon and series artwork",
+    "settings-sunday-mode": "Schedules and overrides",
+    "settings-livestream": "YouTube thumbnails",
+    bulletin: "Sunday bulletin and inserts",
+    events: "Calendar and event details",
+    "next-steps": "Connection pathways",
+    "serve-needs": "Volunteer opportunities",
+    campaigns: "Church-wide initiatives",
+    resources: "Guides and downloads",
+    "change-requests": "Review proposed edits",
+    integrations: "Connected services",
+    notifications: "Email and Pumble alerts",
+    wayfinder: "Answers and sources",
+    settings: "General and push notifications",
+    "settings-rooms": "Room display names",
+    "settings-team": "Invitations and access",
+    planner: "Promotions and requests",
+    "annual-planner": "Ministry calendar",
+    studio: "Graphics and documents",
+    approvals: "Creative reviews",
+    "sermon-links": "Keywords and social replies",
+    embeds: "Website embeds",
+    reporting: "Enter ministry totals",
+    scoreboard: "Attendance and trends",
+  };
+  var ADMIN_SEARCH_TERMS = {
+    hub: "hero carousel photo auto scroll rotation homepage countdown featured event",
+    sunday: "this week graphic speaker message scripture series notes",
+    bulletin: "pdf insert print giving generosity budget",
+    "settings-team": "add users staff roles invite permissions",
+    "settings-rooms": "planning center",
+    "sermon-links": "facebook instagram clearstream sms sermon links",
+    "settings-livestream": "live stream",
+    "home-promotions": "promotions",
+    notifications: "preferences alerts",
+    integrations: "calendar youtube resi google docs bible youversion planning center",
+  };
+  var ADMIN_SHORTCUT_LIMIT = 4;
+  var ADMIN_DEFAULT_SHORTCUTS = ["hub", "sunday", "events", "bulletin"];
+  var ADMIN_ICONS = {
+    overview: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+    hub: "M3 10 12 3l9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
+    sunday: "M3 19h18M2 15h20M6 15a6 6 0 0 1 12 0M12 2v3M3 6l2 2M21 6l-2 2",
+    events: "M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2ZM7 3v4M17 3v4M3 10h18M8 14h1M13 14h1M8 17h1",
+    bulletin: "M6 9V3h12v6M6 17H4q-2 0-2-2v-4q0-2 2-2h16q2 0 2 2v4q0 2-2 2h-2M6 14h12v7H6ZM17 12h1",
+    "next-steps": "M3 18v-4h5v-4h5V6h7M16 2l4 4-4 4M3 21h18",
+    "quick-links": "M9 14l6-6M7 10l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3",
+    "status-banner": "M5 21V4m0 1c5-5 9 4 15-1v10c-6 5-10-4-15 1",
+    "home-promotions": "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z",
+    "serve-needs": "M12 21 4 13C-3 6 7-1 12 6c5-7 15 0 8 7Z",
+    campaigns: "M3 9h6l11-5v15L9 14H3ZM9 9v5M5 14l2 7h4l-2-7",
+    resources: "M2 6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4q-2 0-2-2ZM2 10h20",
+    "change-requests": "M8 4H6a2 2 0 0 0-2 2v13q0 2 2 2h12q2 0 2-2V6q0-2-2-2h-2M8 3h8v4H8ZM8 14l3 3 5-6",
+    notifications: "M5 11a7 7 0 1 1 14 0v3l2 3H3l2-3ZM9 20a4 4 0 0 0 6 0M12 2v2",
+    integrations: "M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0ZM12 18v4",
+    wayfinder: "M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0ZM16 8l-2 6-6 2 2-6Z",
+    settings: "M9.5 4 10 2h4l.5 2L17 5.5l2-.6 2 3.5-1.5 1.5v4.2l1.5 1.5-2 3.5-2-.6-2.5 1.5-.5 2h-4l-.5-2L7 18.5l-2 .6-2-3.5 1.5-1.5V9.9L3 8.4l2-3.5 2 .6ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z",
+    "settings-sunday-mode": "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM12 6v6l4 2",
+    "settings-livestream": "M3 5h13v14H3ZM16 10l6-4v12l-6-4",
+    "settings-rooms": "M4 21h16M6 21V3h12v18M14 12h.5",
+    "settings-team": "M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM1 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8M18 15q4 1 4 6",
+    planner: "M3 4h18v16H3ZM3 9h18M9 9v11M15 9v7",
+    "annual-planner": "M4 5h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V6q0-1 1-1ZM7 3v4M17 3v4M3 10h18M8 15l3 3 5-5",
+    studio: "M3 21l2-10 8-6 6 6-6 8ZM3 21l7-7M13 5l3-3 6 6-3 3M12 12a1.5 1.5 0 1 1-2 2 1.5 1.5 0 1 1 2-2Z",
+    approvals: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM7.5 12l3.2 3.2 6-6.4",
+    "sermon-links": "M7 19H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3h14q3 0 3 3v10q0 3-3 3h-7l-5 3ZM7 9h10M7 13h6",
+    embeds: "M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16",
+    reporting: "M4 21V3M4 21h17M9 16v-5m5 5V5m5 11V8",
+    scoreboard: "M3 17l6-6 4 4 8-9M14 6h7v7",
+    menu: "M3 5h18v14H3zM9 5v14",
+    bars: "M3 5h18M3 12h18M3 19h18",
+    apps: "M3 3h3v3H3zM10.5 3h3v3h-3zM18 3h3v3h-3zM3 10.5h3v3H3zM10.5 10.5h3v3h-3zM18 10.5h3v3h-3zM3 18h3v3H3zM10.5 18h3v3h-3zM18 18h3v3h-3z",
+    search: "M17.5 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM15.5 15.5 21 21",
+    moon: "M20.8 14A9.4 9.4 0 0 1 10 3.2 9.4 9.4 0 1 0 20.8 14Z",
+    sun: "M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 1v2m0 18v2M1 12h2m18 0h2M4 4l1.5 1.5m13 13L20 20M4 20l1.5-1.5m13-13L20 4",
+    logout: "M10 3H4v18h6M9 12h12m-5-5 5 5-5 5",
+    edit: "M4 15 16 3q1-1 2 0l3 3q1 1 0 2L9 20l-6 1ZM14 5l5 5",
+    arrow: "M4 12h16m-6-6 6 6-6 6",
+    external: "M6 18 18 6M6 6h12v12",
+    down: "m6 9 6 6 6-6",
+    close: "m5 5 14 14M19 5 5 19",
+  };
   var ADMIN_SUCCESS_BUTTON_ACTIONS = {
     "save-bulletin": true,
     "publish-hub-settings": true,
@@ -567,7 +641,6 @@
   var ADMIN_HIDDEN_STATUS_PILL_LABELS = {
     "admin only": true,
     "approval queue": true,
-    "approval required": true,
     "approval workflow": true,
     "can publish": true,
     "can publish live preview": true,
@@ -583,7 +656,6 @@
     "private prototype": true,
     "production": true,
     "published workflow": true,
-    "read only": true,
     "ready to configure": true,
     "restricted": true,
     "submit for approval": true,
@@ -594,8 +666,9 @@
   var CENTRAL_THEME_STORAGE_KEY = "central-theme-override-v2";
   var CENTRAL_THEME_LIGHT = "light";
   var CENTRAL_THEME_DARK = "dark";
-  var CENTRAL_THEME_META_LIGHT = "#f4f4f5";
+  var CENTRAL_THEME_META_LIGHT = "#ffffff";
   var CENTRAL_THEME_META_DARK = "#18181b";
+  var HERO_ROTATION_SECONDS = [0, 5, 7, 10, 15, 20, 30];
   var HUB_HOMEPAGE_MODULE_SORT_SECTION = "hubHomepageModules";
   var HUB_SUNDAY_MODULE_SORT_SECTION = "hubSundayModules";
   var HUB_HOMEPAGE_MODULE_DEFINITIONS = [
@@ -1183,6 +1256,7 @@
     hubSettingsDocExists: false,
     hubSettingsCurrent: null,
     hubSettingsDraft: createEmptyHubSettingsDraft_(),
+    heroRotationPreview: null,
     hubSettingsError: "",
     hubSettingsMessage: "",
     hubSundaySaving: false,
@@ -1193,6 +1267,8 @@
     hubSundayError: "",
     hubSundayMessage: "",
     bulletinLoaded: false,
+    bulletinGivingPreviewKey: "",
+    bulletinGivingChanged: false,
     bulletinLoading: false,
     bulletinRefreshing: false,
     bulletinAutoRefreshStarted: false,
@@ -1252,7 +1328,6 @@
   var CENTRAL_ADMIN_REDIRECT_SIGN_IN_KEY = "centralAdminRedirectSignInPending";
   var CENTRAL_ADMIN_INVITE_STORAGE_KEY = "centralAdminPendingInviteV1";
   var DEFAULT_ADMIN_COLLAPSED_SECTION_IDS = [
-    "hub-homepage",
     "hub-sunday-mode",
     "settings-sunday-controls",
     "settings-room-rule-form",
@@ -1306,6 +1381,17 @@
     }
 
     initializeAdminTheme_();
+    var icon = document.querySelector('link[rel="icon"]');
+    if (icon) icon.href = "/central-public-heart.svg";
+    if (window.matchMedia) {
+      var wide = window.matchMedia("(min-width: 1081px)");
+      var resizeSidebar = function(event) {
+        adminState.sidebarOpen = event.matches;
+        syncAdminSidebarState_();
+      };
+      if (wide.addEventListener) wide.addEventListener("change", resizeSidebar);
+      else if (wide.addListener) wide.addListener(resizeSidebar);
+    }
     document.body.classList.add("central-admin-body");
     appEl.className = "central-admin";
     appEl.addEventListener("click", handleAdminClick_);
@@ -1525,28 +1611,10 @@
   }
 
   function renderAdminThemeToggle_() {
-    var resolvedTheme = getResolvedAdminTheme_();
-    var isDark = resolvedTheme === CENTRAL_THEME_DARK;
-
-    return [
-      "<button type=\"button\" class=\"theme-toggle central-admin-theme-toggle\" data-admin-action=\"toggle-theme\" data-admin-theme-toggle",
-      " data-theme-state=\"", escapeAttr_(resolvedTheme), "\"",
-      " aria-pressed=\"", isDark ? "true" : "false", "\"",
-      " aria-label=\"", escapeAttr_(
-          isDark ? "Switch to light mode" : "Switch to dark mode",
-      ), "\">",
-      "<span class=\"theme-toggle-copy\">",
-      "<strong>Theme</strong>",
-      "<small data-admin-theme-status>",
-      escapeHtml_((isDark ? "Dark" : "Light") + " · " +
-        (adminThemeOverride ? "Manual" : "Device")),
-      "</small>",
-      "</span>",
-      "<span class=\"theme-toggle-switch\" aria-hidden=\"true\">",
-      "<span class=\"theme-toggle-thumb\"></span>",
-      "</span>",
-      "</button>",
-    ].join("");
+    var dark = getResolvedAdminTheme_() === CENTRAL_THEME_DARK;
+    return '<button type="button" class="ca-tool ca-theme" data-admin-action="toggle-theme" data-admin-theme-toggle' +
+      ' aria-pressed="' + dark + '" aria-label="Switch to ' + (dark ? "light" : "dark") + ' mode">' +
+      adminIcon_("moon") + adminIcon_("sun") + '</button>';
   }
 
   function initializeFirebaseFoundation_() {
@@ -1730,6 +1798,11 @@
   }
 
   function handleAdminClick_(event) {
+    var shortcut = event.target.closest("[data-shortcut]");
+    if (shortcut) {
+      changeAdminShortcuts_(shortcut.closest("dialog"), shortcut.dataset.shortcut);
+      return;
+    }
     var button = event.target.closest("[data-admin-action]");
     if (button) {
       var action = button.getAttribute("data-admin-action");
@@ -2789,22 +2862,20 @@
         return;
       }
 
-      if (action === "open-sidebar-nav-group") {
-        event.preventDefault();
-        adminState.sidebarNavGroup =
-          button.getAttribute("data-admin-nav-group") || "";
-        if (!syncAdminSidebarNavGroupState_()) {
-          renderAdmin_();
-        }
+      if (action === "toggle-group") {
+        toggleAdminGroup_(button);
         return;
       }
-
-      if (action === "close-sidebar-nav-group") {
-        event.preventDefault();
-        adminState.sidebarNavGroup = "";
-        if (!syncAdminSidebarNavGroupState_()) {
-          renderAdmin_();
-        }
+      if (action === "find-page" || action === "open-apps" || action === "edit-shortcuts") {
+        openAdminDialog_(action);
+        return;
+      }
+      if (action === "close-dialog") {
+        button.closest("dialog").close();
+        return;
+      }
+      if (action === "reset-shortcuts" || action === "save-shortcuts") {
+        changeAdminShortcuts_(button.closest("dialog"), action);
         return;
       }
 
@@ -2859,7 +2930,8 @@
     }
 
     var navLink = event.target.closest("[data-admin-nav]");
-    if (!navLink) {
+    if (!navLink || event.defaultPrevented || (navLink.tagName === "A" &&
+        (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0))) {
       return;
     }
 
@@ -3718,11 +3790,14 @@
     adminState.sidebarNavGroup = getAdminSidebarGroupForPageId_(
         adminState.currentPageId,
     );
+    if (!shouldAdminSidebarStartOpen_()) adminState.sidebarOpen = false;
     markAdminPageDataStaleForNavigation_(adminState.currentPageId);
     renderAdmin_();
+    focusAdminPage_();
   }
 
   function handleAdminKeyDown_(event) {
+    if (handleAdminNavKey_(event)) return;
     var wayfinderInput = event.target && event.target.matches &&
       event.target.matches('[data-admin-field="wayfinder.question"]');
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing &&
@@ -4730,6 +4805,10 @@
   }
 
   function handleAdminInput_(event) {
+    if (event.target.hasAttribute("data-page-search")) {
+      if (event.type === "input") updateAdminSearch_(event.target);
+      return;
+    }
     if (event.target.hasAttribute("data-admin-bulletin-event-search")) {
       updateBulletinEventSearch_(event.target.value);
       return;
@@ -4847,6 +4926,32 @@
       return;
     }
 
+    if (field === "bulletin.giving.enabled") {
+      if (event.type !== "change" || adminState.bulletinSaving ||
+          !isEditorLevelPermission_(getPageAccessLevel_("bulletin"))) return;
+      updateBulletinDraftField_("giving.enabled", nextValue);
+      if (adminState.bulletinGivingPreviewKey) {
+        try {
+          window.localStorage.setItem(adminState.bulletinGivingPreviewKey, String(nextValue));
+        } catch (error) {
+          adminState.bulletinMessage = "Browser storage is unavailable. This switch applies only to the current draft.";
+        }
+      } else {
+        markAdminDirtyScope_("bulletin");
+      }
+      renderAdmin_();
+      appEl.querySelector('[data-admin-field="bulletin.giving.enabled"]')?.focus({preventScroll: true});
+      return;
+    }
+
+    if (field === "hero-rotation-preview") {
+      // Dev Hosting shares the live backend. Keep this separate from publishable fields.
+      adminState.heroRotationPreview = normalizeHeroRotation_(nextValue);
+      appEl.querySelector("[data-hero-rotation-preview]").href =
+        "/?heroRotation=" + adminState.heroRotationPreview;
+      return;
+    }
+
     if (field === "delete-confirm.skip") {
       adminState.deleteConfirmSkip = nextValue;
       return;
@@ -4929,6 +5034,16 @@
 
     if (field.indexOf("bulletin.") === 0) {
       updateBulletinDraftField_(field.replace("bulletin.", ""), nextValue);
+      if (field.indexOf("bulletin.giving.") === 0 && event.type === "change") {
+        // Keep the switch mounted when clicking it directly from a money field.
+        event.target.value = String(normalizeBulletinMoney_(nextValue) || "");
+        var givingSection = renderBulletinGiving_(getBulletinLayout_());
+        appEl.querySelectorAll(".central-bulletin-giving, .b3-giving").forEach(function(section) {
+          section.outerHTML = givingSection;
+        });
+        syncBulletinFrontFit_();
+        return;
+      }
       if (
         field === "bulletin.featured.description" ||
         field === "bulletin.fallbackHero.description"
@@ -5130,31 +5245,28 @@
 
   function navigateToAdminPage_(pageId) {
     var nextPage = getAdminPageById_(pageId);
-    var nextRoute = nextPage ? nextPage.route : "/admin";
-    var previousPageId = adminState.currentPageId;
-
-    if (
-      nextPage &&
-      nextPage.id !== adminState.currentPageId &&
-      !confirmDiscardAdminChanges_()
-    ) {
+    if (!nextPage || nextPage.externalRoute || !canAccessAdminPage_(nextPage)) return;
+    if (pageId === adminState.currentPageId) {
+      appEl.querySelector(".ca-dialog[open]")?.close();
+      if (!shouldAdminSidebarStartOpen_()) setAdminSidebarOpen_(false);
+      focusAdminPage_();
       return;
     }
-
-    if (!nextPage || nextPage.id !== adminState.currentPageId) {
-      cancelAdminCollectionEditorExit_();
-      clearAdminUserEditorCloseTimer_();
-      adminState.collectionEditorOpen = "";
-      adminState.collectionEditorFocusPending = false;
-      adminState.collectionEditorEntering = false;
-      adminState.collectionEditorExiting = "";
-      adminState.collectionEditorCloseAfterExit = "";
-      adminState.collectionActionsEntering = "";
-      adminState.adminUsersEditorOpen = false;
-      adminState.adminUsersEditorEntering = false;
-    }
+    var nextRoute = nextPage.route;
+    var previousPageId = adminState.currentPageId;
+    if (!confirmDiscardAdminChanges_()) return;
+    cancelAdminCollectionEditorExit_();
+    clearAdminUserEditorCloseTimer_();
+    adminState.collectionEditorOpen = "";
+    adminState.collectionEditorFocusPending = false;
+    adminState.collectionEditorEntering = false;
+    adminState.collectionEditorExiting = "";
+    adminState.collectionEditorCloseAfterExit = "";
+    adminState.collectionActionsEntering = "";
+    adminState.adminUsersEditorOpen = false;
+    adminState.adminUsersEditorEntering = false;
     clearAdminActionFeedback_();
-    adminState.currentPageId = nextPage ? nextPage.id : "overview";
+    adminState.currentPageId = nextPage.id;
     adminState.sidebarNavGroup = getAdminSidebarGroupForPageId_(
         adminState.currentPageId,
     );
@@ -5165,42 +5277,44 @@
         adminState.currentPageId,
         previousPageId,
     );
+    appEl.querySelector(".ca-dialog[open]")?.close();
     window.history.pushState({}, "", nextRoute);
     renderAdmin_();
+    focusAdminPage_();
+  }
+
+  function focusAdminPage_() {
+    window.scrollTo({top: 0, behavior: "instant"});
+    appEl.querySelector(".central-admin-main h1")?.focus({preventScroll: true});
   }
 
   function setAdminSidebarOpen_(isOpen) {
     adminState.sidebarOpen = !!isOpen;
-
-    if (!syncAdminSidebarState_()) {
-      renderAdmin_();
-    }
+    syncAdminSidebarState_();
+    var mobile = !shouldAdminSidebarStartOpen_();
+    var target = isOpen && mobile ? ".ca-sidebar .ca-close" : ".ca-menu";
+    appEl.querySelector(target)?.focus({preventScroll: true});
   }
 
   function syncAdminSidebarState_() {
-    if (!appEl) {
-      return false;
+    var shell = appEl && appEl.querySelector(".central-admin-shell");
+    var open = !!adminState.sidebarOpen;
+    var drawer = open && !shouldAdminSidebarStartOpen_();
+    document.body.classList.toggle("ca-drawer-open", !!shell && drawer);
+    if (!shell) return;
+    shell.classList.toggle("is-sidebar-open", open);
+    shell.classList.toggle("is-sidebar-collapsed", !open);
+    shell.querySelector(".ca-menu").setAttribute("aria-expanded", String(open));
+    shell.querySelector(".central-admin-main").inert = drawer;
+    var sidebar = shell.querySelector(".ca-sidebar");
+    sidebar.inert = !open;
+    if (drawer) {
+      sidebar.setAttribute("role", "dialog");
+      sidebar.setAttribute("aria-modal", "true");
+    } else {
+      sidebar.removeAttribute("role");
+      sidebar.removeAttribute("aria-modal");
     }
-
-    var shellEl = appEl.querySelector(".central-admin-shell");
-    if (!shellEl) {
-      return false;
-    }
-
-    shellEl.classList.toggle("is-sidebar-open", !!adminState.sidebarOpen);
-    shellEl.classList.toggle("is-sidebar-collapsed", !adminState.sidebarOpen);
-
-    Array.prototype.forEach.call(
-        shellEl.querySelectorAll(".central-admin-menu-button"),
-        function(buttonEl) {
-          buttonEl.setAttribute(
-              "aria-expanded",
-              adminState.sidebarOpen ? "true" : "false",
-          );
-        },
-    );
-
-    return true;
   }
 
   function getDeleteConfirmSuppressedUntil_() {
@@ -5285,7 +5399,6 @@
     var sectionIds = Array.isArray(DEFAULT_ADMIN_COLLAPSED_SECTION_IDS) ?
       DEFAULT_ADMIN_COLLAPSED_SECTION_IDS :
       [
-        "hub-homepage",
         "hub-sunday-mode",
         "settings-sunday-controls",
         "settings-room-rule-form",
@@ -6020,9 +6133,12 @@
     }
 
     if (!adminState.user) {
+      artworkView = null;
       disposeHomePromotions_();
       keywordWorkflowView = null;
       livestreamView = null;
+      document.title = "Sign in · Central Admin";
+      document.body.classList.remove("ca-drawer-open");
       appEl.innerHTML = renderAdminAccessGate_();
       return;
     }
@@ -6050,12 +6166,21 @@
       captureBulletinPreviewLayout_() :
       null;
     var previousDockLayout = capturePrintModeDockLayout_();
+    var previousNav = appEl.querySelector(".ca-nav");
+    var scrollTop = previousNav ? previousNav.scrollTop : 0;
+    var drawerFocus = previousNav && previousNav.contains(document.activeElement) ?
+      document.activeElement.dataset : null;
+    var dialog = appEl.querySelector(".ca-dialog[open]");
+    var dialogFocus = dialog && document.activeElement;
+    var keepDialog = dialog && dialog.user === adminState.user &&
+      dialog.page === currentPage.id && dialog.routes === visiblePages.map(function(page) { return page.id; }).join();
+    document.title = adminLabel_(currentPage) + " · Central Admin";
 
     appEl.innerHTML = [
       "<div class=\"", shellClassName, "\">",
-      "<button type=\"button\" class=\"central-admin-sidebar-scrim\" data-admin-action=\"close-sidebar\" aria-label=\"Close navigation\"></button>",
+      "<button type=\"button\" class=\"ca-scrim\" tabindex=\"-1\" data-admin-action=\"close-sidebar\" aria-label=\"Close navigation\"></button>",
       renderAdminSidebar_(currentPage, visiblePages),
-      renderAdminMain_(currentPage),
+      renderAdminMain_(currentPage, visiblePages),
       renderAdminUserEditorModal_(currentPage),
       renderDeleteConfirmModal_(),
       renderBulletinEventEditorModal_(currentPage),
@@ -6075,6 +6200,21 @@
       );
     }
 
+    syncAdminSidebarState_();
+    var nav = appEl.querySelector(".ca-nav");
+    nav.scrollTop = scrollTop;
+    if (adminState.sidebarOpen && !shouldAdminSidebarStartOpen_()) {
+      var focus = drawerFocus && nav.querySelector(drawerFocus.group ?
+        '[data-group="' + drawerFocus.group + '"]' : '[data-admin-nav="' + drawerFocus.adminNav + '"]');
+      (focus || appEl.querySelector(".ca-close")).focus({preventScroll: true});
+    }
+    // Loading a page or a pending count can repaint the shell mid-search.
+    if (keepDialog) {
+      dialog.removeAttribute("open");
+      appEl.appendChild(dialog);
+      dialog.showModal();
+      if (dialogFocus && dialog.contains(dialogFocus)) dialogFocus.focus({preventScroll: true});
+    }
     syncAdminPageChrome_(currentPage);
     syncAdminSaveBars_();
     syncAdminFloatingSaveBar_(previousDockLayout);
@@ -6083,6 +6223,7 @@
     syncAdminCollectionActionsEntrance_();
     syncAdminQuickLinkReveal_();
     syncAdminUserEditorModal_();
+    syncArtworkEditor_(currentPage);
     syncHomePromotions_(currentPage);
     syncKeywordWorkflows_(currentPage);
     syncLivestream_(currentPage);
@@ -6181,6 +6322,71 @@
     });
   }
 
+  var artworkView = null;
+  function syncArtworkEditor_(page) {
+    var root = document.getElementById("central-artwork-editor");
+    var home = page.id === "hub";
+    if (!root || !isActiveAdminUserRecord_() ||
+        (home ? !adminState.hubLoaded : !adminState.sundayLoaded)) {
+      artworkView = null;
+      return;
+    }
+    var user = adminState.user;
+    var draft = home ? adminState.hubSettingsDraft : adminState.sundayDraft;
+    var editable = home ? canEditHubSettings_() : canEditThisSunday_();
+    var section = home ? "hubSettings" : "thisSunday";
+    if (artworkView && artworkView.user === user && artworkView.draft === draft &&
+        artworkView.editable === editable) {
+      root.replaceWith(artworkView.root);
+      return;
+    }
+    var view = {root: root, user: user, draft: draft, editable: editable};
+    artworkView = view;
+    if (!document.getElementById("central-artwork-styles")) {
+      var sheet = document.createElement("link");
+      sheet.id = "central-artwork-styles";
+      sheet.rel = "stylesheet";
+      sheet.href = "/central-public-editor.css?v=1";
+      document.head.appendChild(sheet);
+    }
+    Promise.all([
+      import("/central-public-editor.js?v=1"),
+      fetchCurrentCentralDataForHub_(),
+    ]).then(function(results) {
+      if (artworkView !== view) return;
+      return results[0].mountArtworkEditor(root, {
+        data: results[1],
+        draft: draft,
+        editable: editable,
+        section: section,
+        timing: function() { return adminState.heroRotationPreview; },
+        change: function() {
+          if (artworkView === view) markAdminDirtyScope_(home ? "hub-settings" : "sunday");
+        },
+        upload: function(dataUrl) {
+          if (artworkView !== view || adminState.user !== user || !editable) {
+            throw new Error("Reopen this page to upload artwork.");
+          }
+          return callPreviewPublishEndpoint_({
+            section: "centralArtwork", targetSection: section, dataUrl: dataUrl,
+          }).then(function(result) { return result.imageUrl; });
+        },
+      });
+    }).catch(function() {
+      root.textContent = "Unable to open the artwork editor. Reload the page to retry.";
+    });
+  }
+
+  function artworkReady_() {
+    var root = document.getElementById("central-artwork-editor");
+    var problem = root && root.artworkProblem && root.artworkProblem();
+    if (!problem) return true;
+    clearPendingAdminActionFeedback_();
+    root.showArtworkError(problem);
+    root.scrollIntoView({block: "center"});
+    return false;
+  }
+
   function disposeHomePromotions_() {
     if (homePromotionsView && homePromotionsView.cleanup) {
       homePromotionsView.cleanup();
@@ -6263,7 +6469,7 @@
         "Central Admin could not start" :
         hasInvite ?
           "Your Central invitation is waiting" :
-          "Welcome to Central Admin";
+          "Central Admin";
     var message = hasError ?
       adminState.errorMessage :
       adminState.infoMessage ||
@@ -6271,15 +6477,11 @@
 
     return [
       "<main class=\"central-admin-access-shell\">",
-      "<section class=\"central-admin-access-card\" aria-live=\"polite\">",
+      '<section class="central-admin-access-card" aria-live="polite">',
       "<a class=\"central-admin-access-brand\" href=\"/admin\" aria-label=\"Central Admin home\">",
-      "<img src=\"/favicon.svg\" alt=\"\">",
-      "<span><strong>Central</strong><b>Admin</b></span>",
+      adminBrand_(),
       "</a>",
-      "<div class=\"central-admin-access-art\" aria-hidden=\"true\">",
-      "<span></span><span></span><span></span>",
-      "</div>",
-      "<span class=\"central-admin-access-kicker\">",
+      '<span class="central-admin-access-kicker ca-kicker">',
       escapeHtml_(kicker),
       "</span>",
       "<h1>", escapeHtml_(heading), "</h1>",
@@ -6289,7 +6491,7 @@
       "<div class=\"central-admin-access-actions\">",
       !isLoading && adminState.authReady ? [
         "<button type=\"button\" class=\"central-admin-access-button is-primary\" data-admin-action=\"sign-in\">",
-        "Sign In with Google",
+        "Sign in with Google",
         "</button>",
       ].join("") : "",
       !isLoading && adminState.authReady && adminState.usingEmulators ? [
@@ -6298,9 +6500,10 @@
         "</button>",
       ].join("") : "",
       "<a class=\"central-admin-access-button is-secondary\" href=\"/\">",
-      "Return to Central",
+      "Return to Central", adminIcon_("external"),
       "</a>",
       "</div>",
+      '<div class="ca-signin-photo" aria-hidden="true"></div>',
       "</section>",
       "</main>",
     ].join("");
@@ -6444,234 +6647,327 @@
     );
   }
 
-  function renderAdminSidebar_(currentPage, visiblePages) {
-    var activeGroup = getAdminSidebarGroupById_(
-        adminState.sidebarNavGroup,
-    );
-    var sidebarGroup = activeGroup || ADMIN_SIDEBAR_GROUPS[0] || null;
-    var groupPages = getVisibleAdminSidebarGroupPages_(
-        sidebarGroup,
-        visiblePages,
-    );
-
-    if (activeGroup && !groupPages.length) {
-      activeGroup = null;
-      if (!adminState.authLoading && adminState.userDocLoaded) {
-        adminState.sidebarNavGroup = "";
-      }
-    }
-
-    return [
-      "<aside class=\"central-admin-sidebar\" id=\"central-admin-sidebar\">",
-      "<div class=\"central-admin-sidebar-top\">",
-      "<div class=\"central-admin-brand\">",
-      "<div class=\"central-admin-brand-mark\">",
-      "<img src=\"/favicon.svg\" alt=\"Central logo\" class=\"central-admin-brand-logo\">",
-      "</div>",
-      "<div class=\"central-admin-brand-copy\">",
-      "<h1>Central Admin</h1>",
-      "</div>",
-      "</div>",
-      "<button type=\"button\" class=\"central-admin-sidebar-close\" data-admin-action=\"close-sidebar\" aria-label=\"Close menu\">",
-      "<span></span><span></span>",
-      "</button>",
-      "</div>",
-      renderAdminUserPanel_(),
-      "<nav class=\"central-admin-nav\" aria-label=\"Admin pages\">",
-      "<div class=\"central-admin-nav-stage",
-      activeGroup ? " is-group-active" : "", "\" data-admin-nav-stage",
-      activeGroup ? " data-admin-nav-group=\"" +
-        escapeAttr_(activeGroup.id) + "\"" : "",
-      ">",
-      "<div class=\"central-admin-nav-panel is-root\" data-admin-nav-panel=\"root\"",
-      activeGroup ? " aria-hidden=\"true\" inert" : " aria-hidden=\"false\"",
-      ">",
-      renderAdminSidebarRootNav_(visiblePages, currentPage),
-      "</div>",
-      sidebarGroup && groupPages.length ? [
-        "<div class=\"central-admin-nav-panel is-group\" data-admin-nav-panel=\"",
-        escapeAttr_(sidebarGroup.id), "\"",
-        activeGroup ? " aria-hidden=\"false\"" :
-          " aria-hidden=\"true\" inert",
-        ">",
-        renderAdminSidebarGroupNav_(sidebarGroup, groupPages, currentPage),
-        "</div>",
-      ].join("") : "",
-      "</div>",
-      "</nav>",
-      "</aside>",
-    ].join("");
+  function adminIcon_(id) {
+    return '<svg class="ca-icon ca-icon-' + id + '" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="' +
+      ADMIN_ICONS[id] + '"/></svg>';
   }
 
-  function syncAdminSidebarNavGroupState_() {
-    if (!appEl) {
-      return false;
-    }
-
-    var stageEl = appEl.querySelector("[data-admin-nav-stage]");
-    var rootPanelEl = appEl.querySelector(
-        '[data-admin-nav-panel="root"]',
-    );
-    var groupId = adminState.sidebarNavGroup || "";
-    var groupPanelEl = appEl.querySelector(
-        ".central-admin-nav-panel.is-group",
-    );
-
-    if (!stageEl || !rootPanelEl || !groupPanelEl) {
-      return false;
-    }
-
-    if (groupId &&
-      groupPanelEl.getAttribute("data-admin-nav-panel") !== groupId) {
-      var nextGroup = getAdminSidebarGroupById_(groupId);
-      var nextGroupPages = getVisibleAdminSidebarGroupPages_(
-          nextGroup,
-          getVisibleAdminPages_(),
-      );
-      var currentPage = getAdminPageById_(adminState.currentPageId) ||
-        getAdminPageById_("overview");
-      if (!nextGroup || !nextGroupPages.length || !currentPage) {
-        return false;
-      }
-
-      groupPanelEl.setAttribute("data-admin-nav-panel", groupId);
-      groupPanelEl.innerHTML = renderAdminSidebarGroupNav_(
-          nextGroup,
-          nextGroupPages,
-          currentPage,
-      );
-    }
-
-    var showGroup = !!groupId;
-    stageEl.classList.toggle("is-group-active", showGroup);
-    if (showGroup) {
-      stageEl.setAttribute("data-admin-nav-group", groupId);
-    } else {
-      stageEl.removeAttribute("data-admin-nav-group");
-    }
-
-    setAdminSidebarNavPanelActive_(rootPanelEl, !showGroup);
-    setAdminSidebarNavPanelActive_(groupPanelEl, showGroup);
-
-    window.requestAnimationFrame(function() {
-      var focusTarget = showGroup ?
-        groupPanelEl.querySelector(".central-admin-nav-back") :
-        rootPanelEl.querySelector(
-            '[data-admin-nav-group="' +
-            (groupPanelEl.getAttribute("data-admin-nav-panel") || "") +
-            '"]',
-        );
-      if (focusTarget) {
-        focusTarget.focus({preventScroll: true});
-      }
-    });
-
-    return true;
+  function adminLabel_(page) {
+    if (page.id === "overview") return "Dashboard";
+    return page.label.replace(/^Central /, "");
   }
 
-  function setAdminSidebarNavPanelActive_(panelEl, isActive) {
-    panelEl.setAttribute("aria-hidden", isActive ? "false" : "true");
-    panelEl.toggleAttribute("inert", !isActive);
-  }
-
-  function getAdminSidebarGroupById_(groupId) {
-    return ADMIN_SIDEBAR_GROUPS.find(function(group) {
-      return group.id === groupId;
-    }) || null;
+  function getAdminSidebarGroupById_(id) {
+    return ADMIN_SIDEBAR_GROUPS.find(function(group) { return group.id === id; });
   }
 
   function getAdminSidebarGroupForPageId_(pageId) {
-    var group = ADMIN_SIDEBAR_GROUPS.find(function(groupItem) {
-      return groupItem.pageIds.indexOf(pageId) !== -1;
+    var group = ADMIN_SIDEBAR_GROUPS.find(function(item) {
+      return item.pageIds.includes(pageId);
     });
-
     return group ? group.id : "";
   }
 
-  function getVisibleAdminSidebarGroupPages_(group, visiblePages) {
-    if (!group) {
-      return [];
-    }
-
-    return group.pageIds.map(function(pageId) {
-      return visiblePages.find(function(page) {
-        return page.id === pageId;
-      }) || null;
+  function orderedAdminPages_(ids, pages) {
+    return ids.map(function(id) {
+      return pages.find(function(page) { return page.id === id; });
     }).filter(Boolean);
   }
 
-  function renderAdminSidebarRootNav_(visiblePages, currentPage) {
-    return ADMIN_SIDEBAR_ROOT_ITEMS.map(function(item) {
-      if (item.type === "group") {
-        var group = getAdminSidebarGroupById_(item.id);
-        var groupPages = getVisibleAdminSidebarGroupPages_(
-            group,
-            visiblePages,
-        );
+  function adminPageLink_(page, contents, className, active) {
+    return '<a class="' + className + '" href="' + escapeAttr_(page.route) + '"' +
+      (page.externalRoute ? "" : ' data-admin-nav="' + escapeAttr_(page.id) + '"') +
+      (active ? ' aria-current="page"' : "") + '>' + contents + '</a>';
+  }
 
-        if (!group || !groupPages.length) {
-          return "";
-        }
+  function adminBrand_() {
+    return '<span class="ca-brand"><img alt="" src="/central-public-heart.svg">' +
+      '<span>Central<b>Admin</b></span></span>';
+  }
 
-        var groupIsActive = group.pageIds.indexOf(currentPage.id) !== -1;
-        return [
-          "<button type=\"button\" data-admin-action=\"open-sidebar-nav-group\" data-admin-nav-group=\"",
-          escapeAttr_(group.id), "\" class=\"",
-          groupIsActive ? "is-active" : "", "\" aria-label=\"Open ",
-          escapeAttr_(group.label), " section\">",
-          "<span>", escapeHtml_(group.label), "</span>",
-          "<span class=\"central-admin-nav-chevron\" aria-hidden=\"true\"></span>",
-          "</button>",
-        ].join("");
-      }
-
-      var page = visiblePages.find(function(visiblePage) {
-        return visiblePage.id === item.id;
-      });
-      return page ? renderAdminSidebarPageLink_(page, currentPage) : "";
+  function renderAdminSidebar_(currentPage, visiblePages) {
+    var sections = ADMIN_NAV_SECTIONS.map(function(section) {
+      var rows = section.items.map(function(id) {
+        var group = getAdminSidebarGroupById_(id);
+        var pages = orderedAdminPages_(group ? group.pageIds : [id], visiblePages);
+        if (!pages.length) return "";
+        var multiple = pages.length > 1;
+        var active = pages.some(function(page) { return page.id === currentPage.id; });
+        var first = pages[0];
+        var expanded = adminState.sidebarNavGroup === id;
+        var label = multiple ? group.label : adminLabel_(first);
+        var content = adminIcon_(multiple ? id : first.id) +
+          '<span>' + escapeHtml_(label) + '</span>' + renderAdminSidebarNavMeta_(first);
+        var row = multiple ?
+          '<button type="button" class="ca-page ca-expand" data-admin-action="toggle-group" data-group="' +
+            id + '" aria-expanded="' + expanded + '" aria-controls="ca-children-' + id + '">' +
+            content + adminIcon_("down") + '</button>' :
+          adminPageLink_(first, content, "ca-page", first.id === currentPage.id);
+        return '<div class="ca-row' + (active ? ' is-current' : '') + '">' + row + '</div>' +
+          (multiple ? '<div class="ca-children" id="ca-children-' + id + '"' + (expanded ? '' : ' hidden') +
+            '>' + pages.map(function(page) {
+              var tab = ADMIN_TAB_LABELS[page.id] || adminLabel_(page);
+              return adminPageLink_(page, escapeHtml_(tab), "ca-child", page.id === currentPage.id);
+            }).join("") + '</div>' : '');
+      }).join("");
+      return rows ? '<div class="ca-section">' + (section.label ?
+        '<h2>' + section.label + '</h2>' : '') + rows + '</div>' : '';
     }).join("");
-  }
-
-  function renderAdminSidebarGroupNav_(group, groupPages, currentPage) {
     return [
-      "<div class=\"central-admin-nav-context\">",
-      "<button type=\"button\" class=\"central-admin-nav-back\" data-admin-action=\"close-sidebar-nav-group\">",
-      "<span class=\"central-admin-nav-back-arrow\" aria-hidden=\"true\">&larr;</span>",
-      "<span>All sections</span>",
-      "</button>",
-      "<p>", escapeHtml_(group.label), "</p>",
-      "</div>",
-      groupPages.map(function(page) {
-        return renderAdminSidebarPageLink_(page, currentPage);
-      }).join(""),
+      '<aside class="ca-sidebar" id="central-admin-sidebar" aria-label="Central Admin navigation">',
+      '<div class="ca-mast">', adminBrand_(),
+      /^crosspointe-central--dev-/.test(window.location.hostname) ? '<span class="ca-dev">Dev</span>' : '',
+      '<button type="button" class="ca-tool ca-close" data-admin-action="close-sidebar" aria-label="Close menu">',
+      adminIcon_("close"), '</button></div>',
+      '<nav class="ca-nav" aria-label="Admin pages">', sections, '</nav>',
+      '<a class="ca-mobile-view" href="/">View Central', adminIcon_("external"), '</a>',
+      '<footer class="ca-user">', renderAdminProfileAvatar_(),
+      '<span><strong>', escapeHtml_(getAdminUserDisplayName_()), '</strong><small>',
+      escapeHtml_(adminState.user.email), '</small></span>',
+      '<button type="button" class="ca-tool" data-admin-action="sign-out" aria-label="Sign out" title="Sign out">',
+      adminIcon_("logout"), '</button></footer></aside>',
     ].join("");
   }
 
-  function renderAdminSidebarPageLink_(page, currentPage) {
-    var isActive = page.id === currentPage.id;
+  function toggleAdminGroup_(button) {
+    var id = button.dataset.group;
+    adminState.sidebarNavGroup = adminState.sidebarNavGroup === id ? "" : id;
+    appEl.querySelectorAll("[data-group][aria-controls]").forEach(function(toggle) {
+      var expanded = toggle.dataset.group === adminState.sidebarNavGroup;
+      toggle.setAttribute("aria-expanded", String(expanded));
+      document.getElementById(toggle.getAttribute("aria-controls")).hidden = !expanded;
+    });
+  }
+
+  function renderAdminTabs_(currentPage, visiblePages) {
+    var group = getAdminSidebarGroupById_(getAdminSidebarGroupForPageId_(currentPage.id));
+    if (!group) return "";
+    var pages = orderedAdminPages_(group.pageIds, visiblePages);
+    if (pages.length < 2) return "";
+    return '<nav class="ca-tabs" aria-label="' + group.label + ' pages">' +
+      pages.map(function(page) {
+        return adminPageLink_(page, escapeHtml_(ADMIN_TAB_LABELS[page.id] || page.label),
+            "ca-tab", page.id === currentPage.id);
+      }).join("") + '</nav>';
+  }
+
+  function renderAdminApps_(visiblePages) {
+    var apps = orderedAdminPages_(ADMIN_APP_ORDER, visiblePages).filter(function(page) {
+      return page.externalRoute;
+    });
+    if (!apps.length) return "";
+    return '<div class="ca-apps">' + apps.map(function(page) {
+      return adminPageLink_(page, '<span class="ca-mark ca-' + page.id + '">' + adminIcon_(page.id) +
+        '</span><span><strong>' + escapeHtml_(adminLabel_(page)) + '</strong><small>' +
+        escapeHtml_(ADMIN_PAGE_HINTS[page.id]) + '</small></span>' + adminIcon_("external"), "ca-app");
+    }).join("") + '</div>';
+  }
+
+  function renderAdminToolbar_(visiblePages) {
+    var apps = visiblePages.some(function(page) { return page.externalRoute; });
+    var ready = isActiveAdminUserRecord_();
+    var label = apps ? "Search pages and apps" : "Search pages";
     return [
-      "<a href=\"", escapeAttr_(page.route), "\"",
-      page.externalRoute ? "" : " data-admin-nav=\"" +
-        escapeAttr_(page.id) + "\"",
-      " class=\"",
-      isActive ? "is-active" : "", "\"",
-      isActive ? " aria-current=\"page\"" : "", ">",
-      "<span>", escapeHtml_(page.navLabel || page.label), "</span>",
-      renderAdminSidebarNavMeta_(page),
-      "</a>",
+      '<header class="ca-toolbar">',
+      '<button type="button" class="ca-tool ca-menu" data-admin-action="toggle-sidebar" aria-label="Toggle navigation menu" aria-controls="central-admin-sidebar" aria-expanded="',
+      String(adminState.sidebarOpen), '">', adminIcon_("menu"), adminIcon_("bars"), '</button>',
+      '<div class="ca-mobile-brand">', adminBrand_(), '</div>',
+      ready ? '<button type="button" class="ca-search" data-admin-action="find-page" aria-haspopup="dialog" aria-label="' +
+        label + '">' + adminIcon_("search") + '<span>' + label + '</span><kbd>' +
+        (/Mac|iPhone|iPad/.test(window.navigator?.platform) ? '⌘ K' : 'Ctrl K') + '</kbd></button>' : "",
+      '<div class="ca-tools">',
+      renderAdminThemeToggle_(),
+      '<a class="ca-view" href="/" aria-label="View Central"><span>View Central</span>', adminIcon_("external"), '</a>',
+      apps ? '<button type="button" class="ca-launch" data-admin-action="open-apps" aria-label="Central apps" aria-haspopup="dialog">' +
+        adminIcon_("apps") + '<span>Central apps</span></button>' : "",
+      '</div></header>',
     ].join("");
   }
 
-  function renderAdminMain_(currentPage) {
+  function renderAdminMain_(currentPage, visiblePages) {
     return [
-      "<main class=\"central-admin-main\">",
-      "<div class=\"central-admin-main-inner\">",
-      renderAdminHero_(currentPage),
+      '<main class="central-admin-main">',
+      renderAdminToolbar_(visiblePages),
+      '<div class="central-admin-main-inner">',
+      renderAdminHero_(currentPage, visiblePages),
       renderChangeRequestPumbleOAuthReturnNotice_(),
       renderAdminPagePanel_(currentPage),
-      "</div>",
-      "</main>",
+      '</div></main>',
     ].join("");
+  }
+
+  function adminSearchPages_(query, pages) {
+    var normalized = query.trim().toLowerCase();
+    var terms = normalized.split(/\s+/);
+    return pages.filter(function(page) {
+      var group = getAdminSidebarGroupById_(getAdminSidebarGroupForPageId_(page.id));
+      var text = [page.label, adminLabel_(page), ADMIN_TAB_LABELS[page.id],
+        group && group.label, ADMIN_PAGE_HINTS[page.id], ADMIN_SEARCH_TERMS[page.id],
+      ].join(" ").toLowerCase();
+      return terms.every(function(term) { return text.includes(term); });
+    }).sort(function(a, b) {
+      function rank(page) {
+        var label = adminLabel_(page).toLowerCase();
+        return label === normalized ? 0 : label.startsWith(normalized) ? 1 : 2;
+      }
+      return rank(a) - rank(b);
+    });
+  }
+
+  function updateAdminSearch_(input) {
+    var results = document.getElementById("ca-results");
+    var matches = adminSearchPages_(input.value, getVisibleAdminPages_());
+    var html = [false, true].map(function(external) {
+      var items = matches.filter(function(page) { return !!page.externalRoute === external; });
+      if (!items.length) return "";
+      return '<h3>' + (external ? "Central apps" : "Admin pages") + '</h3>' +
+        items.map(function(page) {
+          var group = getAdminSidebarGroupById_(getAdminSidebarGroupForPageId_(page.id));
+          var context = group && group.id !== page.id ? group.label + " / " : "";
+          return adminPageLink_(page, adminIcon_(page.id) + '<span><strong>' +
+            escapeHtml_(context + adminLabel_(page)) + '</strong><small>' +
+            escapeHtml_(ADMIN_PAGE_HINTS[page.id]) + '</small></span>' +
+            adminIcon_(external ? "external" : "arrow"), "ca-result");
+        }).join("");
+    }).join("");
+    results.innerHTML = html || '<p class="ca-empty" role="status">No matches. Try a page name or a task.</p>';
+    results.scrollTop = 0;
+  }
+
+  function renderShortcutForm_(pages) {
+    var selected = getAdminShortcuts_(pages);
+    var options = selected.concat(getAdminShortcutPages_(pages).filter(function(page) {
+      return !selected.includes(page);
+    }));
+    return '<p class="ca-dialog-note">Choose up to four Admin pages. Select them in the order you want them to appear on this browser.</p>' +
+      '<div class="ca-options">' + options.map(function(page, index) {
+        var checked = index < selected.length;
+        return '<button type="button" data-shortcut="' + page.id + '" aria-pressed="' + checked + '">' +
+          adminIcon_(page.id) + '<span>' + escapeHtml_(adminLabel_(page)) + '</span><b>' +
+          (checked ? (index + 1) : '') + '</b></button>';
+      }).join("") + '</div><div class="ca-dialog-footer">' +
+      '<button type="button" data-admin-action="reset-shortcuts">Use defaults</button>' +
+      '<span role="status"></span><button type="button" class="ca-primary" data-admin-action="save-shortcuts">Save shortcuts</button></div>';
+  }
+
+  function changeAdminShortcuts_(dialog, id) {
+    var items = Array.from(dialog.querySelectorAll("[data-shortcut]"));
+    var ids = items.filter(function(item) { return item.getAttribute("aria-pressed") === "true"; })
+        .sort(function(a, b) { return Number(a.lastChild.textContent) - Number(b.lastChild.textContent); })
+        .map(function(item) { return item.dataset.shortcut; });
+    var note = dialog.querySelector('[role="status"]');
+    note.textContent = "";
+    if (id === "save-shortcuts") {
+      if (!ids.length) {
+        note.textContent = "Choose a page first.";
+        return;
+      }
+      try {
+        window.localStorage.setItem(adminShortcutKey_(), JSON.stringify(ids));
+      } catch (error) {
+        note.textContent = "Allow browser storage to save.";
+        return;
+      }
+      dialog.close();
+      renderAdmin_();
+      appEl.querySelector('[data-admin-action="edit-shortcuts"]')?.focus({preventScroll: true});
+      return;
+    }
+    if (id === "reset-shortcuts") {
+      ids = getAdminShortcuts_(getVisibleAdminPages_(), true).map(function(page) { return page.id; });
+    } else if (ids.includes(id)) {
+      ids.splice(ids.indexOf(id), 1);
+    } else if (ids.length === ADMIN_SHORTCUT_LIMIT) {
+      note.textContent = "Remove one to add another.";
+      return;
+    } else {
+      ids.push(id);
+    }
+    items.forEach(function(item) {
+      var order = ids.indexOf(item.dataset.shortcut) + 1;
+      item.setAttribute("aria-pressed", String(!!order));
+      item.lastChild.textContent = order || "";
+    });
+  }
+
+  function openAdminDialog_(action) {
+    if (!isActiveAdminUserRecord_() || !appEl || document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return;
+    var pages = getVisibleAdminPages_();
+    var dialog = document.createElement("dialog");
+    dialog.className = "ca-dialog " + action;
+    dialog.user = adminState.user;
+    dialog.routes = pages.map(function(page) { return page.id; }).join();
+    dialog.page = adminState.currentPageId;
+    var search = action === "find-page";
+    var apps = action === "open-apps";
+    var title = search ? "Search Central" : apps ? "Central apps" : "Customize quick access";
+    dialog.setAttribute("aria-labelledby", "ca-dialog-title");
+    dialog.innerHTML = '<div class="ca-dialog-head"><h2 id="ca-dialog-title">' + title +
+      '</h2><button type="button" class="ca-tool" data-admin-action="close-dialog" aria-label="Close">' +
+      adminIcon_("close") + '</button></div>' + (search ?
+        '<label class="ca-query">' + adminIcon_("search") +
+        '<input type="search" data-page-search autofocus aria-label="Search Central" placeholder="Search by name or task…" autocomplete="off"></label>' +
+        '<div id="ca-results"></div>' : apps ? renderAdminApps_(pages) : renderShortcutForm_(pages));
+    dialog.addEventListener("close", function() {
+      if (dialog.isConnected && document.activeElement === document.body) {
+        appEl.querySelector('[data-admin-action="' + action + '"]')?.focus({preventScroll: true});
+      }
+      dialog.remove();
+    }, {once: true});
+    dialog.addEventListener("click", function(event) {
+      if (event.target !== dialog) return;
+      var box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
+    appEl.appendChild(dialog);
+    if (search) updateAdminSearch_(dialog.querySelector("input"));
+    dialog.showModal();
+  }
+
+  function handleAdminNavKey_(event) {
+    if (!appEl || !adminState.user || event.isComposing) return false;
+    var dialog = appEl.querySelector(".ca-dialog[open]");
+    if (dialog) {
+      var input = dialog.querySelector("[data-page-search]");
+      if (!input || event.target.closest("button")) return true;
+      var links = Array.from(dialog.querySelectorAll(".ca-result"));
+      if (event.key === "Enter" && event.target === input && links.length) {
+        event.preventDefault();
+        links[0].click();
+      }
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        var index = links.indexOf(event.target);
+        var next = index + (event.key === "ArrowDown" ? 1 : -1);
+        (links[next] || input).focus();
+      }
+      return true;
+    }
+    var drawer = adminState.sidebarOpen && !shouldAdminSidebarStartOpen_();
+    if ((event.metaKey || event.ctrlKey) && String(event.key).toLowerCase() === "k" &&
+        !event.altKey && isActiveAdminUserRecord_() &&
+        !document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]:not(.ca-sidebar)')) {
+      event.preventDefault();
+      if (drawer) setAdminSidebarOpen_(false);
+      openAdminDialog_("find-page");
+      return true;
+    }
+    if (drawer && event.key === "Escape") {
+      event.preventDefault();
+      setAdminSidebarOpen_(false);
+      return true;
+    }
+    if (drawer && event.key === "Tab") {
+      var controls = Array.from(appEl.querySelectorAll(".ca-sidebar a, .ca-sidebar button"))
+          .filter(function(control) { return control.getClientRects().length; });
+      var first = controls[0], last = controls[controls.length - 1];
+      if (event.shiftKey && event.target === first || !event.shiftKey && event.target === last) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+    return false;
   }
 
   function renderChangeRequestPumbleOAuthReturnNotice_() {
@@ -7072,81 +7368,36 @@
     return "Please Review";
   }
 
-  function renderAdminHero_(currentPage) {
-    var heroBadgesHtml = renderAdminHeroBadges_(currentPage);
-    return [
-      "<section class=\"central-admin-hero\">",
-      "<div class=\"central-admin-hero-top\">",
-      "<button type=\"button\" class=\"central-admin-menu-button\" data-admin-action=\"toggle-sidebar\" aria-label=\"Toggle navigation menu\" aria-controls=\"central-admin-sidebar\" aria-expanded=\"",
-      adminState.sidebarOpen ? "true" : "false",
-      "\">",
-      "<span></span><span></span><span></span>",
-      "</button>",
-      "<div class=\"central-admin-auth-actions\">",
-      renderAdminThemeToggle_(),
-      renderAdminAuthActions_(),
-      "</div>",
-      "</div>",
-      "<div class=\"central-admin-hero-copy\">",
-      "<h2>", escapeHtml_(getAdminHeroTitle_(currentPage)), "</h2>",
-      "<p>", escapeHtml_(getAdminHeroDescription_(currentPage)), "</p>",
-      "</div>",
-      heroBadgesHtml ?
-        "<div class=\"central-admin-badges\">" + heroBadgesHtml + "</div>" :
-        "",
-      adminState.errorMessage ?
-        "<p class=\"central-admin-note central-admin-hero-note\">" +
-        escapeHtml_(adminState.errorMessage) +
-        "</p>" :
-        "",
-      "</section>",
-    ].join("");
-  }
-
-  function renderAdminHeroBadges_(currentPage) {
-    var badges = [];
-
-    if (
-      adminState.changeRequestsPendingCount > 0 &&
-      currentPage &&
-      currentPage.id !== "change-requests"
-    ) {
-      badges.push(
-          renderStatusPill_(
-              String(adminState.changeRequestsPendingCount) + " pending",
-              "is-live",
-          ),
-      );
+  function renderAdminHero_(currentPage, visiblePages) {
+    var notice = adminState.errorMessage ?
+      '<p class="central-admin-note ca-error" role="alert">' + escapeHtml_(adminState.errorMessage) + '</p>' : "";
+    var count = adminState.changeRequestsPendingCount;
+    var requests = visiblePages.find(function(page) { return page.id === "change-requests"; });
+    if (currentPage.id === "overview" && isActiveAdminUserRecord_()) {
+      var date = new Date().toLocaleDateString("en-US", {
+        weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "America/Chicago",
+      });
+      return '<div class="ca-banner"><div class="ca-banner-copy"><p class="ca-kicker">' +
+        escapeHtml_(date) + '</p><h1 tabindex="-1">Dashboard</h1>' +
+        (requests && count ? adminPageLink_(requests, '<span class="ca-dot"></span>' + Number(count) +
+          (count === 1 ? " change to review" : " changes to review") + adminIcon_("arrow"), "ca-pending") : '') +
+        '</div><div class="ca-image" aria-hidden="true"></div></div>' + notice;
     }
-
-    return badges.join("");
+    var group = getAdminSidebarGroupById_(getAdminSidebarGroupForPageId_(currentPage.id));
+    var tabs = renderAdminTabs_(currentPage, visiblePages);
+    var title = currentPage.id === "overview" ? "Account access" :
+      tabs ? group.label : adminLabel_(currentPage);
+    var crumb = adminPageLink_(getAdminPageById_("overview"), "Dashboard", "ca-crumb") +
+      '<span aria-hidden="true">/</span>' + escapeHtml_(title);
+    if (tabs) crumb += '<span aria-hidden="true">/</span>' +
+      escapeHtml_(ADMIN_TAB_LABELS[currentPage.id] || currentPage.label);
+    return '<div class="ca-heading"><nav aria-label="Breadcrumb">' + crumb + '</nav>' +
+      '<h1 tabindex="-1">' + escapeHtml_(title) + '</h1>' +
+      (!tabs && currentPage.id !== "overview" ? '<p>' + escapeHtml_(getAdminPageShortSummary_(currentPage)) + '</p>' : '') +
+      tabs + '</div>' + notice;
   }
 
-  function renderAdminUserPanel_() {
-    if (!adminState.user) {
-      return [
-        "<section class=\"central-admin-user-card\">",
-        "<div class=\"central-admin-user-avatar is-empty\">C</div>",
-        "<div class=\"central-admin-user-copy\">",
-        "<strong>Not signed in</strong>",
-        "<p>Use an approved Google account.</p>",
-        "</div>",
-        "</section>",
-      ].join("");
-    }
-
-    return [
-      "<section class=\"central-admin-user-card\">",
-      renderAdminUserAvatar_(),
-      "<div class=\"central-admin-user-copy\">",
-      "<strong>", escapeHtml_(getAdminUserDisplayName_()), "</strong>",
-      "<p>", escapeHtml_(adminState.user.email || "No email available"), "</p>",
-      "</div>",
-      "</section>",
-    ].join("");
-  }
-
-  function renderAdminUserAvatar_() {
+  function renderAdminProfileAvatar_() {
     var photoUrl = String(
         adminState.user && adminState.user.photoURL || "",
     ).trim();
@@ -7206,37 +7457,6 @@
     return parts.slice(0, 2).map(function(part) {
       return part.charAt(0).toUpperCase();
     }).join("");
-  }
-
-  function getAdminHeroDescription_(currentPage) {
-    if (!currentPage) {
-      return "Manage CrossPointe Central from one clean dashboard.";
-    }
-
-    if (currentPage.id === "overview") {
-      return "Choose a section and jump straight into the parts of Central you can manage.";
-    }
-
-    return getAdminPageShortSummary_(currentPage);
-  }
-
-  function getAdminHeroTitle_(currentPage) {
-    if (!currentPage || currentPage.id === "overview") {
-      return "Dashboard";
-    }
-
-    return currentPage.label;
-  }
-
-  function renderAdminMetricCard_(label, metric, description, toneClass) {
-    return [
-      "<section class=\"central-admin-card\">",
-      "<span class=\"central-admin-kicker\">", escapeHtml_(label), "</span>",
-      "<div class=\"central-admin-metric\">", escapeHtml_(metric), "</div>",
-      "<p>", escapeHtml_(description), "</p>",
-      renderStatusPill_(label + " status", toneClass),
-      "</section>",
-    ].join("");
   }
 
   function renderAdminPagePanel_(currentPage) {
@@ -7378,39 +7598,55 @@
     ].join("");
   }
 
-  function renderOverviewPagePanel_(currentPage) {
-    var pages = getVisibleAdminPages_().filter(function(page) {
-      return page.id !== "overview" && !page.hideFromOverview;
-    });
+  function getAdminShortcutPages_(pages) {
+    return pages.filter(function(page) { return !page.externalRoute && page.id !== "overview"; });
+  }
 
+  function adminShortcutKey_() {
+    return "centralAdminShortcuts:v1:" + adminState.user.uid;
+  }
+
+  function getAdminShortcuts_(pages, defaultsOnly) {
+    var choices = getAdminShortcutPages_(pages);
+    if (!defaultsOnly) {
+      try {
+        var ids = JSON.parse(window.localStorage.getItem(adminShortcutKey_()));
+        if (Array.isArray(ids)) {
+          var saved = orderedAdminPages_(Array.from(new Set(ids)), choices);
+          if (saved.length) return saved.slice(0, ADMIN_SHORTCUT_LIMIT);
+        }
+      } catch (error) {
+        // Browsers with storage disabled can still use the standard shortcuts.
+      }
+    }
+    var preferred = orderedAdminPages_(ADMIN_DEFAULT_SHORTCUTS, choices);
+    return preferred.concat(choices.filter(function(page) {
+      return !preferred.includes(page);
+    })).slice(0, ADMIN_SHORTCUT_LIMIT);
+  }
+
+  function renderOverviewPagePanel_(currentPage) {
     if (!adminState.user || !isActiveAdminUserRecord_()) {
       return renderOverviewAccessPanel_(currentPage);
     }
-
+    var pages = getVisibleAdminPages_();
+    var apps = renderAdminApps_(pages);
+    var choices = getAdminShortcutPages_(pages);
+    var shortcuts = getAdminShortcuts_(pages);
     return [
-      "<section class=\"central-admin-panel central-admin-overview-panel\">",
-      "<div class=\"central-admin-panel-header\">",
-      "<div>",
-      "<h3>", escapeHtml_(currentPage.label), "</h3>",
-      "<p>", escapeHtml_(currentPage.summary), "</p>",
-      "</div>",
-      "</div>",
-      "<div class=\"central-admin-page-body\">",
-      pages.length ? [
-        "<div class=\"central-admin-overview-grid\">",
-        pages.map(function(page) {
-          return renderOverviewPageCard_(page);
-        }).join(""),
-        "</div>",
-      ].join("") : [
-        "<div class=\"central-admin-empty\">",
-        "<p class=\"central-admin-footer-note\">",
-        "No admin pages are visible for this account yet.",
-        "</p>",
-        "</div>",
-      ].join(""),
-      "</div>",
-      "</section>",
+      '<div class="ca-dashboard">',
+      shortcuts.length ? '<section aria-labelledby="ca-quick-title"><div class="ca-section-head">' +
+        '<h2 id="ca-quick-title">Quick access</h2>' +
+        (choices.length > 1 ? '<button type="button" class="ca-customize" data-admin-action="edit-shortcuts" aria-haspopup="dialog">' +
+          adminIcon_("edit") + 'Customize</button>' : '') +
+        '</div><div class="ca-shortcuts">' + shortcuts.map(function(page) {
+          return adminPageLink_(page, adminIcon_(page.id) + adminIcon_("arrow") +
+            '<strong>' + escapeHtml_(adminLabel_(page)) + '</strong><small>' +
+            escapeHtml_(ADMIN_PAGE_HINTS[page.id]) + '</small>', "ca-shortcut");
+        }).join("") + '</div></section>' : '',
+      apps ? '<section aria-labelledby="ca-apps-title"><div class="ca-section-head"><h2 id="ca-apps-title">' +
+        'Central apps</h2></div>' + apps + '</section>' : '',
+      '</div>',
     ].join("");
   }
 
@@ -7471,7 +7707,7 @@
         renderStatusPill_("In progress", "is-warn"),
         "</div>",
         renderAdminNote_(
-            "Looking for your Firestore admin user record now.",
+            "Checking which Central pages and apps you can access.",
         ),
         "</div>",
       ].join("");
@@ -7499,7 +7735,7 @@
         renderStatusPill_("Needs activation", "is-warn"),
         "</div>",
         renderAdminNote_(
-            "Your admin user document exists, but it is not active yet.",
+            "Your account is waiting for an administrator to activate it.",
         ),
         adminState.bootstrapMessage ?
           renderAdminNote_(adminState.bootstrapMessage) :
@@ -7546,52 +7782,17 @@
     ].join("");
   }
 
-  function renderOverviewPageCard_(page) {
-    var statusText = page.id === "change-requests" &&
-      adminState.changeRequestsPendingCount > 0 ?
-      String(adminState.changeRequestsPendingCount) + " pending" :
-      "";
-    var actionLabel = page.id === "change-requests" &&
-      adminState.changeRequestsPendingCount > 0 ?
-      "Review Requests" :
-      page.externalRoute ?
-        (page.externalActionLabel || "Launch Workspace") :
-        "Open Page";
-
-    return [
-      "<article class=\"central-admin-card central-admin-overview-card\">",
-      "<div class=\"central-admin-overview-card-top\">",
-      "<h3>", escapeHtml_(page.label), "</h3>",
-      statusText && page.id === "change-requests" ?
-        "<div class=\"central-admin-badges\">" +
-          renderStatusPill_(statusText, "is-live") + "</div>" :
-        "",
-      "</div>",
-      "<p>", escapeHtml_(getAdminPageShortSummary_(page)), "</p>",
-      "<div class=\"central-admin-action-row\">",
-      page.externalRoute ?
-        "<a class=\"central-admin-link-button is-secondary\" href=\"" +
-          escapeAttr_(page.route) + "\">" :
-        "<button type=\"button\" class=\"central-admin-link-button is-secondary\" data-admin-nav=\"" +
-          escapeAttr_(page.id) + "\">",
-      escapeHtml_(actionLabel),
-      page.externalRoute ? "</a>" : "</button>",
-      "</div>",
-      "</article>",
-    ].join("");
-  }
-
   function getAdminPageShortSummary_(page) {
     if (!page) {
       return "Manage Central content from the dashboard.";
     }
 
     if (page.id === "hub") {
-      return "Homepage content and Sunday-mode copy.";
+      return "Manage slides, buttons, page layout and Sunday Mode copy.";
     }
 
     if (page.id === "bulletin") {
-      return "A guided Sunday print workflow with a live preview.";
+      return "Build, preview and print your bulletin or save it as a PDF.";
     }
 
     if (page.id === "events") {
@@ -7611,7 +7812,7 @@
     }
 
     if (page.id === "sunday") {
-      return "This week's sermon details and notes.";
+      return "Update the sermon details, series artwork and notes for this week.";
     }
 
     if (page.id === "resources") {
@@ -8106,7 +8307,7 @@
   }
 
   function getPrintModeStepDefinition_(step) {
-    if (getBulletinLayout_() === "readable" && Number(step) === 3) return {label: "Front Content", description: "Reserve the hero and generosity, then choose content for two flexible front slots."};
+    if (getBulletinLayout_() === "readable" && Number(step) === 3) return {label: "Front Content", description: "Choose whether to show Generosity and fill the two front slots."};
     if (getBulletinLayout_() === "readable" && Number(step) === 4) return {label: "Back Content", description: "Choose individual events and flexible content; card heights adjust automatically."};
     var definition =
       PRINT_MODE_STEPS[Math.max(0, getPrintModeStepIndex_(step))] ||
@@ -8849,39 +9050,13 @@
   function renderPrintModeFrontStep_(canSave) {
     if (getBulletinLayout_() === "readable") return renderBulletinLayout3Step_(canSave, "front");
     var data = adminState.bulletinCentralData || {};
-    var giving = adminState.bulletinDraft.giving || {};
     var campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
     var serveNeeds = Array.isArray(data.serveNeeds) ? data.serveNeeds : [];
     var selectionState = getBulletinFrontContentSelectionState_();
     var fullPage = getBulletinPrintFormat_() === "full-page";
 
     return [
-      fullPage ? "" : [
-        "<div class=\"central-admin-item central-admin-bulletin-settings\">",
-      "<div class=\"central-admin-item-header\"><strong>Giving Snapshot</strong></div>",
-      "<div class=\"central-admin-form-grid\">",
-      renderBulletinMoneyInput_(
-          "Monthly Budget",
-          "monthlyBudget",
-          giving.monthlyBudget,
-      ),
-      renderBulletinMoneyInput_(
-          getBulletinGivingPeriodInputLabel_(),
-          "monthToDateGiving",
-          giving.monthToDateGiving,
-      ),
-      renderBulletinMoneyInput_(
-          "Annual Budget",
-          "annualBudget",
-          giving.annualBudget,
-      ),
-      renderBulletinMoneyInput_(
-          "Year-to-Date Giving",
-          "yearToDateGiving",
-          giving.yearToDateGiving,
-      ),
-      "</div></div>",
-      ].join(""),
+      fullPage ? "" : renderBulletinGivingEditor_(canSave),
       "<div class=\"central-admin-item central-admin-bulletin-front-content\">",
       "<div class=\"central-admin-item-header\"><strong>Front Page Content</strong></div>",
       "<div class=\"central-admin-print-mode-content-budget\"><strong>",
@@ -9305,7 +9480,8 @@
       "<strong>", frontContentSummary,
       "</strong><small>",
       "Plus the selected hero" +
-        (fullPage ? "" : " and giving"),
+        (fullPage ? "" : adminState.bulletinDraft.giving.enabled === false ?
+          " · Generosity off" : " · Generosity on"),
       "</small></div>",
       fullPage ? "" : [
         "<div class=\"central-admin-item\"><span class=\"central-admin-print-mode-review-label\">Back Page</span>",
@@ -9380,7 +9556,7 @@
       "\"><input type=\"radio\" name=\"bulletin-layout\" value=\"readable\" data-admin-field=\"bulletin.bulletinLayout\"",
       bulletinLayout === "readable" ? " checked" : "",
       !canSave ? " disabled" : "",
-      "><span><strong>Layout 3 — Readable</strong><small>12pt minimum, two flexible front slots, and six back slots. Half-letter only.</small></span></label>",
+      "><span><strong>Layout 3 — Readable</strong><small>12pt minimum, two flexible front slots and two columns on the back. Half-letter only.</small></span></label>",
       "</fieldset>",
       "<fieldset class=\"central-admin-bulletin-hero-source central-admin-bulletin-print-format\">",
       "<legend>Insert Size</legend>",
@@ -9414,7 +9590,6 @@
   }
 
   function renderBulletinSettingsEditor_(canSave) {
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
 
     return [
@@ -9457,19 +9632,44 @@
         value: adminState.bulletinDraft.serviceDate,
         type: "date",
       }),
-      renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget),
-      renderBulletinMoneyInput_("Month-to-Date Giving", "monthToDateGiving", giving.monthToDateGiving),
-      renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget),
-      renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving),
       "</div></div>",
+      renderBulletinGivingEditor_(canSave),
       "</div>",
     ].join("");
   }
 
-  function renderBulletinMoneyInput_(label, fieldName, value) {
+  function renderBulletinGivingEditor_(canSave) {
+    var giving = adminState.bulletinDraft.giving || {};
+    var enabled = giving.enabled !== false;
+    return [
+      '<div class="central-admin-item central-admin-bulletin-settings">',
+      '<label class="ca-giving-switch"><strong>Show Generosity</strong>',
+      '<span aria-hidden="true">', enabled ? "On" : "Off", '</span>',
+      '<input type="checkbox" role="switch" data-admin-field="bulletin.giving.enabled"',
+      ' aria-describedby="ca-giving-hint"', enabled ? " checked" : "",
+      canSave && !adminState.bulletinSaving ? "" : " disabled", '></label>',
+      '<small id="ca-giving-hint" class="central-admin-field-hint">',
+      enabled ? "Includes the figures and giving link in print and PDF." :
+        "Hidden in preview, print and PDF. Your figures are preserved.",
+      adminState.bulletinGivingPreviewKey ? " On dev, this switch applies only in this browser." : "",
+      '</small>',
+      enabled ? [
+        '<div class="central-admin-form-grid">',
+        renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget, canSave),
+        renderBulletinMoneyInput_(getBulletinGivingPeriodInputLabel_(), "monthToDateGiving", giving.monthToDateGiving, canSave),
+        renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget, canSave),
+        renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving, canSave),
+        '</div>',
+      ].join("") : "",
+      '</div>',
+    ].join("");
+  }
+
+  function renderBulletinMoneyInput_(label, fieldName, value, canSave) {
     return renderAdminInputField_({
       label: label,
       field: "bulletin.giving." + fieldName,
+      disabled: !canSave,
       value: String(value || ""),
       type: "number",
       placeholder: "0",
@@ -10142,8 +10342,9 @@
 
   function renderBulletinLayout3Budget_() {
     var usage = getBulletinLayout3Capacity_();
-    return '<div class="b3-editor-budget"><strong>Front: ' + usage.front +
-      '/2 slots · Back: ' + usage.back + ' cards</strong><p>Front: Standard uses 1 slot; Large uses 2. Back cards size automatically; the print check measures the complete page.</p></div>';
+    return '<div class="b3-editor-budget"><strong>Front · ' + usage.front +
+      '/2 slots &nbsp; Back · ' + usage.back + (usage.back === 1 ? ' card' : ' cards') +
+      '</strong><p>Standard items use one front slot and large items use two. Cards on the back adjust to fit their content.</p></div>';
   }
 
   function renderBulletinLayout3Segments_(key, field, value, options, canSave) {
@@ -10200,14 +10401,9 @@
 
   function renderBulletinLayout3Step_(canSave, side) {
     var catalog = getBulletinLayout3Catalog_();
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
     return renderBulletinLayout3Budget_() +
-      (side === "front" ? '<div class="central-admin-item"><h3>Generosity</h3><div class="central-admin-form-grid">' +
-        renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget) +
-        renderBulletinMoneyInput_(getBulletinGivingPeriodInputLabel_(), "monthToDateGiving", giving.monthToDateGiving) +
-        renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget) +
-        renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving) + '</div></div>' :
+      (side === "front" ? renderBulletinGivingEditor_(canSave) :
         '<div class="central-admin-item">' + renderAdminInputField_({label: "Back Page Heading", field: "bulletin.headings.backHeading", value: headings.backHeading, maxLength: 80, disabled: !canSave}) + '</div>') +
       (side === "back" ? renderBulletinLayout3Events_(canSave) : '') +
       '<div class="central-admin-item central-admin-bulletin-front-content">' +
@@ -10226,7 +10422,8 @@
   }
 
   function renderBulletinLayout3Review_(canSave) {
-    return renderBulletinLayout3Budget_() + '<div class="central-admin-item"><h3>Print check</h3><p>Review both sides. Any overflowing card must be shortened, resized, or removed before printing. You can save an unfinished draft.</p><p>Print two-sided, flip on the short edge, at 100% scale. Check a paper proof for readability.</p>' +
+    return renderBulletinLayout3Budget_() + '<div class="central-admin-item"><h3>Print check</h3><strong>Generosity ' +
+      (adminState.bulletinDraft.giving.enabled === false ? 'off' : 'on') + '</strong><p>Review both sides. Any overflowing card must be shortened, resized, or removed before printing. You can save an unfinished draft.</p><p>Print two-sided, flip on the short edge, at 100% scale. Check a paper proof for readability.</p>' +
       renderAdminCheckboxField_({label: "Show center cut guide", field: "bulletin.showCutLine", checked: adminState.bulletinDraft.showCutLine === true, disabled: !canSave}) + '</div>';
   }
 
@@ -10323,7 +10520,6 @@
     var hero = getBulletinFrontHero_();
     var heroImage = hero.source === "featured" ? getBulletinFeaturedPrintImageUrl_(hero) : getBulletinFallbackImageUrl_(hero.image_url);
     var heroHasCta = hero.source === "featured" && !!getBulletinEventSourceUrl_(hero.registration_url);
-    var giving = draft.giving || {};
     return header + '<section class="b3-hero" data-b3-region="Hero">' +
       (heroHasCta ? renderBulletinLayout3EventMedia_(hero, getBulletinEventSourceUrl_(heroImage)) :
         heroImage ? '<img class="b3-hero-image" src="' + escapeAttr_(heroImage) + '" alt="">' : '') +
@@ -10331,10 +10527,7 @@
       (hero.source === "featured" ? renderBulletinLayout3Meta_(hero) : '') +
       (hero.includeDescription && hero.description ? '<div class="b3-copy">' + renderAdminMarkdownLite_(hero.description) + '</div>' : '') +
       '</div></section><section class="b3-front-slots" data-b3-region="Front slots">' + entries.map(function(entry) { return renderBulletinLayout3Card_(entry); }).join('') +
-      '</section><section class="b3-giving" data-b3-region="Generosity"><h2>Generosity at a Glance</h2><div class="b3-giving-grid">' +
-      renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget) + renderBulletinGivingStat_(getBulletinGivingPeriodLabel_(), giving.monthToDateGiving) +
-      renderBulletinGivingStat_("Annual Budget", giving.annualBudget) + renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving) +
-      '</div><p class="b3-giving-link">Give securely at <strong>crosspointe.tv/give</strong></p></section>';
+      '</section>' + renderBulletinGiving_("readable");
   }
 
   function bulletinLayout3ContentOverflows_(region) {
@@ -10486,6 +10679,9 @@
     var className = "central-bulletin-panel central-bulletin-panel-" + side;
     if (getBulletinLayout_() === "readable") {
       className += " is-bulletin-layout-readable";
+      if (side === "front" && adminState.bulletinDraft.giving.enabled === false) {
+        className += " is-giving-hidden";
+      }
     } else if (side === "front") {
       className += " " + getBulletinFrontDensityClass_();
       if (getBulletinLayout_() === "scannable") {
@@ -10522,7 +10718,6 @@
     var campaigns = getSelectedBulletinCampaigns_();
     var serveNeeds = getSelectedBulletinServeNeeds_();
     var fallbackBlocks = getBulletinFallbackBlocksForPrint_("front");
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
     var heroSchedule = hero.source === "featured" ?
       [hero.date, hero.time].filter(Boolean).join(" · ") : "";
@@ -10568,18 +10763,8 @@
           fallbackBlocks,
       ),
       "</div>",
-      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") : [
-        "<section class=\"central-bulletin-card central-bulletin-giving\"><span class=\"central-bulletin-label\">Generosity at a Glance</span>",
-        "<div class=\"central-bulletin-giving-grid\">",
-        renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
-        renderBulletinGivingStat_(
-            getBulletinGivingPeriodLabel_(),
-            giving.monthToDateGiving,
-        ),
-        renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
-        renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
-        "</div><p class=\"central-bulletin-giving-link\">Give securely at <strong>crosspointe.tv/give</strong></p></section>",
-      ].join(""),
+      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") :
+        renderBulletinGiving_("scannable"),
     ].join("");
   }
 
@@ -10592,7 +10777,6 @@
     var campaigns = getSelectedBulletinCampaigns_();
     var serveNeeds = getSelectedBulletinServeNeeds_();
     var fallbackBlocks = getBulletinFallbackBlocksForPrint_("front");
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
 
     return [
@@ -10627,18 +10811,8 @@
           fallbackBlocks,
       ),
       "</div>",
-      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") : [
-        "<section class=\"central-bulletin-card central-bulletin-giving\"><span class=\"central-bulletin-label\">Generosity</span>",
-        "<div class=\"central-bulletin-giving-grid\">",
-        renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
-        renderBulletinGivingStat_(
-            getBulletinGivingPeriodLabel_(),
-            giving.monthToDateGiving,
-        ),
-        renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
-        renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
-        "</div><p class=\"central-bulletin-giving-link\">Give securely at <strong>crosspointe.tv/give</strong></p></section>",
-      ].join(""),
+      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") :
+        renderBulletinGiving_("classic"),
     ].join("");
   }
 
@@ -10758,6 +10932,24 @@
           renderAdminMarkdownLite_(block.description) + "</div>" :
         "",
       "</div></section>",
+    ].join("");
+  }
+
+  function renderBulletinGiving_(layout) {
+    var giving = adminState.bulletinDraft.giving || {};
+    if (giving.enabled === false) return "";
+    var readable = layout === "readable";
+    var prefix = readable ? "b3-giving" : "central-bulletin-giving";
+    return [
+      readable ? '<section class="b3-giving" data-b3-region="Generosity"><h2>Generosity at a Glance</h2>' :
+        '<section class="central-bulletin-card central-bulletin-giving"><span class="central-bulletin-label">' +
+          (layout === "classic" ? "Generosity" : "Generosity at a Glance") + '</span>',
+      '<div class="', prefix, '-grid">',
+      renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
+      renderBulletinGivingStat_(getBulletinGivingPeriodLabel_(), giving.monthToDateGiving),
+      renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
+      renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
+      '</div><p class="', prefix, '-link">Give securely at <strong>crosspointe.tv/give</strong></p></section>',
     ].join("");
   }
 
@@ -11720,6 +11912,46 @@
     ].join("");
   }
 
+  function normalizeHeroRotation_(value) {
+    var seconds = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+    return HERO_ROTATION_SECONDS.includes(seconds) ? seconds : 7;
+  }
+
+  function heroRotationLabel_(seconds) {
+    return seconds === 0 ? "Manual only" : "Every " + seconds + " seconds";
+  }
+
+  function renderHeroRotation_(draft, canEdit) {
+    var preview = /^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/
+        .test(window.location.hostname);
+    var seconds = preview && adminState.heroRotationPreview !== null ?
+      adminState.heroRotationPreview : normalizeHeroRotation_(draft.hero_rotation_seconds);
+    return [
+      '<div class="central-admin-item central-admin-field-wide">',
+      renderAdminSelectField_({
+        label: "Homepage slideshow timing",
+        field: preview ? "hero-rotation-preview" : "hub-settings.hero_rotation_seconds",
+        value: String(seconds),
+        options: HERO_ROTATION_SECONDS.map(function(interval) {
+          return {value: String(interval), label: heroRotationLabel_(interval)};
+        }),
+        disabled: !canEdit,
+      }),
+      renderAdminNote_(
+          "Visitors can pause or use the arrows. With reduced motion, slides only change manually.",
+      ),
+      preview ? [
+        '<div class="central-admin-action-row">',
+        '<a class="central-admin-link-button is-secondary central-admin-back-link" data-hero-rotation-preview',
+        ' target="_blank" rel="noopener noreferrer" href="/?heroRotation=', String(seconds),
+        '">Preview slideshow &#8599;</a>',
+        '<span class="central-admin-field-hint">This timing applies only to the preview link. Publishing other edits changes live Central.</span>',
+        '</div>',
+      ].join("") : "",
+      '</div>',
+    ].join("");
+  }
+
   function renderHubSettingsEditor_() {
     var permission = getPageAccessLevel_("hub");
     var canEdit = canEditHubSettings_();
@@ -11731,7 +11963,7 @@
 
     return renderCollapsibleAdminSection_({
       id: "hub-homepage",
-      title: "Homepage",
+      title: "Slides and homepage layout",
       pillHtml: renderStatusPill_(
           !canEdit ?
             "Read only" :
@@ -11744,6 +11976,8 @@
       ),
       bodyHtml: [
       renderAdminEditorAccessNote_(canEdit, actionConfig),
+      '<div id="central-artwork-editor">Loading homepage slides…</div>',
+      renderHeroRotation_(draft, canEdit),
       adminState.hubSettingsMessage ?
         renderAdminNote_(adminState.hubSettingsMessage) :
         "",
@@ -11761,6 +11995,8 @@
       renderAdminNote_(
           "When enabled, the next Planning Center event tagged Central and Central Featured replaces the Sunday countdown. A valid event image is required; otherwise Central keeps the countdown visible.",
       ),
+      '<details class="central-welcome-settings"><summary>Automatic welcome slide</summary>',
+      renderAdminNote_("These fields are used when automatic slides are active. Custom slides have their own text and buttons."),
       "<div class=\"central-admin-form-grid\">",
       renderAdminInputField_({
         label: "Site Title",
@@ -11819,6 +12055,8 @@
         type: "text",
         disabled: !canEdit,
       }),
+      '</div></details>',
+      '<div class="central-admin-form-grid">',
       renderAdminInputField_({
         label: "Countdown Label",
         field: "hub-settings.countdown_label",
@@ -11880,7 +12118,7 @@
 
     return renderCollapsibleAdminSection_({
       id: "hub-sunday-mode",
-      title: "Sunday Mode",
+      title: "Sunday homepage layout",
       pillHtml: renderStatusPill_(
           !canEdit ?
             "Read only" :
@@ -12141,6 +12379,7 @@
         maxLength: 80,
         disabled: !canEdit,
       }),
+      '<div class="central-admin-field-wide" id="central-artwork-editor">Loading sermon series artwork…</div>',
       renderAdminInputField_({
         label: "Sermon Title",
         field: "sunday.sermon_title",
@@ -15695,7 +15934,7 @@
       ">",
       "<span>",
       escapeHtml_(config.label || ""),
-      config.hint ? " " + escapeHtml_(config.hint) : "",
+      config.hint ? '<small class="ca-hint">' + escapeHtml_(config.hint) + "</small>" : "",
       "</span>",
       "</label>",
     ].join("");
@@ -18580,6 +18819,8 @@
           {key: "site_title", label: "Site title"},
           {key: "hero_heading", label: "Hero heading"},
           {key: "hero_subheading", label: "Hero subheading"},
+          {key: "hero_rotation_seconds", label: "Homepage slideshow timing", type: "hero-rotation"},
+          {key: "hero_slides", label: "Homepage slides", type: "hero-slides"},
           {key: "primary_button_text", label: "Primary button text"},
           {key: "primary_button_url", label: "Primary button URL"},
           {key: "secondary_button_text", label: "Secondary button text"},
@@ -18686,6 +18927,7 @@
           },
           {key: "date_iso", label: "Date", type: "date"},
           {key: "series", label: "Series"},
+          {key: "series_image_url", label: "Series artwork", type: "series-art"},
           {key: "sermon_title", label: "Sermon title"},
           {key: "speaker", label: "Speaker"},
           {key: "scripture", label: "Scripture"},
@@ -18778,10 +19020,47 @@
         });
   }
 
+  function artworkReviewImage_(url) {
+    var value = String(url || "");
+    if (!/^\/studio-assets\/cp27\/photo-(0|2|5)\.jpg$/.test(value) &&
+        !/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/central-artwork%2F/.test(value)) {
+      return "";
+    }
+    return '<img class="central-artwork-review" loading="lazy" alt="Proposed artwork" src="' +
+      escapeAttr_(value) + '">';
+  }
+
+  function reviewSlides_(slides) {
+    if (!Array.isArray(slides) || !slides.length) return "Automatic slides";
+    return slides.map(function(slide, index) {
+      var lines = [slide.eyebrow, slide.heading, slide.accent, slide.description]
+          .filter(Boolean);
+      (slide.buttons || []).forEach(function(button) {
+        lines.push(button.label + " → " + button.url);
+      });
+      return "<strong>Slide " + (index + 1) + "</strong>" +
+        artworkReviewImage_(slide.image_url) +
+        formatChangeRequestTextValueHtml_(lines.join("\n"));
+    }).join("<br><br>");
+  }
+
   function formatChangeRequestFieldValue_(value, fieldConfig) {
     var type = fieldConfig && fieldConfig.type || "";
     var normalizedValue = value;
     var textValue = "";
+
+    if (type === "hero-slides") return {html: reviewSlides_(value), isEmpty: false};
+    if (type === "series-art") {
+      return {html: artworkReviewImage_(value) || "Default graphic", isEmpty: false};
+    }
+    if (type === "hero-rotation") {
+      return {
+        html: formatChangeRequestTextValueHtml_(
+            heroRotationLabel_(normalizeHeroRotation_(value)),
+        ),
+        isEmpty: false,
+      };
+    }
 
     if (type === "module-list") {
       var modules = normalizeHubModuleItems_(
@@ -19176,7 +19455,7 @@
     if (!adminState.user) {
       var actions = [
         "<button type=\"button\" class=\"is-primary\" data-admin-action=\"sign-in\">",
-        "Sign In with Google",
+        "Sign in with Google",
         "</button>",
       ];
 
@@ -19316,6 +19595,22 @@
     loadBulletinMode_();
   }
 
+  // Dev Hosting can still point at a backend that discards this setting.
+  // In that case, keep only the switch in this browser, never the amounts.
+  function restoreBulletinGivingPreview_(config) {
+    adminState.bulletinGivingChanged = false;
+    adminState.bulletinGivingPreviewKey = "";
+    if (!/^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/.test(window.location.hostname) ||
+        typeof config?.giving?.enabled === "boolean" || !adminState.user?.uid) return;
+    adminState.bulletinGivingPreviewKey = "central-admin:print-giving-preview:" + adminState.user.uid;
+    try {
+      adminState.bulletinDraft.giving.enabled =
+        window.localStorage.getItem(adminState.bulletinGivingPreviewKey) !== "false";
+    } catch (error) {
+      // The in-memory draft still works with browser storage blocked.
+    }
+  }
+
   function loadBulletinMode_() {
     adminState.bulletinLoading = true;
     adminState.bulletinError = "";
@@ -19334,6 +19629,7 @@
           result && result.config,
           adminState.bulletinCentralData,
       );
+      restoreBulletinGivingPreview_(result && result.config);
       adminState.bulletinMessage = getBulletinSyncMessage_(
           adminState.bulletinSync,
           false,
@@ -20234,6 +20530,8 @@
       site_title: "",
       hero_heading: "",
       hero_subheading: "",
+      hero_rotation_seconds: 7,
+      hero_slides: [],
       primary_button_text: "",
       primary_button_url: "",
       secondary_button_text: "",
@@ -20335,6 +20633,7 @@
         backHeading: "The Next Four Weeks",
       },
       giving: {
+        enabled: true,
         monthlyBudget: 0,
         monthToDateGiving: 0,
         annualBudget: 0,
@@ -20424,6 +20723,7 @@
       backHeading: normalizeBulletinBackHeading_(savedHeadings.backHeading),
     };
     draft.giving = {
+      enabled: savedGiving.enabled !== false,
       monthlyBudget: normalizeBulletinMoney_(savedGiving.monthlyBudget),
       monthToDateGiving: normalizeBulletinMoney_(
           savedGiving.monthToDateGiving,
@@ -21261,7 +21561,10 @@
       }
     }
 
-    if (fieldName.indexOf("giving.") === 0) {
+    if (fieldName === "giving.enabled") {
+      adminState.bulletinDraft.giving.enabled = value !== false;
+      adminState.bulletinGivingChanged = !adminState.bulletinGivingPreviewKey;
+    } else if (fieldName.indexOf("giving.") === 0) {
       adminState.bulletinDraft.giving[fieldName.replace("giving.", "")] =
         normalizeBulletinMoney_(value);
     } else if (fieldName.indexOf("headings.") === 0) {
@@ -21419,6 +21722,8 @@
         backHeading: normalizeBulletinBackHeading_(draft.headings.backHeading),
       },
       giving: {
+        // A stale tab editing other content must not restore hidden figures.
+        ...(adminState.bulletinGivingChanged ? {enabled: draft.giving.enabled !== false} : {}),
         monthlyBudget: normalizeBulletinMoney_(draft.giving.monthlyBudget),
         monthToDateGiving: normalizeBulletinMoney_(
             draft.giving.monthToDateGiving,
@@ -21849,6 +22154,12 @@
     return false;
   }
 
+  function setBulletinSaving_(saving) {
+    adminState.bulletinSaving = saving;
+    var toggle = appEl.querySelector('[data-admin-field="bulletin.giving.enabled"]');
+    if (toggle) toggle.disabled = saving || !isEditorLevelPermission_(getPageAccessLevel_("bulletin"));
+  }
+
   async function saveBulletinMode_() {
     if (!isEditorLevelPermission_(getPageAccessLevel_("bulletin"))) {
       adminState.bulletinError =
@@ -21860,22 +22171,32 @@
     if (document.fonts) await document.fonts.ready;
     if (getBulletinLayout_() !== "readable" && !validateBulletinFrontFit_()) return;
 
-    adminState.bulletinSaving = true;
+    setBulletinSaving_(true);
     adminState.bulletinError = "";
     syncAdminFloatingSaveBar_();
     syncAdminActionButtonFeedback_();
 
     callBulletinModeEndpoint_("POST", buildBulletinModePayload_())
-        .then(function() {
+        .then(function(result) {
           completePendingAdminActionFeedback_();
-          adminState.bulletinSaving = false;
+          setBulletinSaving_(false);
+          adminState.bulletinGivingChanged = false;
           adminState.bulletinMessage = "";
+          var enabled = result?.config?.giving?.enabled;
+          if (!adminState.bulletinGivingPreviewKey && typeof enabled === "boolean" &&
+              enabled !== adminState.bulletinDraft.giving.enabled) {
+            adminState.bulletinDraft.giving.enabled = enabled;
+            adminState.bulletinMessage = "Generosity changed in another session. It is now " +
+              (enabled ? "on" : "off") + ". Check the preview before printing.";
+            renderAdmin_();
+            return;
+          }
           syncAdminFloatingSaveBar_();
           syncAdminActionButtonFeedback_();
         })
         .catch(function(error) {
           clearPendingAdminActionFeedback_();
-          adminState.bulletinSaving = false;
+          setBulletinSaving_(false);
           adminState.bulletinError = error && error.message ?
             error.message :
             "Unable to save Print Mode settings.";
@@ -22091,6 +22412,7 @@
       date_override_enabled: false,
       date_iso: getDefaultSundayDateInputValue_(),
       series: "",
+      series_image_url: "",
       sermon_title: "",
       speaker: "",
       scripture: "",
@@ -22257,6 +22579,9 @@
 
   function updateHubSettingsDraftField_(fieldName, nextValue) {
     adminState.hubSettingsDraft[fieldName] = nextValue;
+    if (artworkView && artworkView.draft === adminState.hubSettingsDraft && artworkView.root.refreshAutomatic) {
+      artworkView.root.refreshAutomatic();
+    }
     adminState.hubSettingsError = "";
     adminState.hubSettingsMessage = "";
   }
@@ -22286,6 +22611,10 @@
     }
 
     adminState.sundayDraft[fieldName] = normalizedValue;
+    if (fieldName === "series" && artworkView && artworkView.draft === adminState.sundayDraft &&
+        artworkView.root.refreshAutomatic) {
+      artworkView.root.refreshAutomatic();
+    }
     adminState.sundayError = "";
     adminState.sundayMessage = "";
   }
@@ -22297,6 +22626,9 @@
       site_title: String(source.site_title || "").trim(),
       hero_heading: String(source.hero_heading || "").trim(),
       hero_subheading: String(source.hero_subheading || "").trim(),
+      hero_rotation_seconds: normalizeHeroRotation_(source.hero_rotation_seconds),
+      hero_slides: Array.isArray(source.hero_slides) ?
+        JSON.parse(JSON.stringify(source.hero_slides)) : [],
       primary_button_text: String(source.primary_button_text || "").trim(),
       primary_button_url: String(source.primary_button_url || "").trim(),
       secondary_button_text: String(source.secondary_button_text || "").trim(),
@@ -22439,6 +22771,7 @@
         dateValue :
         getDefaultSundayDateInputValue_(),
       series: String(source.series || "").trim(),
+      series_image_url: String(source.series_image_url || "").trim(),
       sermon_title: String(source.sermon_title || "").trim(),
       speaker: String(source.speaker || "").trim(),
       scripture: String(source.scripture || "").trim(),
@@ -22454,6 +22787,7 @@
       date_iso: normalized.date_iso,
       date: formatSundayDisplayDate_(normalized.date_iso),
       series: normalized.series,
+      series_image_url: normalized.series_image_url,
       sermon_title: normalized.sermon_title,
       speaker: normalized.speaker,
       scripture: normalized.scripture,
@@ -22690,6 +23024,7 @@
   }
 
   function saveHubSettings_() {
+    if (!artworkReady_()) return;
     if (!adminFirestore) {
       adminState.hubSettingsError = "Firestore is not ready yet.";
       renderAdmin_();
@@ -22731,6 +23066,8 @@
       site_title: payload.site_title,
       hero_heading: payload.hero_heading,
       hero_subheading: payload.hero_subheading,
+      hero_rotation_seconds: payload.hero_rotation_seconds,
+      hero_slides: payload.hero_slides,
       primary_button_text: payload.primary_button_text,
       primary_button_url: payload.primary_button_url,
       secondary_button_text: payload.secondary_button_text,
@@ -22859,6 +23196,7 @@
   }
 
   function publishHubSettingsToPreview_() {
+    if (!artworkReady_()) return;
     var permission = getPageAccessLevel_("hub");
     var actionConfig = getPrimaryContentActionConfig_(permission);
     var payload = buildHubSettingsPayload_();
@@ -23103,6 +23441,7 @@
   }
 
   function publishSundayToPreview_() {
+    if (!artworkReady_()) return;
     var permission = getThisSundayAccessLevel_();
     var actionConfig = getPrimaryContentActionConfig_(permission);
     var payload = buildSundayPayload_();
@@ -27326,6 +27665,20 @@
       operation: config && config.operation || "publish",
       payload: config && config.payload || {},
     };
+    // Send only intentional media changes. An unrelated publish, module
+    // reorder or pending approval may outlive the artwork it was opened with.
+    if (requestPayload.section === "hubSettings" || requestPayload.section === "thisSunday") {
+      var home = requestPayload.section === "hubSettings";
+      var original = home ? normalizeHubSettingsData_(adminState.hubSettingsCurrent) :
+        normalizeSundayComparableData_(adminState.sundayCurrent);
+      var mediaKeys = home ? ["hero_slides", "hero_rotation_seconds"] : ["series_image_url"];
+      requestPayload.payload = Object.assign({}, requestPayload.payload);
+      mediaKeys.forEach(function(key) {
+        if (areAdminValuesEqual_(requestPayload.payload[key], original[key])) {
+          delete requestPayload.payload[key];
+        }
+      });
+    }
     if (Array.isArray(config && config.baselineItems)) {
       requestPayload.baselineItems = config.baselineItems;
     }

@@ -1,7 +1,6 @@
-// CP-CM-1.3, pages 6–7: primary and secondary brand colors.
-// https://drive.google.com/file/d/1wIWv_YE8DdaqHMQcWqqUg8AoUDTZ6KEd/view
+// CrossPointe 2027 screen palette, CP-CM-1.3 pages 6 and 8.
 const PALETTE = [
-  {background: "#EF3E2D", ink: "#27272A"},
+  {background: "#EF3B2D", ink: "#27272A"},
   {background: "#33BECC", ink: "#27272A"},
   {background: "#64242E", ink: "#FFFFFF"},
   {background: "#FAC8C3", ink: "#64242E"},

@@ -6,7 +6,7 @@ behavior.
 
 ## Content rules
 
-- Front: reserved hero and generosity sections, plus two flexible slots.
+- The front includes the hero, two flexible slots and optional Generosity.
 - Back: two columns of content-sized cards. Events remain individual cards.
   Cards use their natural height, with no six-slot limit; the complete page must fit.
 - Campaigns, Serve Needs, and Custom Blocks can be placed on either side.
@@ -23,6 +23,19 @@ behavior.
   Saving an unfinished draft remains available.
 
 ## Editor workflow
+
+In Admin, open **Print Mode** directly under **Content**. In step 3 (**Front**),
+turn off **Show Generosity** to omit the entire section, including its link,
+from the preview, printed inserts and PDF. The two slots expand into the
+available space. Turning it back on restores all four amounts. This setting
+is shared by the three half-letter layouts. Full-page inserts keep their
+existing details link.
+
+Generosity starts on for existing bulletins. Save the draft to keep the
+setting until you change it again. When the dev preview uses the older
+backend, the switch is marked as browser-only and remembered automatically
+for your account in that browser. Other Print Mode edits still use the shared
+backend.
 
 Events use the existing tiled list, week filters, and one-click Include
 checkboxes. Search events by title, description, location, date, or time. Starting

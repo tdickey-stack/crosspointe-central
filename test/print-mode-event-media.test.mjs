@@ -154,6 +154,7 @@ function renderContext(frontHero = null) {
     "renderBulletinLayout3Meta_",
     "renderBulletinLayout3Card_",
     "renderBulletinLayout3_",
+    "renderBulletinGiving_",
   ], {
     URL,
     adminState: {

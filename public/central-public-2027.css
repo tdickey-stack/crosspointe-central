@@ -385,7 +385,11 @@
 .home-step { display: flex; flex-direction: column; justify-content: space-between; overflow: hidden; }
 .home-step h3 { padding: 20px; overflow-wrap: anywhere; }
 .home-step-action > .button.secondary, .home-step-action > .browse-link { width: 100%; padding: 18px 22px; color: var(--text); font-size: 15px; justify-content: space-between; }
-.home-step-action > .button.secondary:hover { color: var(--red); }
+/* A filter on the button would shrink the stretched link to its label on hover. */
+.home-step-action .button:hover, .illustrated-step .step-actions .button:hover {
+  filter: none;
+  color: var(--red);
+}
 .illustrated-step { flex-direction: column; }
 .illustrated-step .card-body { position: static; isolation: auto; }
 .illustrated-step .card-body::after { display: none; }

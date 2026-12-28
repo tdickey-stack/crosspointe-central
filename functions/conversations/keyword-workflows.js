@@ -99,6 +99,13 @@ function validate(input, stored = false) {
     throw new InputError(400, "Check the workflow settings.");
   }
   const selection = {};
+  if (input.shortenSocial !== undefined &&
+      typeof input.shortenSocial !== "boolean") {
+    throw new InputError(400, "Check the social link setting.");
+  }
+  if (kind !== "message" && input.shortenSocial === false) {
+    selection.shortenSocial = false;
+  }
   if (kind === "workflow") {
     const {workflowId, workflowChannel} = input;
     if (typeof workflowId !== "string" || !/^[1-9]\d*$/.test(workflowId) ||
@@ -250,6 +257,11 @@ export async function saveWorkflow({
       throw new InputError(409, "Workflow changed. Refresh and try again.");
     }
     const update = {...workflow, revision: revision + 1};
+    // Editors opened before this option existed omit the setting.
+    if (input.shortenSocial === undefined && workflow.kind !== "message" &&
+        !workflow.smsOnly && doc.data()?.shortenSocial === false) {
+      update.shortenSocial = false;
+    }
     tx.set(ref, {...update, updatedAt: new Date(), updatedBy: uid});
     delete update.workflowAccount;
     return {workflow: update};

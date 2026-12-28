@@ -1,3 +1,4 @@
+import {socialSavings} from "./social-link.js";
 import {startActivity} from "./keyword-activity.js";
 import {directCandidates} from "./sermon-direct.js";
 import {readSermonReply} from "./sermon-intro.js";
@@ -197,23 +198,25 @@ export function sermonRecorder({
     if (!workflow && !sermonReply) {
       sermonReply = prepareWithinDeadline(readSermonReply(db));
     }
-    const activity = startActivity(db, match, env, analyticsKey,
-        now()).catch(() => {
+    const settings = workflow || await sermonReply;
+    const shortenSocial = !!settings && settings.shortenSocial !== false;
+    const activity = startActivity(db, {...match, shortenSocial}, env,
+        analyticsKey, now()).catch(() => {
       console.warn("Keyword analytics unavailable");
       return null;
     });
-    // Direct links never wait for analytics. Tracked links get a small
-    // preparation window, leaving time for Instagram verification and send.
+    // Leave time for Instagram verification and send even on slow storage.
     let link;
-    if (env.KEYWORD_TRACK_LINKS === "true" && context.deadline - now() > 8500) {
+    if (shortenSocial && socialSavings(workflow?.url || sermonUrl) &&
+        context.deadline - now() > 8500) {
       link = (await prepareWithinDeadline(activity))?.link;
     }
     const reply = await sendPrivateReply(match, token, {...context, link,
-      sermonIntro: workflow ? undefined : (await sermonReply)?.message});
+      sermonIntro: workflow ? undefined : settings?.message});
     console.info(workflow ? "Keyword private reply" : "SERMON private reply",
         platform, reply.status, reply.code);
     await Promise.all([ref.update({reply}), activity.then((metric) => {
-      if (!metric) return;
+      if (!metric?.ref) return;
       const update = {status: reply.status};
       if (!link && metric.link) update.target = null;
       return metric.ref.update(update).catch(() =>

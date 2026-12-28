@@ -12,11 +12,12 @@ export async function readSermonReply(db) {
     return {message: defaultSermonIntro, revision: 0};
   }
   const {revision} = data;
+  const options = data.shortenSocial === false ? {shortenSocial: false} : {};
   try {
-    return {message: validateMessage(data.message), revision};
+    return {message: validateMessage(data.message), revision, ...options};
   } catch (error) {
     if (!(error instanceof InputError)) throw error;
-    return {message: defaultSermonIntro, revision};
+    return {message: defaultSermonIntro, revision, ...options};
   }
 }
 
@@ -25,6 +26,10 @@ export async function saveSermonReply({db, body, userRef, uid, permissions}) {
   if (!Number.isSafeInteger(revision) || revision < 0 ||
       revision === Number.MAX_SAFE_INTEGER) {
     throw new InputError(400, "Check the SERMON reply revision.");
+  }
+  if (body.shortenSocial !== undefined &&
+      typeof body.shortenSocial !== "boolean") {
+    throw new InputError(400, "Check the social link setting.");
   }
   const message = validateMessage(body.message);
   const ref = replyRef(db);
@@ -36,6 +41,9 @@ export async function saveSermonReply({db, body, userRef, uid, permissions}) {
       throw new InputError(409, "SERMON reply changed. Refresh and try again.");
     }
     const sermonReply = {message, revision: revision + 1};
+    if ((body.shortenSocial ?? doc.data()?.shortenSocial) === false) {
+      sermonReply.shortenSocial = false;
+    }
     tx.set(ref, {...sermonReply, updatedAt: new Date(), updatedBy: uid});
     return {sermonReply};
   });

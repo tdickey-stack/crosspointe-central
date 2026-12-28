@@ -37,7 +37,7 @@ test("preview uses the next revision and submitted fields exclude display data a
   assert.equal(destination(saved),"https://central.crosspointe.tv/next-step?topic=workflow&source=WELCOME&revision=4");
   const body = channelSubmission({...saved,active:true,url:"https://invalid.example/",items:[{...post,caption:"Fixture"}]});
   assert.deepEqual(body,{keyword:"WELCOME",kind:"workflow",revision:3,active:false,
-    workflowId:"31",workflowChannel:"email",message:actions.workflow.message,url:"",channels:["facebook"],items:[]});
+    workflowId:"31",workflowChannel:"email",message:actions.workflow.message,url:"",shortenSocial:true,channels:["facebook"],items:[]});
   assert.equal(linkError(body.url,body.kind),"");
   for (const kind of Object.keys(actions).filter(kind=>kind!=="workflow")) {
     const other = channelSubmission({...saved,...switchAction(saved,kind),active:true});
@@ -64,7 +64,7 @@ test("the editor warns about pausing a live reply, keeps enabling locked and sho
   assert.match(html,/pause the current social reply/);
   assert.match(html,/Save paused draft/);
   assert.match(html,/type="checkbox" disabled=""/);
-  assert.doesNotMatch(html,/checked=""/);
+  assert.doesNotMatch(html,/checked=""\/> Enable social replies/);
   assert.match(html,/Guest welcome/);
   assert.match(html,/topic=workflow&amp;source=WELCOME&amp;revision=1/);
   const unavailable = render("Keywords",[saved,saved],{...data,sms:null});

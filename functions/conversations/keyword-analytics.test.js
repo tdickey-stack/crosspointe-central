@@ -285,6 +285,7 @@ test("slow destination setup falls back to a direct untracked link",
         release = resolve;
       });
       const db = {collection: (name) => ({doc: () => ({
+        get: async () => ({data: () => undefined}),
         create: async () => name === "centralKeywordDestinations" ? slow : {},
         update: async (payload) => updates.push(payload),
       })})};

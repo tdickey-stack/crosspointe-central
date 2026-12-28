@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
@@ -22,6 +23,14 @@ const fb = {platform: "facebook", mediaId: accounts.facebook + "_100",
   caption, publishedAt: iso(20), url: "https://www.facebook.com/reel/200/"};
 const ig = {platform: "instagram", mediaId: "200", caption,
   publishedAt: iso(19), url: "https://www.instagram.com/reel/ABC/"};
+
+async function checkSentVideo({sent, db}) {
+  const {message} = JSON.parse(sent[0]);
+  const link = message.attachment?.payload.buttons[0].url ||
+    message.text.split("\n").pop();
+  assert.equal(await resolveSocialLink(db, link),
+      "https://www.youtube.com/watch?v=" + video.videoId);
+}
 
 async function fixture(t) {
   const {initializeApp, deleteApp} = await import("firebase-admin/app");
@@ -168,7 +177,7 @@ test("first comment and scheduler hold both links until public",
       await f.comment("124");
       await f.comment("124");
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
     });
 
 test("ambiguous or missing clips stay unresolved, manual choices win",
@@ -305,7 +314,7 @@ test("first Facebook comment publishes exact ID and both pending routes",
         c.videoId === video.videoId));
       await f.comment("1202");
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
     });
 
 test("Instagram can appear before Facebook without a premature link",
@@ -400,7 +409,7 @@ test("first signed Instagram comment uses the reserved video exactly once",
       await f.comment("1210", 200, true);
       await f.comment("1210", 200, true);
       assert.equal(f.sent.length, 1);
-      assert.match(f.sent[0], /video1234_-/);
+      await checkSentVideo(f);
       assert.doesNotMatch(f.sent[0], /wrong1234_-/);
     });
 

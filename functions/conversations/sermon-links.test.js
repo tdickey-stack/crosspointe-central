@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
 import test from "node:test";
@@ -558,11 +559,24 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       assert.deepEqual(buttons, [
         {type: "web_url", title: "Watch sermon", url: link},
       ]);
-      assert.match(link, /^https:\/\/central\.crosspointe\.tv\/k\//);
-      const destination = await db.collection("centralKeywordDestinations")
-          .doc(new URL(link).pathname.split("/")[2]).get();
-      assert.equal(destination.data().url,
-          "https://www.youtube.com/watch?v=" + pilot.videoId);
+      const fullVideo = "https://www.youtube.com/watch?v=" + pilot.videoId;
+      assert.equal(await resolveSocialLink(db, link), fullVideo);
+      await run({...reply, revision: reply.revision + 1, shortenSocial: false});
+      assert.equal(await send(id + "2", "SERMON"), 200);
+      assert.equal(messages[2].buttons[0].url, fullVideo);
+
+      const url = "https://crosspointetv.churchcenter.com/people/forms/123456";
+      const form = {...workflow, kind: "form", url, revision: 2};
+      await run({...save, workflow: form});
+      assert.equal(await send(id + "3"), 200);
+      const button = messages[3].buttons[0];
+      assert.equal(button.title, "Open form");
+      assert.ok(button.url.length < url.length);
+      assert.equal(await resolveSocialLink(db, button.url), url);
+      await run({...save, workflow: {...form, revision: 3,
+        shortenSocial: false}});
+      assert.equal(await send(id + "4"), 200);
+      assert.equal(messages[4].buttons[0].url, url);
     });
 
 test("custom words support plain messages, forms, newsletter and one guide",
@@ -742,4 +756,25 @@ test("only SMS admins may discard a Central SMS-only draft", async () => {
   f.user = admin;
   await f.remove({});
   assert.deepEqual((await f.list()).workflows, []);
+});
+
+test("social link opt-out persists for saved keywords and SERMON", async () => {
+  const f = workflowFixture();
+  await f.save({shortenSocial: "false"}, 400);
+  await f.reply({shortenSocial: 0}, 400);
+  await f.save({shortenSocial: false});
+  await f.reply({shortenSocial: false});
+  const result = await f.list();
+  assert.equal(result.workflows[0].shortenSocial, false);
+  assert.equal(result.sermonReply.shortenSocial, false);
+  await f.save({revision: 1});
+  await f.reply({revision: 1});
+  const legacyEdit = await f.list();
+  assert.equal(legacyEdit.workflows[0].shortenSocial, false);
+  assert.equal(legacyEdit.sermonReply.shortenSocial, false);
+  await f.save({revision: 2, shortenSocial: true});
+  await f.reply({revision: 2, shortenSocial: true});
+  const updated = await f.list();
+  assert.notEqual(updated.workflows[0].shortenSocial, false);
+  assert.notEqual(updated.sermonReply.shortenSocial, false);
 });

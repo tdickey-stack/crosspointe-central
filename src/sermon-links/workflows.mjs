@@ -1,3 +1,4 @@
+import {socialExample,socialSavings} from "../../functions/conversations/social-link.js";
 import {smsReply} from "../../functions/conversations/sms-reply.js";
 import {watch,youtubeId} from "./domain.mjs";
 import {guideUrl,replyButtonTitle} from "../../functions/conversations/social-button.js";
@@ -43,8 +44,10 @@ export async function saveSermonReply(draft,data,request) {
   if (invalid) throw Error(invalid);
   const message = draft.message.trim();
   const {revision} = draft;
-  const result = await request({action:"saveSermonReply",message,revision});
-  if (result?.sermonReply?.revision!==revision+1 || result.sermonReply.message!==message) {
+  const result = await request({action:"saveSermonReply",message,revision,
+    shortenSocial:draft.shortenSocial!==false});
+  if (result?.sermonReply?.revision!==revision+1 || result.sermonReply.message!==message ||
+      (result.sermonReply.shortenSocial===false)!==(draft.shortenSocial===false)) {
     throw Error("Central couldn’t confirm the save. Refresh the keyword list to check the SERMON reply.");
   }
   return result.sermonReply;
@@ -119,6 +122,7 @@ export function channelSubmission(w) {
   const channels = selectedChannels(w);
   return {keyword:w.keyword, revision:w.revision, active:!enrollment && channels.length>0 && w.active, kind:w.kind,
     ...(enrollment ? {workflowId:w.workflowId,workflowChannel:w.workflowChannel} : {}),
+    ...(channels.length && w.kind!=="message" ? {shortenSocial:w.shortenSocial!==false} : {}),
     url:["link","form","sermon"].includes(w.kind) ? destination(w) : "", message:w.message.trim(),
     items:[], ...(channels.length ? {channels} : {smsOnly:true})};
 }
@@ -134,6 +138,17 @@ export function smsBlock(draft,data) {
   if (!data.canEdit || sms.canCreateSms!==true) return "SMS setup requires an Integrations admin and activation in Central.";
   if (draft.kind==="newsletter" && !data.newsletterEnabled) return "SMS setup is unavailable while newsletter signup is closed.";
   return "";
+}
+
+export function socialPreview(w,data,sermon=false) {
+  const raw = sermon || linkError(w.url,w.kind) ? "" :
+    destination({...w,revision:w.revision || data?.removedRevisions?.[w.keyword] || 0});
+  const url = raw ? new URL(raw).href : "";
+  const target = sermon ? "Full sermon on YouTube" : url;
+  // The selected YouTube ID and social redirect code are assigned at send time.
+  const savings = socialSavings(sermon ? watch("0".repeat(11)) : url);
+  const shortened = w.shortenSocial!==false && savings>0;
+  return {url,target,savings,shortened,label:shortened ? socialExample : target};
 }
 
 export function smsPreview(w,data) {
@@ -211,7 +226,8 @@ export async function saveChannels(draft,data,request,ask) {
   if (draft.createSms) notices.push(smsConfirmation(draft,data));
   if (notices.length && !ask(notices.join("\n\n"))) return null;
   const {workflow:saved} = await request({action:"saveWorkflow",workflow});
-  if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1) {
+  if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1 ||
+      (saved.shortenSocial===false)!==(workflow.shortenSocial===false)) {
     throw Error("Central couldn’t confirm the save. Refresh to check this keyword. No SMS setup was requested.");
   }
   if (!draft.createSms) return {saved};

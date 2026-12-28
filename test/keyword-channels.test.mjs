@@ -233,3 +233,23 @@ test("reused names confirm the same new revision and link that Central saves",as
   assert.equal(calls[0].workflow.revision,10);
   assert.equal(calls[1].revision,11);
 });
+
+test("social and SMS shortening are independent and full destinations stay editable",async ()=>{
+  const url="https://crosspointetv.churchcenter.com/people/forms/12345?ref=event";
+  for (const shortenSocial of [undefined,true,false]) {
+    const draft={...both,kind:"form",url,shortenSocial,shortenLink:shortenSocial===false};
+    const {calls,request}=fixture();
+    const result=await saveChannels(draft,data,request,yes);
+    assert.equal(result.smsResult,"verified");
+    assert.equal(calls[0].workflow.url,url);
+    assert.equal(calls[0].workflow.shortenSocial!==false,shortenSocial!==false);
+    assert.equal(calls[1].shortenLink,shortenSocial===false);
+    const preview=workflows.socialPreview(draft);
+    assert.equal(preview.shortened,shortenSocial!==false);
+    assert.equal(preview.label.length,shortenSocial===false ? url.length : 42);
+    assert.equal(preview.savings,url.length-42);
+  }
+  const short={...both,kind:"link",url:"https://crosspointe.tv/"};
+  assert.equal(workflows.socialPreview(short).label,short.url);
+  assert.equal(workflows.socialPreview(short).savings,0);
+});

@@ -9,6 +9,12 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
 4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
 
+### Shorten social links
+
+**Shorten link for social** is on by default for new and existing keywords, including **SERMON**. It applies to future Messenger buttons and Instagram links whenever a 42-character Central URL saves space. The preview shows the destination and the character savings. Dots stand in for the code Central assigns when sending.
+
+Uncheck the option and save to send the original URL. This setting is independent of **Shorten link for SMS**. Central can count clicks only on tracked social links. It skips shortening for links that are already short, and sends the original URL if it cannot prepare a short link in time.
+
 ### Add a text reply
 
 When you select **SMS via Clearstream**, the new text reply uses the message you write for social. You can also edit the message when SMS is the only channel. For a resource, form, individual sermon, Next Steps or newsletter, Central adds the link after your message. The reserved **SERMON** keyword keeps its separate latest-sermon text.
@@ -44,7 +50,7 @@ This workflow applies to SERMON comments on individual Reels. It leaves the defa
 
 Expand SERMON to edit the message sent before the video link. Central still chooses the linked sermon for a matching clip and the latest sermon for other requests. For GUIDE and other saved keywords, choose **Edit keyword** and change the message. Preview the reply before saving. Use one line of up to 240 characters and leave links out of the message. Changes apply to future social replies and leave existing Clearstream workflows alone.
 
-Messenger displays one button for a resource, such as **Watch sermon** or **Open booklet**. Instagram includes the link below your message so people can open it on the web too. Both formats use the same destination and link tracking. Message-only actions send just your text. People can reply in the same thread.
+Messenger displays one button for a resource, such as **Watch sermon** or **Open booklet**. Instagram includes the link below your message so people can open it on the web too. Both formats use the same destination and social link setting. Message-only actions send just your text. People can reply in the same thread.
 
 When promoting a keyword, let people know delivery is automatic. For example, “Comment SERMON and we’ll automatically send you the full message.” See [Meta’s disclosure guidance](https://developers.facebook.com/documentation/business-messaging/messenger-platform/send-messages).
 
@@ -85,4 +91,4 @@ Central keeps original SMS destinations by revision in `centralKeywordSmsSetups`
 3. Verify Planner access to the directory and Reporting or Scoreboard access to aggregates. Only Planner users can retrieve SMS step types and post rankings. Test a signed-out request and a user without access. Compare a closed month to Clearstream. Verify existing SMS steps in Clearstream without editing them.
 4. The main release enables SMS creation and confirmed deletion with `--enable-keyword-creation`. Set `KEYWORD_SMS_CREATION=false` explicitly to disable it. Omit both `KEYWORD_TRACK_LINKS` and `KEYWORD_ANALYTICS_FROM` from the shared release environment to preserve deployed settings. Social delivery and guest signups have independent switches.
 5. After the privacy notice is live, set the same UTC measurement start on `centralSermonWebhook` and `centralKeywordAnalytics`. Use the actual start from `new Date().toISOString()`. Main's `--preserve-live-sermon` copies the receiver's existing start to both functions even when replies pause. Only eligible live requests generate activity. Pauses leave gaps. To stop measurement, clear the start on both functions and keep the original date for restoring historical coverage. Analytics use a platform-specific coded account identifier, omit raw sender IDs and message bodies and expire after 400 days.
-6. After verifying the Hosting redirect and public disclosure, set `KEYWORD_TRACK_LINKS=true` on the live receiver. Main preserves this switch when measurement has a valid start. Destinations have separate records so old links can work after activity expires. Slow tracking setup falls back to the original URL. To stop issuing tracked links, set `KEYWORD_TRACK_LINKS=false` on the receiver or in the release environment and keep serving the redirect for existing links.
+6. After verifying the Hosting redirect and public disclosure, set `KEYWORD_TRACK_LINKS=true` on the live receiver. Main preserves this switch when measurement has a valid start. Destinations have separate records so old links can work after activity expires. With tracking off, Central can still shorten links without recording clicks. To stop issuing tracked links, set `KEYWORD_TRACK_LINKS=false` on the receiver or in the release environment and keep serving the redirect for existing links.

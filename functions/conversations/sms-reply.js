@@ -1,5 +1,5 @@
 // Shared by the editor and the server. The caller validates the destination.
-const prefix = "https://central.crosspointe.tv/k/";
+import {linkPrefix as prefix} from "./social-link.js";
 
 export function smsReply({keyword, message, url, revision = 1,
   shortenLink = true}) {

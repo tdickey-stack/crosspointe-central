@@ -1,3 +1,4 @@
+import {resolveSocialLink} from "./test-keyword-link.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createHmac, randomUUID} from "node:crypto";
@@ -259,8 +260,13 @@ test("Firestore resolves saved, paused and missing clips in one read",
         comment(fallback, id + "0")];
       assert.deepEqual(await Promise.all([f.run(batch), f.run(batch)]),
           [200, 200]);
-      assert.deepEqual(f.sends.sort(), [[id, fb.videoId],
-        [id + "0", pilot.SERMON_YOUTUBE_VIDEO_ID]].sort());
+      assert.equal(f.sends.length, 2);
+      for (const [key, video] of [[id, fb.videoId],
+        [id + "0", pilot.SERMON_YOUTUBE_VIDEO_ID]]) {
+        const link = f.messages.get(key).split("\n").pop();
+        assert.equal(await resolveSocialLink(db, link),
+            "https://www.youtube.com/watch?v=" + video);
+      }
       assert.deepEqual(f.lookups, []);
     });
 

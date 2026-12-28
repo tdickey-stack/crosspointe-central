@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
+import {mediaFields} from "../functions/central-media-settings.js";
 import {heroRotationSeconds} from "../public/central-public-2027.js";
 
 const adminSource = readFileSync(new URL("../public/admin.js", import.meta.url), "utf8");
@@ -18,7 +19,7 @@ function editor(location) {
     window.editor = {
       render: renderHeroRotation_, update: updateHubSettingsDraftField_,
       input: handleAdminInput_, payload: buildHubSettingsPayload_,
-      review: value => formatChangeRequestFieldValue_(value, {type: "hero-rotation"}).html,
+      review: (value, type = "hero-rotation") => formatChangeRequestFieldValue_(value, {type}).html,
     };
     return;
     if (!isAdminRoute_()) {`), context);
@@ -29,6 +30,8 @@ function editor(location) {
 function settingsPipeline() {
   const context = {
     HOMEPAGE_MODULE_DEFINITIONS: [],
+    admin: {app: () => ({options: {storageBucket: "demo.test"}})},
+    mediaFields,
     trimFirestoreStringValue_: value => String(value || "").trim(),
     normalizeOptionalBooleanConfigValue_: Boolean,
     normalizeModuleConfigPayload_: () => [],
@@ -85,4 +88,23 @@ test("dev Admin previews timing by URL without changing the shared draft or prod
   assert.equal(heroRotationSeconds(before, new URL(admin.link.href, dev)), 0);
   assert.equal(heroRotationSeconds(before, new URL(admin.link.href, production)), 7);
   assert.equal(heroRotationSeconds(before, new URL("/?heroRotation=15", dev)), 15);
+});
+
+test("ordered slide copy, image and buttons survive draft, review, publish and the public feed", () => {
+  const admin = editor(production);
+  const {publish, feed} = settingsPipeline();
+  const slides = ["B <friends>", "A"].map((heading, index) => ({
+    heading, eyebrow: "Hi", accent: "Join us", description: "This weekend",
+    image_url: "/studio-assets/cp27/photo-" + (index ? 2 : 5) + ".jpg",
+    buttons: [{label: "Events", url: "#events"}, {label: "More", url: "https://example.test/"}],
+  }));
+  admin.update("hero_slides", slides);
+  const draft = admin.payload();
+  assert.notEqual(draft.hero_slides[0].buttons, slides[0].buttons);
+  const review = admin.review(draft.hero_slides, "hero-slides");
+  assert.match(review, /Slide 1.*B &lt;friends&gt;.*#events.*Slide 2/s);
+  assert.doesNotMatch(review, /<friends>/);
+  assert.deepEqual(structuredClone(feed(publish(draft)).hero_slides), slides);
+  admin.update("hero_slides", []);
+  assert.equal(feed(publish(admin.payload())).hero_slides.length, 0);
 });

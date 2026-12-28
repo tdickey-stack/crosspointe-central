@@ -6030,6 +6030,7 @@
     }
 
     if (!adminState.user) {
+      artworkView = null;
       disposeHomePromotions_();
       keywordWorkflowView = null;
       livestreamView = null;
@@ -6093,6 +6094,7 @@
     syncAdminCollectionActionsEntrance_();
     syncAdminQuickLinkReveal_();
     syncAdminUserEditorModal_();
+    syncArtworkEditor_(currentPage);
     syncHomePromotions_(currentPage);
     syncKeywordWorkflows_(currentPage);
     syncLivestream_(currentPage);
@@ -6189,6 +6191,71 @@
     }).catch(function() {
       root.textContent = "Keyword workflows could not load. Refresh this page to retry.";
     });
+  }
+
+  var artworkView = null;
+  function syncArtworkEditor_(page) {
+    var root = document.getElementById("central-artwork-editor");
+    var home = page.id === "hub";
+    if (!root || !isActiveAdminUserRecord_() ||
+        (home ? !adminState.hubLoaded : !adminState.sundayLoaded)) {
+      artworkView = null;
+      return;
+    }
+    var user = adminState.user;
+    var draft = home ? adminState.hubSettingsDraft : adminState.sundayDraft;
+    var editable = home ? canEditHubSettings_() : canEditThisSunday_();
+    var section = home ? "hubSettings" : "thisSunday";
+    if (artworkView && artworkView.user === user && artworkView.draft === draft &&
+        artworkView.editable === editable) {
+      root.replaceWith(artworkView.root);
+      return;
+    }
+    var view = {root: root, user: user, draft: draft, editable: editable};
+    artworkView = view;
+    if (!document.getElementById("central-artwork-styles")) {
+      var sheet = document.createElement("link");
+      sheet.id = "central-artwork-styles";
+      sheet.rel = "stylesheet";
+      sheet.href = "/central-public-editor.css?v=1";
+      document.head.appendChild(sheet);
+    }
+    Promise.all([
+      import("/central-public-editor.js?v=1"),
+      fetchCurrentCentralDataForHub_(),
+    ]).then(function(results) {
+      if (artworkView !== view) return;
+      return results[0].mountArtworkEditor(root, {
+        data: results[1],
+        draft: draft,
+        editable: editable,
+        section: section,
+        timing: function() { return adminState.heroRotationPreview; },
+        change: function() {
+          if (artworkView === view) markAdminDirtyScope_(home ? "hub-settings" : "sunday");
+        },
+        upload: function(dataUrl) {
+          if (artworkView !== view || adminState.user !== user || !editable) {
+            throw new Error("Reopen this page to upload artwork.");
+          }
+          return callPreviewPublishEndpoint_({
+            section: "centralArtwork", targetSection: section, dataUrl: dataUrl,
+          }).then(function(result) { return result.imageUrl; });
+        },
+      });
+    }).catch(function() {
+      root.textContent = "Unable to open the artwork editor. Reload the page to retry.";
+    });
+  }
+
+  function artworkReady_() {
+    var root = document.getElementById("central-artwork-editor");
+    var problem = root && root.artworkProblem && root.artworkProblem();
+    if (!problem) return true;
+    clearPendingAdminActionFeedback_();
+    root.showArtworkError(problem);
+    root.scrollIntoView({block: "center"});
+    return false;
   }
 
   function disposeHomePromotions_() {
@@ -11794,6 +11861,8 @@
       ),
       bodyHtml: [
       renderAdminEditorAccessNote_(canEdit, actionConfig),
+      '<div id="central-artwork-editor">Loading homepage slides…</div>',
+      renderHeroRotation_(draft, canEdit),
       adminState.hubSettingsMessage ?
         renderAdminNote_(adminState.hubSettingsMessage) :
         "",
@@ -11811,6 +11880,8 @@
       renderAdminNote_(
           "When enabled, the next Planning Center event tagged Central and Central Featured replaces the Sunday countdown. A valid event image is required; otherwise Central keeps the countdown visible.",
       ),
+      '<details class="central-welcome-settings"><summary>Automatic welcome slide</summary>',
+      renderAdminNote_("These fields are used when automatic slides are active. Custom slides have their own text and buttons."),
       "<div class=\"central-admin-form-grid\">",
       renderAdminInputField_({
         label: "Site Title",
@@ -11837,7 +11908,6 @@
         wide: true,
         disabled: !canEdit,
       }),
-      renderHeroRotation_(draft, canEdit),
       renderAdminInputField_({
         label: "Primary Button Text",
         field: "hub-settings.primary_button_text",
@@ -11870,6 +11940,8 @@
         type: "text",
         disabled: !canEdit,
       }),
+      '</div></details>',
+      '<div class="central-admin-form-grid">',
       renderAdminInputField_({
         label: "Countdown Label",
         field: "hub-settings.countdown_label",
@@ -12192,6 +12264,7 @@
         maxLength: 80,
         disabled: !canEdit,
       }),
+      '<div class="central-admin-field-wide" id="central-artwork-editor">Loading sermon series artwork…</div>',
       renderAdminInputField_({
         label: "Sermon Title",
         field: "sunday.sermon_title",
@@ -18632,6 +18705,7 @@
           {key: "hero_heading", label: "Hero heading"},
           {key: "hero_subheading", label: "Hero subheading"},
           {key: "hero_rotation_seconds", label: "Homepage slideshow timing", type: "hero-rotation"},
+          {key: "hero_slides", label: "Homepage slides", type: "hero-slides"},
           {key: "primary_button_text", label: "Primary button text"},
           {key: "primary_button_url", label: "Primary button URL"},
           {key: "secondary_button_text", label: "Secondary button text"},
@@ -18738,6 +18812,7 @@
           },
           {key: "date_iso", label: "Date", type: "date"},
           {key: "series", label: "Series"},
+          {key: "series_image_url", label: "Series artwork", type: "series-art"},
           {key: "sermon_title", label: "Sermon title"},
           {key: "speaker", label: "Speaker"},
           {key: "scripture", label: "Scripture"},
@@ -18830,11 +18905,39 @@
         });
   }
 
+  function artworkReviewImage_(url) {
+    var value = String(url || "");
+    if (!/^\/studio-assets\/cp27\/photo-(0|2|5)\.jpg$/.test(value) &&
+        !/^https:\/\/firebasestorage\.googleapis\.com\/v0\/b\/[^/]+\/o\/central-artwork%2F/.test(value)) {
+      return "";
+    }
+    return '<img class="central-artwork-review" loading="lazy" alt="Proposed artwork" src="' +
+      escapeAttr_(value) + '">';
+  }
+
+  function reviewSlides_(slides) {
+    if (!Array.isArray(slides) || !slides.length) return "Automatic slides";
+    return slides.map(function(slide, index) {
+      var lines = [slide.eyebrow, slide.heading, slide.accent, slide.description]
+          .filter(Boolean);
+      (slide.buttons || []).forEach(function(button) {
+        lines.push(button.label + " → " + button.url);
+      });
+      return "<strong>Slide " + (index + 1) + "</strong>" +
+        artworkReviewImage_(slide.image_url) +
+        formatChangeRequestTextValueHtml_(lines.join("\n"));
+    }).join("<br><br>");
+  }
+
   function formatChangeRequestFieldValue_(value, fieldConfig) {
     var type = fieldConfig && fieldConfig.type || "";
     var normalizedValue = value;
     var textValue = "";
 
+    if (type === "hero-slides") return {html: reviewSlides_(value), isEmpty: false};
+    if (type === "series-art") {
+      return {html: artworkReviewImage_(value) || "Default graphic", isEmpty: false};
+    }
     if (type === "hero-rotation") {
       return {
         html: formatChangeRequestTextValueHtml_(
@@ -20296,6 +20399,7 @@
       hero_heading: "",
       hero_subheading: "",
       hero_rotation_seconds: 7,
+      hero_slides: [],
       primary_button_text: "",
       primary_button_url: "",
       secondary_button_text: "",
@@ -22153,6 +22257,7 @@
       date_override_enabled: false,
       date_iso: getDefaultSundayDateInputValue_(),
       series: "",
+      series_image_url: "",
       sermon_title: "",
       speaker: "",
       scripture: "",
@@ -22319,6 +22424,9 @@
 
   function updateHubSettingsDraftField_(fieldName, nextValue) {
     adminState.hubSettingsDraft[fieldName] = nextValue;
+    if (artworkView && artworkView.draft === adminState.hubSettingsDraft && artworkView.root.refreshAutomatic) {
+      artworkView.root.refreshAutomatic();
+    }
     adminState.hubSettingsError = "";
     adminState.hubSettingsMessage = "";
   }
@@ -22348,6 +22456,10 @@
     }
 
     adminState.sundayDraft[fieldName] = normalizedValue;
+    if (fieldName === "series" && artworkView && artworkView.draft === adminState.sundayDraft &&
+        artworkView.root.refreshAutomatic) {
+      artworkView.root.refreshAutomatic();
+    }
     adminState.sundayError = "";
     adminState.sundayMessage = "";
   }
@@ -22360,6 +22472,8 @@
       hero_heading: String(source.hero_heading || "").trim(),
       hero_subheading: String(source.hero_subheading || "").trim(),
       hero_rotation_seconds: normalizeHeroRotation_(source.hero_rotation_seconds),
+      hero_slides: Array.isArray(source.hero_slides) ?
+        JSON.parse(JSON.stringify(source.hero_slides)) : [],
       primary_button_text: String(source.primary_button_text || "").trim(),
       primary_button_url: String(source.primary_button_url || "").trim(),
       secondary_button_text: String(source.secondary_button_text || "").trim(),
@@ -22502,6 +22616,7 @@
         dateValue :
         getDefaultSundayDateInputValue_(),
       series: String(source.series || "").trim(),
+      series_image_url: String(source.series_image_url || "").trim(),
       sermon_title: String(source.sermon_title || "").trim(),
       speaker: String(source.speaker || "").trim(),
       scripture: String(source.scripture || "").trim(),
@@ -22517,6 +22632,7 @@
       date_iso: normalized.date_iso,
       date: formatSundayDisplayDate_(normalized.date_iso),
       series: normalized.series,
+      series_image_url: normalized.series_image_url,
       sermon_title: normalized.sermon_title,
       speaker: normalized.speaker,
       scripture: normalized.scripture,
@@ -22753,6 +22869,7 @@
   }
 
   function saveHubSettings_() {
+    if (!artworkReady_()) return;
     if (!adminFirestore) {
       adminState.hubSettingsError = "Firestore is not ready yet.";
       renderAdmin_();
@@ -22795,6 +22912,7 @@
       hero_heading: payload.hero_heading,
       hero_subheading: payload.hero_subheading,
       hero_rotation_seconds: payload.hero_rotation_seconds,
+      hero_slides: payload.hero_slides,
       primary_button_text: payload.primary_button_text,
       primary_button_url: payload.primary_button_url,
       secondary_button_text: payload.secondary_button_text,
@@ -22923,6 +23041,7 @@
   }
 
   function publishHubSettingsToPreview_() {
+    if (!artworkReady_()) return;
     var permission = getPageAccessLevel_("hub");
     var actionConfig = getPrimaryContentActionConfig_(permission);
     var payload = buildHubSettingsPayload_();
@@ -23167,6 +23286,7 @@
   }
 
   function publishSundayToPreview_() {
+    if (!artworkReady_()) return;
     var permission = getThisSundayAccessLevel_();
     var actionConfig = getPrimaryContentActionConfig_(permission);
     var payload = buildSundayPayload_();

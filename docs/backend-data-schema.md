@@ -171,6 +171,7 @@ site_title
 hero_heading
 hero_subheading
 hero_rotation_seconds
+hero_slides[]
 primary_button_text
 primary_button_url
 secondary_button_text
@@ -187,6 +188,14 @@ accepts 5, 7 (default), 10, 15, 20 or 30 seconds. Zero means manual only.
 Reduced motion always disables automatic rotation. When omitted, a merged
 publish preserves any saved value. On the dev Hosting channel the selector
 creates a preview link with `?heroRotation=…` and leaves shared settings alone.
+
+Admin → Homepage → Homepage slides controls `hero_slides`. Omission or an
+empty array uses the original welcome fields and eligible Next Steps. Editing
+a slide or changing the order saves a custom list of 1–10 slides in display
+order. Each entry has `eyebrow`, `heading` (required), `accent`, `description`,
+`image_url` and up to two `buttons` with a `label` and `url`. Links point to
+a supported Central section or an HTTPS website. Restore automatic slides
+saves an empty array. An older client omitting this field preserves the list.
 
 Each `homepage_modules` entry has an `id` and `enabled` value. The array order is
 the display order.
@@ -217,11 +226,34 @@ areas. Their writes are merged so one area does not erase the others.
 date
 date_iso
 series
+series_image_url
 sermon_title
 speaker
 scripture
 note
 ```
+
+Admin → Sunday → Sermon Information → Sermon series artwork sets
+`series_image_url`. A 16:9 image works best. Home and Sunday Mode use the
+same graphic until it is replaced or cleared. An empty string restores the
+built-in artwork. Updating only the title leaves the image in place.
+
+### Central artwork
+
+The authenticated `publishPreviewContent` endpoint accepts `centralArtwork`
+uploads for `hubSettings` or `thisSunday` with that section's propose or
+publish permission. It accepts a still JPEG, PNG or WebP up to 10 MiB and
+40 megapixels. It stores a resized WebP in `central-artwork/<section>/`
+under a unique name. The upload returns a download URL. Only the section's
+regular publish or approval flow puts that URL in public content. Removing
+a reference leaves the old file in Storage for earlier revisions.
+
+The dev Hosting channel shares the live backend. Its artwork editors use
+IndexedDB for browser-local previews. Open `/central-public-preview.html?home`
+or `/central-public-preview.html?sunday`, choose **Save preview**, then use
+**View Home** or **Sunday Mode** in the same browser. Only explicit
+`?artworkPreview=home` and `?artworkPreview=sunday` links on dev apply these
+overrides. **Clear preview** removes the selected editor's saved copy.
 
 ### What's New fallbacks
 

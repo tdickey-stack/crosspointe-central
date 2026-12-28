@@ -1,5 +1,6 @@
 import {icon, installWelcome, publishedSteps, stepPoster, stepTopic, seriesPanel, sundayDetails,
-  upcomingButton, upcomingItems, visibleModule} from "./central-public-2027.js?v=2";
+  upcomingButton, upcomingItems, visibleModule} from "./central-public-2027.js?v=3";
+import {applyArtworkPreview} from "./central-public-artwork.js?v=1";
 import {HIGHLIGHT_TYPES, scheduledHighlights} from "./navlab-promotions.js?v=2";
 import {createEventMedia, createEventDateToken, eventLocationMeta} from "./navlab-event-card.js?v=4";
 import {createMarquee} from "./navlab-marquee.js?v=1";
@@ -90,7 +91,7 @@ function appendLink(parent, label, url, secondary = false, analytics = {}) {
 }
 
 function appendCentralLink(parent, label, raw, onNavigate, secondary = true) {
-  const destinations = {"#bible": "bible", "#upcoming-events": "events", "#registrations": "events", "#groups": "groups", "#next-step": "next-steps", "#resources": "next-steps", "#serve-needs": "next-steps", "#current-campaigns": "next-steps"};
+  const destinations = {"#notes": "notes", "#home": "home", "#events": "events", "#next-steps": "next-steps", "#bible": "bible", "#upcoming-events": "events", "#registrations": "events", "#groups": "groups", "#next-step": "next-steps", "#resources": "next-steps", "#serve-needs": "next-steps", "#current-campaigns": "next-steps"};
   const value = text(raw);
   let destination = destinations[value] ||
     (/^https:\/\/(www\.)?crosspointe\.tv\/small-groups\/?$/.test(value) ? "groups" : "");
@@ -520,7 +521,7 @@ function renderHome(root, data, showDetails, onNavigate, interests) {
   }
   let welcome;
   if (branded) {
-    welcome = installWelcome(hero, copy, heading, actions, steps, (parent, label, url, secondary) =>
+    welcome = installWelcome(hero, copy, actions, settings, steps, (parent, label, url, secondary) =>
       appendCentralLink(parent, label, url, onNavigate, secondary));
     welcome?.configure(settings);
   }
@@ -585,7 +586,7 @@ function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interest
   copy.append(actions);
   hero.append(copy);
   if (publicShell()) {
-    const image = seriesPanel(sunday.series);
+    const image = seriesPanel(sunday.series, sunday.series_image_url);
     image.classList.add("sunday-photo");
     hero.append(image);
   } else {
@@ -846,6 +847,7 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(text(data.error) || `Central returned ${response.status}.`);
       if (!data || typeof data.settings !== "object") throw new Error("Unsupported Central response.");
+      if (publicShell()) await applyArtworkPreview(data);
       const showDetails = createDialogController(endpoint, calendarIntegrationsEnabled(data));
       welcome = renderHome(home, data, showDetails, onNavigate, interests);
       renderEvents(events, data, showDetails);
@@ -882,6 +884,8 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
           if (!result.ok) throw new Error("Highlight refresh failed.");
           const fresh = await result.json();
           if (!stopped && fresh && typeof fresh.settings === "object") {
+            if (publicShell()) await applyArtworkPreview(fresh);
+            if (stopped) return;
             latest = fresh;
             welcome?.configure(fresh.settings);
             paintHighlights();

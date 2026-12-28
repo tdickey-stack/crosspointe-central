@@ -9823,3 +9823,18 @@ button:disabled {
 #admin-livestream [role="status"]:not(:empty) {
   margin-top: 16px;
 }
+
+[data-app-route="admin"] .central-welcome-settings summary {
+  cursor: pointer;
+  padding: 12px 0;
+  font-weight: 750;
+}
+[data-app-route="admin"] .central-artwork-review {
+  display: block;
+  width: min(100%, 340px);
+  height: auto;
+  max-height: 220px;
+  object-fit: contain;
+  margin: 8px 0;
+  border-radius: 10px;
+}

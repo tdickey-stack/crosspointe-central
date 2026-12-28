@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Artwork preview · CrossPointe Central</title>
+  <link rel="stylesheet" href="/central-public-editor.css?v=1">
+  <link rel="icon" href="/central-public-heart.svg">
+  <style>
+    @font-face{font-family:Montserrat;src:url(/studio-assets/cp27/Montserrat-VariableFont_wght.ttf);font-weight:100 900;font-display:swap}
+    * {box-sizing:border-box}
+    body {margin:0;color:#27272a;background:#f7f5f1;font:500 15px/1.5 Montserrat,system-ui,sans-serif}
+    header{background:white;border-bottom:1px solid #e5e1da}
+    header div,main{width:min(94%,930px);margin:auto}
+    header div,nav{display:flex;align-items:center;gap:14px}
+    header div{padding:18px 0;font-size:14px;font-weight:850;letter-spacing:-.025em}
+    header a{margin-left:auto;font-size:13px}
+    main{padding:36px 0 70px}
+    h1{margin:0;font-size:clamp(28px,5vw,44px);line-height:1.15;font-weight:880;letter-spacing:-.045em}
+    h1::before{content:"";display:inline-block;width:.48em;height:.7em;margin:0 .38em 0 .14em;transform:skew(-18deg);background:linear-gradient(90deg,#ef3b2d 40%,transparent 40% 60%,#ef3b2d 60%)}
+    main>p{margin:12px 0 24px;max-width:70ch}
+    nav{gap:22px;margin-bottom:16px}
+    a{color:inherit;text-decoration:none}
+    nav a{font-size:14px;font-weight:730;padding:10px 0;border-bottom:3px solid transparent}
+    nav [aria-current]{color:#b72f23;border-color:#ef3b2d}
+    @media(max-width:500px){header div{font-size:12px;gap:9px}header a{font-size:11px}main{padding-top:24px}main>p{font-size:13px}}
+  </style>
+  <script type="module">
+    import {devHosting} from "/central-public-artwork.js?v=1";
+    import {mountArtworkEditor} from "/central-public-editor.js?v=1";
+    if (!devHosting()) {
+      location.replace("/");
+    } else {
+      document.body.hidden = false;
+      const sunday = location.search === "?sunday";
+      document.querySelectorAll("nav a")[Number(sunday)].setAttribute("aria-current","page");
+      const root = document.querySelector("#editor");
+      try {
+        const response = await fetch("/api/central-data", {cache:"no-store"});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        await mountArtworkEditor(root, {section: sunday ? "thisSunday" : "hubSettings", data, editable:true});
+      } catch {
+        root.textContent = "Could not open this preview. Check the connection and allow browser storage, then reload.";
+      }
+    }
+  </script>
+</head>
+<body hidden>
+  <header><div><img src="/central-public-heart.svg" alt="" width="32" height="34">CROSSPOINTE CENTRAL <a href="/">Return to dev ↗</a></div></header>
+  <main>
+    <h1>Artwork preview</h1>
+    <p>Try the Admin editors using Central’s public content. Your changes and images stay in this browser. Save your preview, then open Home or Sunday Mode to see the result.</p>
+    <nav aria-label="Choose an editor"><a href="?home">Homepage slides</a><a href="?sunday">Sunday artwork</a></nav>
+    <div id="editor">Loading artwork…</div>
+  </main>
+</body>
+</html>

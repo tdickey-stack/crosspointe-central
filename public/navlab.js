@@ -1,5 +1,5 @@
 /* Shared navigation for the public Central shell and the isolated design lab. */
-import {mountCentralContent} from "./navlab-content.js?v=19";
+import {mountCentralContent} from "./navlab-content.js?v=20";
 import {mountGroupDirectory} from "./group-directory.js";
 import {mountSundayStudy, mountEverydayBible} from "./navlab-study.js?v=3";
 import {createSundayPlayer} from "./navlab-player.js?v=2";

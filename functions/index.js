@@ -1,3 +1,5 @@
+import {uploadCentralArtwork} from "./central-artwork.js";
+import {mediaFields} from "./central-media-settings.js";
 import {
   applyThumbnail, createThumbnailAdmin,
 } from "./livestream-thumbnail/settings.js";
@@ -2816,6 +2818,8 @@ export const publishPreviewContent = onRequest(
     {
       region: "us-central1",
       cors: true,
+      memory: "512MiB",
+      concurrency: 4,
     },
     async (request, response) => {
       if (request.method !== "POST") {
@@ -2846,6 +2850,32 @@ export const publishPreviewContent = onRequest(
       const requestBody = request.body && typeof request.body === "object" ?
         request.body :
         {};
+      // Use a distinct, non-publishable section. An older server must reject
+      // uploads instead of treating an unknown operation as a publish.
+      if (requestBody.section === "centralArtwork") {
+        const target = requestBody.targetSection;
+        if (target !== "hubSettings" && target !== "thisSunday") {
+          response.status(400).json({error: "Choose a valid artwork section."});
+          return;
+        }
+        try {
+          const actor = await verifyPreviewPublisherAccess_(
+              decodedToken, target, {uploadOnly: true},
+          );
+          const artwork = await uploadCentralArtwork({
+            admin, actor, section: target, dataUrl: requestBody.dataUrl,
+          });
+          response.set("Cache-Control", "no-store");
+          response.status(200).json({ok: true, imageUrl: artwork.imageUrl});
+        } catch (error) {
+          const status = getPreviewPublishStatusCode_(error);
+          response.status(status).json({
+            error: status >= 500 ? "Unable to store the image. Please retry." :
+              getPreviewPublishErrorMessage_(error),
+          });
+        }
+        return;
+      }
       const section = normalizePreviewPublishSection_(requestBody.section);
       const operation = normalizePreviewPublishOperation_(requestBody.operation);
       const payload = requestBody.payload;
@@ -5342,7 +5372,9 @@ function toCentralSettingsFromFirestoreDoc_(snapshot) {
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "site_title");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "hero_heading");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "hero_subheading");
-  Object.assign(nextSettings, heroRotationSetting_(data));
+  Object.assign(nextSettings, heroRotationSetting_(data),
+      mediaFields("hubSettings", data, admin.app().options.storageBucket,
+          {read: true}));
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "googleWebClientId");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "google_web_client_id");
   copyBooleanFieldIfPresent_(nextSettings, data, "googleDocsEnabled");
@@ -5517,6 +5549,8 @@ function toCentralThisSundayFromFirestoreDoc_(snapshot) {
     date: data.date,
     date_iso: data.date_iso,
     series: trimFirestoreStringValue_(data.series),
+    ...mediaFields("thisSunday", data, admin.app().options.storageBucket,
+        {read: true}),
     sermon_title: trimFirestoreStringValue_(data.sermon_title),
     speaker: trimFirestoreStringValue_(data.speaker),
     scripture: trimFirestoreStringValue_(data.scripture),
@@ -7869,7 +7903,9 @@ function extractBestMessage_(payload) {
   return preferredMessage ? String(preferredMessage.value).trim() : "";
 }
 
-async function verifyPreviewPublisherAccess_(decodedToken, section) {
+async function verifyPreviewPublisherAccess_(
+    decodedToken, section, options = {},
+) {
   const email = normalizeAdminEmail_(decodedToken && decodedToken.email);
   if (!isAllowedCentralAdminEmail_(email)) {
     throw createPreviewPublishError_(
@@ -7894,7 +7930,9 @@ async function verifyPreviewPublisherAccess_(decodedToken, section) {
       section,
   );
 
-  if (!canPublishPreviewWithPermission_(permission)) {
+  const canUploadForReview = options.uploadOnly === true &&
+    canSubmitChangeRequestWithPermission_(permission);
+  if (!canPublishPreviewWithPermission_(permission) && !canUploadForReview) {
     throw createPreviewPublishError_(
         "preview-publish-forbidden",
         "Your current admin access level does not allow publishing this section.",
@@ -9535,6 +9573,7 @@ async function publishPreviewSectionPayload_(
   if (section === "thisSunday") {
     return publishPreviewSingletonPayload_({
       publishedDocPath: CENTRAL_PUBLIC_THIS_SUNDAY_DOC_PATH,
+      preserveIfOmitted: ["series_image_url"],
       payload: payload,
       message: "Sunday published.",
       publisher: publisher,
@@ -9606,10 +9645,16 @@ async function hidePreviewStatusBanner_(publisher) {
 async function publishPreviewSingletonPayload_(config) {
   const publishedRef = firestore.doc(config.publishedDocPath);
   const publishedSnapshot = await publishedRef.get();
+  const previous = publishedSnapshot.exists ?
+    publishedSnapshot.data() || {} : {};
+  const payload = {...config.payload};
+  // Older editors omit the graphic. Retain only that field, as merging the
+  // entire Sunday document could resurrect a cleared legacy "notes" value.
+  for (const key of config.preserveIfOmitted || []) {
+    if (!(key in payload) && key in previous) payload[key] = previous[key];
+  }
   const docPayload = withPreviewPublishMetadata_(
-      config.payload || {},
-      publishedSnapshot.exists ? publishedSnapshot.data() || {} : {},
-      config.publisher,
+      payload, previous, config.publisher,
   );
 
   await publishedRef.set(docPayload);
@@ -13164,6 +13209,8 @@ function buildPublishedHubSettingsPayload_(sourceData) {
     hero_heading: trimFirestoreStringValue_(sourceData.hero_heading),
     hero_subheading: trimFirestoreStringValue_(sourceData.hero_subheading),
     ...heroRotationSetting_(sourceData),
+    ...mediaFields("hubSettings", sourceData,
+        admin.app().options.storageBucket),
     primary_button_text: trimFirestoreStringValue_(
         sourceData.primary_button_text,
     ),
@@ -13420,6 +13467,7 @@ function buildPublishedThisSundayPayload_(sourceData) {
   return {
     ...dateFields,
     series: trimFirestoreStringValue_(sourceData.series),
+    ...mediaFields("thisSunday", sourceData, admin.app().options.storageBucket),
     sermon_title: trimFirestoreStringValue_(sourceData.sermon_title),
     speaker: trimFirestoreStringValue_(sourceData.speaker),
     scripture: trimFirestoreStringValue_(sourceData.scripture),

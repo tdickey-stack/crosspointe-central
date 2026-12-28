@@ -20,6 +20,8 @@ module.exports = {
     {
       files: [
         "print-mode/**/*.js",
+        "central-artwork*.js",
+        "central-media-settings*.js",
         "wayfinder/**/*.js",
         "helpers/**/*.js",
         "bible-*.js",

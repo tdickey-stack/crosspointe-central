@@ -1,3 +1,4 @@
+import {artworkSource, devHosting, validButtonUrl} from "./central-public-artwork.js?v=1";
 // Presentation helpers for the public shell. The feed owns visibility, links and dates.
 import {eventDateToken} from "./navlab-event-card.js?v=4";
 
@@ -87,38 +88,69 @@ function setHeadline(heading, [first, second]) {
   heading.classList.toggle("long-heading", first.length > 16);
 }
 
-export function installWelcome(hero, copy, heading, actions, steps, addLink) {
-  const kicker = copy.querySelector(".eyebrow");
-  const intro = copy.querySelector("p:not(.eyebrow)") || node("p", "");
-  if (!intro.parentNode) copy.insertBefore(intro, actions);
-  for (const anchor of actions.querySelectorAll("a")) {
-    const host = new URL(anchor.href).hostname;
-    if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) {
-      if (/^watch us on youtube$/i.test(anchor.textContent)) anchor.textContent = "Watch on YouTube";
-      anchor.prepend(icon("youtube"));
-    }
-    if (/(^|\.)spotify\.com$/.test(host)) {
-      if (/^listen on spotify$/i.test(anchor.textContent)) anchor.textContent = "Spotify";
-      anchor.prepend(icon("spotify"));
-    }
+// The editor and Home start from the same live buttons and enabled ministries.
+export function defaultWelcomeSlides(settings = {}, steps = []) {
+  const [heading, accent = ""] = headlineParts(settings.hero_heading || "Stay connected.");
+  const buttons = ["primary", "secondary"].map((key, index) => ({
+    label: text(settings[key + "_button_text"]) || (index ? "More ways to connect" : "Learn more"),
+    url: text(settings[key + "_button_url"]),
+  })).filter(button => button.url);
+  for (const button of buttons) {
+    if (/^https:\/\/(?:[a-z0-9-]+\.)*(?:youtube\.com|youtu\.be)\//i.test(button.url) &&
+        /^watch us on youtube$/i.test(button.label)) button.label = "Watch on YouTube";
+    if (/^https:\/\/(?:[a-z0-9-]+\.)*spotify\.com\//i.test(button.url) &&
+        /^listen on spotify$/i.test(button.label)) button.label = "Spotify";
   }
-  const slides = [{kicker: kicker.textContent, lines: headlineParts(heading.textContent),
-    intro: intro.textContent, image: 5, controls: [...actions.children]}];
+  const slides = [{eyebrow: text(settings.site_title) || "CrossPointe Central", heading, accent,
+    description: text(settings.hero_subheading), image_url: photo(5), buttons}];
   const baptism = steps.find(item => stepTopic(item) === "baptism");
   if (baptism) {
-    const controls = node("div", "");
-    addLink(controls, text(baptism.button_text) || "Explore baptism", baptism.button_url || baptism.url, false);
-    addLink(controls, "Next Steps", "#next-step", true);
-    slides.push({kicker: "Next Steps", lines: ["Ready for", "baptism?"], image: 0,
-      intro: text(baptism.description), controls: [...controls.children]});
+    slides.push({eyebrow: "Next Steps", heading: "Ready for", accent: "baptism?", image_url: photo(0),
+      description: text(baptism.description), buttons: [
+        {label: text(baptism.button_text) || "Explore baptism", url: text(baptism.button_url || baptism.url)},
+        {label: "Next Steps", url: "#next-steps"},
+      ].filter(button => button.url)});
   }
   if (steps.some(item => stepTopic(item) === "groups")) {
-    const controls = node("div", "");
-    addLink(controls, "Find a group", "#groups", false);
-    slides.push({kicker: "Pointe Groups", lines: ["Find your", "people."], image: 2,
-      intro: "Meet people who will study the Bible with you, pray with you and get to know you.",
-      controls: [...controls.children]});
+    slides.push({eyebrow: "Pointe Groups", heading: "Find your", accent: "people.", image_url: photo(2),
+      description: "Meet people who will study the Bible with you, pray with you and get to know you.",
+      buttons: [{label: "Find a group", url: "#groups"}]});
   }
+  return slides;
+}
+
+export function installWelcome(hero, copy, actions, settings, steps, addLink) {
+  if (!copy.querySelector("p:not(.eyebrow)")) copy.insertBefore(node("p", ""), actions);
+  const custom = Array.isArray(settings.hero_slides) ? settings.hero_slides.filter(slide =>
+    text(slide?.heading) && artworkSource(slide.image_url, "hubSettings")).slice(0, 10) : [];
+  const source = custom.length ? custom : defaultWelcomeSlides(settings, steps);
+  const slides = source.map((item, index) => {
+    // Preserve the existing Bible fallback when Quick links is turned off.
+    const controls = index === 0 ? actions : node("div", "");
+    if (custom.length || index > 0) {
+      const bible = index === 0 ? actions.querySelector("button") : null;
+      controls.replaceChildren();
+      for (const [i, button] of (item.buttons || []).entries()) {
+        if (button?.label && (!custom.length || validButtonUrl(button.url))) {
+          addLink(controls, button.label, button.url, i > 0);
+        }
+      }
+      if (bible && !item.buttons?.some(button => button.url === "#bible")) controls.append(bible);
+    }
+    for (const anchor of controls.querySelectorAll("a")) {
+      const host = new URL(anchor.href).hostname;
+      if (/(^|\.)youtube\.com$|^youtu\.be$/.test(host)) {
+        if (!custom.length && /^watch us on youtube$/i.test(anchor.textContent)) anchor.textContent = "Watch on YouTube";
+        anchor.prepend(icon("youtube"));
+      }
+      if (/(^|\.)spotify\.com$/.test(host)) {
+        if (!custom.length && /^listen on spotify$/i.test(anchor.textContent)) anchor.textContent = "Spotify";
+        anchor.prepend(icon("spotify"));
+      }
+    }
+    return {kicker: text(item.eyebrow), lines: [text(item.heading), text(item.accent)].filter(Boolean),
+      intro: text(item.description), image: item.image_url, controls: [...controls.children]};
+  });
   return mountWelcomeSlides(hero, copy, slides);
 }
 
@@ -134,7 +166,9 @@ function mountWelcomeSlides(hero, copy, slides) {
     const panel = i ? copy.cloneNode(true) : copy;
     const title = panel.querySelector("h1");
     title.removeAttribute("id");
-    panel.querySelector(".eyebrow").textContent = slide.kicker;
+    const eyebrow = panel.querySelector(".eyebrow");
+    eyebrow.textContent = slide.kicker;
+    eyebrow.hidden = !slide.kicker;
     setHeadline(title, slide.lines);
     const description = panel.querySelector("p:not(.eyebrow)");
     description.textContent = slide.intro;
@@ -144,7 +178,8 @@ function mountWelcomeSlides(hero, copy, slides) {
     const image = node("img", "");
     image.alt = "";
     image.fetchPriority = i ? "low" : "high";
-    image.src = photo(slide.image);
+    image.addEventListener("error", () => { image.src = photo(5); }, {once: true});
+    image.src = slide.image;
     photos.append(image);
     Object.assign(slide, {panel, title, image});
     panel.inert = i !== 0;
@@ -183,7 +218,7 @@ function mountWelcomeSlides(hero, copy, slides) {
   }
 
   function updateCounter() {
-    counter.textContent = `0${index + 1} / 0${slides.length}`;
+    counter.textContent = [index + 1, slides.length].map(n => String(n).padStart(2, "0")).join(" / ");
     counter.setAttribute("aria-label", `Slide ${index + 1} of ${slides.length}. ${slides[index].lines.join(" ")}`);
   }
 
@@ -294,7 +329,7 @@ function mountWelcomeSlides(hero, copy, slides) {
 export function heroRotationSeconds(settings, location) {
   let value = settings?.hero_rotation_seconds;
   // The dev Hosting channel shares production data. Preview a timing by URL only.
-  if (/^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/.test(location?.hostname)) {
+  if (devHosting(location)) {
     value = new URLSearchParams(location.search).get("heroRotation") ?? value;
   }
   const seconds = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
@@ -307,13 +342,25 @@ export function sundayArtwork(series) {
 }
 
 // Keep lettering within the crop when long sermon details make the card tall.
-export function seriesPanel(series) {
+export function seriesPanel(series, uploaded) {
   const panel = node("div", "series-panel");
   const image = node("img", "series-art");
-  const source = sundayArtwork(series);
+  const artwork = artworkSource(uploaded, "thisSunday");
+  const source = artwork || sundayArtwork(series);
   image.src = source;
   image.alt = "";
-  if (source.endsWith("thick-thin.jpg")) {
+  if (artwork) {
+    panel.classList.add("series-upload");
+    const backing = node("img", "series-backing");
+    backing.alt = "";
+    backing.src = artwork;
+    panel.append(backing);
+    image.addEventListener("error", () => {
+      const fallback = seriesPanel(series);
+      if (panel.classList.contains("sunday-photo")) fallback.classList.add("sunday-photo");
+      panel.replaceWith(fallback);
+    }, {once: true});
+  } else if (source.endsWith("thick-thin.jpg")) {
     panel.classList.add("series-lettering");
     panel.style.setProperty("--series-image", `url("${source}")`);
   }
@@ -323,7 +370,7 @@ export function seriesPanel(series) {
 
 export function sundayDetails(sunday, openNotes) {
   const article = node("article", "sunday-summary card");
-  const art = seriesPanel(sunday.series);
+  const art = seriesPanel(sunday.series, sunday.series_image_url);
   const body = node("div", "sunday-details");
   const title = text(sunday.sermon_title) || text(sunday.series) || "Sunday Worship";
   body.append(node("h3", "", title));

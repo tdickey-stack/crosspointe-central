@@ -220,6 +220,8 @@
   max-width: min(37vw, 488px);
   margin: 0;
 }
+.live-hero .hero-actions:empty { display: none; }
+.live-hero .hero-actions > .button { overflow-wrap: anywhere; max-width: 100%; white-space: normal; }
 .live-hero .hero-actions { gap: 13px; margin-top: 29px; }
 .live-hero .button, .sunday-home-hero .button { min-height: 48px; padding: 12px 20px; gap: 10px; }
 :root:not([data-seasonal-experience]) :is(.live-hero,.sunday-home-hero) .button.secondary {
@@ -322,6 +324,19 @@
 .sunday-summary .series-panel { position: relative; }
 .series-panel { display: grid; place-items: center; overflow: hidden; container-type: inline-size; }
 .series-art { position: absolute; width: 100%; height: 100%; object-fit: cover; }
+.series-backing {
+  position: absolute;
+  width: 120%;
+  height: 120%;
+  max-width: none;
+  object-fit: cover;
+  filter: blur(16px) brightness(.58);
+}
+.series-upload .series-art { object-fit: contain; }
+.sunday-photo.series-upload .series-art { padding-left: 19%; }
+@media (max-width: 760px) {
+  .sunday-photo.series-upload .series-art { padding-left: 0; top: 13%; height: 87%; }
+}
 .series-lettering::before {
   content: "";
   position: absolute;

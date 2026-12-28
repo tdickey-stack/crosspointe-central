@@ -144,7 +144,7 @@ export function createPrintModeHandler(options) {
         return;
       }
 
-      let sourceData = request.body && typeof request.body === "object" ?
+      const sourceData = request.body && typeof request.body === "object" ?
         request.body :
         {};
       const hasBulletinLayout = Object.prototype.hasOwnProperty.call(
@@ -155,30 +155,42 @@ export function createPrintModeHandler(options) {
           sourceData,
           "layout3",
       );
-      if (!hasBulletinLayout || !hasLayout3) {
-        const existingSnapshot = await firestore
-            .doc(PRINT_MODE_SETTINGS_DOC_PATH)
-            .get();
-        const existingData = existingSnapshot.exists ?
-          existingSnapshot.data() :
-          {};
-        sourceData = {
-          ...sourceData,
-          ...(!hasBulletinLayout ? {
-            bulletinLayout: existingData.bulletinLayout,
-          } : {}),
-          ...(!hasLayout3 ? {
-            layout3: existingData.layout3,
-          } : {}),
-        };
-      }
-      const config = normalizePrintModePayload(sourceData);
-      await firestore.doc(PRINT_MODE_SETTINGS_DOC_PATH).set({
+      const givingSource = sourceData.giving &&
+        typeof sourceData.giving === "object" ? sourceData.giving : {};
+      const hasGivingEnabled = typeof givingSource.enabled === "boolean";
+      const settingsRef = firestore.doc(PRINT_MODE_SETTINGS_DOC_PATH);
+      const makeWrite = (config) => ({
         ...config,
         updatedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedByUid: actor.uid,
         updatedByEmail: actor.email,
       });
+      let config;
+      if (!hasBulletinLayout || !hasLayout3 || !hasGivingEnabled) {
+        config = await firestore.runTransaction(async (transaction) => {
+          const snapshot = await transaction.get(settingsRef);
+          const existingData = snapshot.exists ? snapshot.data() : {};
+          const merged = {
+            ...sourceData,
+            ...(!hasBulletinLayout ? {
+              bulletinLayout: existingData.bulletinLayout,
+            } : {}),
+            ...(!hasLayout3 ? {layout3: existingData.layout3} : {}),
+            ...(!hasGivingEnabled ? {
+              giving: {
+                ...givingSource,
+                enabled: existingData.giving && existingData.giving.enabled,
+              },
+            } : {}),
+          };
+          const normalized = normalizePrintModePayload(merged);
+          transaction.set(settingsRef, makeWrite(normalized));
+          return normalized;
+        });
+      } else {
+        config = normalizePrintModePayload(sourceData);
+        await settingsRef.set(makeWrite(config));
+      }
 
       await writePrintModeAuditLog_(actor, config.events.length, options);
 

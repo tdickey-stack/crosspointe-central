@@ -208,6 +208,7 @@ export function normalizePrintModePayload(sourceData) {
       backHeading: normalizePrintModeBackHeading_(headingsSource.backHeading),
     },
     giving: {
+      enabled: givingSource.enabled !== false,
       monthlyBudget: normalizePrintModeDollarValue_(
           givingSource.monthlyBudget,
       ),

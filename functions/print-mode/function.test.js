@@ -134,6 +134,7 @@ test("Print Mode POST preserves settings and audit write paths", async () => {
       printFormat: "full-page",
       bulletinLayout: "scannable",
       layout3: null,
+      giving: {enabled: true},
       showCutLine: true,
       campaignDescriptionOverrides: [{
         id: "campaign-1",
@@ -204,6 +205,7 @@ test("GET and POST preserve selections regardless of custom size", async () => {
         set: async (value) => writes.push(value),
       }),
       collection: () => ({add: async () => {}}),
+      runTransaction: runTransaction_,
     },
     allowedAdminEmailDomains: ["crosspointe.tv"],
     getFirestoreRoomRulesOverride: async () => ({shouldOverride: false}),
@@ -301,6 +303,7 @@ test("Print Mode POST preserves fields omitted by stale clients", async (t) => {
         collection: () => ({
           add: async () => {},
         }),
+        runTransaction: runTransaction_,
       };
       const response = createResponse_();
       const handler = createPrintModeHandler({
@@ -338,6 +341,116 @@ test("Print Mode POST preserves fields omitted by stale clients", async (t) => {
     });
   }
 });
+
+test("POST respects Generosity across client versions", async (t) => {
+  const amounts = {
+    monthlyBudget: 100,
+    monthToDateGiving: 200,
+    annualBudget: 300,
+    yearToDateGiving: 400,
+  };
+  for (const [name, enabled, expected, expectedReads] of [
+    ["omitted", undefined, false, 1],
+    ["non-boolean", "false", false, 1],
+    ["explicitly enabled", true, true, 0],
+    ["explicitly disabled", false, false, 0],
+  ]) {
+    await t.test(name, async () => {
+      let reads = 0;
+      let written;
+      const firestore = {
+        doc: (path) => path === "centralAdmin/root/users/user-1" ? {
+          get: async () => createSnapshot_({
+            active: true, pageAccess: {settings: "admin"},
+          }),
+        } : {
+          get: async () => {
+            reads += 1;
+            return createSnapshot_({giving: {enabled: false}});
+          },
+          set: async (value) => {
+            written = value;
+          },
+        },
+        collection: () => ({add: async () => {}}),
+        runTransaction: runTransaction_,
+      };
+      const handler = createPrintModeHandler({
+        admin: createAdmin_(), firestore, allowedAdminEmails: [],
+        allowedAdminEmailDomains: ["crosspointe.tv"],
+      });
+      const response = createResponse_();
+      await handler({
+        method: "POST", headers: {authorization: "Bearer valid-token"},
+        body: {
+          bulletinLayout: "classic", layout3: null,
+          giving: {...amounts, enabled},
+        },
+      }, response);
+      assert.equal(response.statusCode, 200);
+      assert.equal(reads, expectedReads);
+      assert.deepEqual(written.giving, {...amounts, enabled: expected});
+      assert.deepEqual(response.body.config.giving, written.giving);
+    });
+  }
+});
+
+test("POST retries preservation using the latest snapshot", async () => {
+  let attempts = 0;
+  let committed;
+  const settingsRef = {};
+  const firestore = {
+    doc: (path) => path === "centralAdmin/root/users/user-1" ? {
+      get: async () => createSnapshot_({
+        active: true, pageAccess: {settings: "admin"},
+      }),
+    } : settingsRef,
+    collection: () => ({add: async () => {}}),
+    runTransaction: async (callback) => {
+      let result;
+      for (const enabled of [true, false]) {
+        attempts += 1;
+        let pending;
+        result = await callback({
+          get: async (ref) => {
+            assert.equal(ref, settingsRef);
+            return createSnapshot_({giving: {enabled}});
+          },
+          set: (ref, value) => {
+            assert.equal(ref, settingsRef);
+            pending = value;
+          },
+        });
+        if (attempts === 2) committed = pending;
+      }
+      return result;
+    },
+  };
+  const response = createResponse_();
+  const handler = createPrintModeHandler({
+    admin: createAdmin_(), firestore, allowedAdminEmails: [],
+    allowedAdminEmailDomains: ["crosspointe.tv"],
+  });
+  await handler({
+    method: "POST", headers: {authorization: "Bearer valid-token"},
+    body: {
+      bulletinLayout: "classic", layout3: null,
+      giving: {monthlyBudget: 100},
+    },
+  }, response);
+  assert.equal(response.statusCode, 200);
+  assert.equal(attempts, 2);
+  assert.equal(committed.giving.enabled, false);
+  assert.equal(committed.giving.monthlyBudget, 100);
+  assert.deepEqual(response.body.config.giving, committed.giving);
+});
+
+async function runTransaction_(callback) {
+  return callback({
+    get: (ref) => ref.get(),
+    set: (ref, value) => ref.set(value),
+  });
+}
 
 function createAdmin_() {
   return {

@@ -52,6 +52,31 @@ test("Print Mode migrates the legacy two-week heading", () => {
   assert.equal(payload.headings.backHeading, "The Next Four Weeks");
 });
 
+test("Generosity defaults on and hiding it preserves amounts", () => {
+  const values = {
+    monthlyBudget: 1234,
+    monthToDateGiving: 2345,
+    annualBudget: 3456,
+    yearToDateGiving: 4567,
+  };
+  for (const enabled of [undefined, null, true, 0, "false"]) {
+    const payload = normalizePrintModePayload({giving: {...values, enabled}});
+    assert.deepEqual(payload.giving, {...values, enabled: true});
+  }
+  assert.equal(normalizePrintModePayload({}).giving.enabled, true);
+  const hidden = normalizePrintModePayload({
+    giving: {...values, enabled: false},
+  });
+  assert.deepEqual(hidden.giving, {...values, enabled: false});
+  assert.deepEqual(normalizePrintModePayload(hidden).giving, hidden.giving);
+  assert.deepEqual(
+      normalizePrintModePayload({
+        giving: {...hidden.giving, enabled: true},
+      }).giving,
+      {...values, enabled: true},
+  );
+});
+
 test("Print Mode payload normalizes settings within existing limits", () => {
   const payload = normalizePrintModePayload({
     serviceDate: "2026-07-26",

@@ -59,7 +59,7 @@
       id: "front",
       label: "Front Page",
       shortLabel: "Front",
-      description: "Choose giving, campaign, and serve information.",
+      description: "Choose what appears on the front of your bulletin.",
     },
     {
       id: "events",
@@ -441,7 +441,7 @@
       "hub", "home-promotions", "quick-links", "status-banner",
     ]},
     {id: "sunday", label: "Sunday", pageIds: [
-      "sunday", "settings-sunday-mode", "settings-livestream", "bulletin",
+      "sunday", "settings-sunday-mode", "settings-livestream",
     ]},
     {id: "next-steps", label: "Next Steps", pageIds: [
       "next-steps", "serve-needs", "campaigns", "resources",
@@ -452,7 +452,7 @@
   ];
   var ADMIN_NAV_SECTIONS = [
     {label: "", items: ["overview", "change-requests"]},
-    {label: "Content", items: ["hub", "sunday", "events", "next-steps"]},
+    {label: "Content", items: ["hub", "sunday", "bulletin", "events", "next-steps"]},
     {label: "Administration", items: ["notifications", "integrations", "wayfinder", "settings"]},
   ];
   var ADMIN_TAB_LABELS = {
@@ -501,7 +501,7 @@
   var ADMIN_SEARCH_TERMS = {
     hub: "hero carousel photo auto scroll rotation homepage countdown featured event",
     sunday: "this week graphic speaker message scripture series notes",
-    bulletin: "pdf insert print",
+    bulletin: "pdf insert print giving generosity budget",
     "settings-team": "add users staff roles invite permissions",
     "settings-rooms": "planning center",
     "sermon-links": "facebook instagram clearstream sms sermon links",
@@ -1267,6 +1267,8 @@
     hubSundayError: "",
     hubSundayMessage: "",
     bulletinLoaded: false,
+    bulletinGivingPreviewKey: "",
+    bulletinGivingChanged: false,
     bulletinLoading: false,
     bulletinRefreshing: false,
     bulletinAutoRefreshStarted: false,
@@ -4924,6 +4926,24 @@
       return;
     }
 
+    if (field === "bulletin.giving.enabled") {
+      if (event.type !== "change" || adminState.bulletinSaving ||
+          !isEditorLevelPermission_(getPageAccessLevel_("bulletin"))) return;
+      updateBulletinDraftField_("giving.enabled", nextValue);
+      if (adminState.bulletinGivingPreviewKey) {
+        try {
+          window.localStorage.setItem(adminState.bulletinGivingPreviewKey, String(nextValue));
+        } catch (error) {
+          adminState.bulletinMessage = "Browser storage is unavailable. This switch applies only to the current draft.";
+        }
+      } else {
+        markAdminDirtyScope_("bulletin");
+      }
+      renderAdmin_();
+      appEl.querySelector('[data-admin-field="bulletin.giving.enabled"]')?.focus({preventScroll: true});
+      return;
+    }
+
     if (field === "hero-rotation-preview") {
       // Dev Hosting shares the live backend. Keep this separate from publishable fields.
       adminState.heroRotationPreview = normalizeHeroRotation_(nextValue);
@@ -5014,6 +5034,16 @@
 
     if (field.indexOf("bulletin.") === 0) {
       updateBulletinDraftField_(field.replace("bulletin.", ""), nextValue);
+      if (field.indexOf("bulletin.giving.") === 0 && event.type === "change") {
+        // Keep the switch mounted when clicking it directly from a money field.
+        event.target.value = String(normalizeBulletinMoney_(nextValue) || "");
+        var givingSection = renderBulletinGiving_(getBulletinLayout_());
+        appEl.querySelectorAll(".central-bulletin-giving, .b3-giving").forEach(function(section) {
+          section.outerHTML = givingSection;
+        });
+        syncBulletinFrontFit_();
+        return;
+      }
       if (
         field === "bulletin.featured.description" ||
         field === "bulletin.fallbackHero.description"
@@ -7762,7 +7792,7 @@
     }
 
     if (page.id === "bulletin") {
-      return "A guided Sunday print workflow with a live preview.";
+      return "Build, preview and print your bulletin or save it as a PDF.";
     }
 
     if (page.id === "events") {
@@ -8277,7 +8307,7 @@
   }
 
   function getPrintModeStepDefinition_(step) {
-    if (getBulletinLayout_() === "readable" && Number(step) === 3) return {label: "Front Content", description: "Reserve the hero and generosity, then choose content for two flexible front slots."};
+    if (getBulletinLayout_() === "readable" && Number(step) === 3) return {label: "Front Content", description: "Choose whether to show Generosity and fill the two front slots."};
     if (getBulletinLayout_() === "readable" && Number(step) === 4) return {label: "Back Content", description: "Choose individual events and flexible content; card heights adjust automatically."};
     var definition =
       PRINT_MODE_STEPS[Math.max(0, getPrintModeStepIndex_(step))] ||
@@ -9020,39 +9050,13 @@
   function renderPrintModeFrontStep_(canSave) {
     if (getBulletinLayout_() === "readable") return renderBulletinLayout3Step_(canSave, "front");
     var data = adminState.bulletinCentralData || {};
-    var giving = adminState.bulletinDraft.giving || {};
     var campaigns = Array.isArray(data.campaigns) ? data.campaigns : [];
     var serveNeeds = Array.isArray(data.serveNeeds) ? data.serveNeeds : [];
     var selectionState = getBulletinFrontContentSelectionState_();
     var fullPage = getBulletinPrintFormat_() === "full-page";
 
     return [
-      fullPage ? "" : [
-        "<div class=\"central-admin-item central-admin-bulletin-settings\">",
-      "<div class=\"central-admin-item-header\"><strong>Giving Snapshot</strong></div>",
-      "<div class=\"central-admin-form-grid\">",
-      renderBulletinMoneyInput_(
-          "Monthly Budget",
-          "monthlyBudget",
-          giving.monthlyBudget,
-      ),
-      renderBulletinMoneyInput_(
-          getBulletinGivingPeriodInputLabel_(),
-          "monthToDateGiving",
-          giving.monthToDateGiving,
-      ),
-      renderBulletinMoneyInput_(
-          "Annual Budget",
-          "annualBudget",
-          giving.annualBudget,
-      ),
-      renderBulletinMoneyInput_(
-          "Year-to-Date Giving",
-          "yearToDateGiving",
-          giving.yearToDateGiving,
-      ),
-      "</div></div>",
-      ].join(""),
+      fullPage ? "" : renderBulletinGivingEditor_(canSave),
       "<div class=\"central-admin-item central-admin-bulletin-front-content\">",
       "<div class=\"central-admin-item-header\"><strong>Front Page Content</strong></div>",
       "<div class=\"central-admin-print-mode-content-budget\"><strong>",
@@ -9476,7 +9480,8 @@
       "<strong>", frontContentSummary,
       "</strong><small>",
       "Plus the selected hero" +
-        (fullPage ? "" : " and giving"),
+        (fullPage ? "" : adminState.bulletinDraft.giving.enabled === false ?
+          " · Generosity off" : " · Generosity on"),
       "</small></div>",
       fullPage ? "" : [
         "<div class=\"central-admin-item\"><span class=\"central-admin-print-mode-review-label\">Back Page</span>",
@@ -9551,7 +9556,7 @@
       "\"><input type=\"radio\" name=\"bulletin-layout\" value=\"readable\" data-admin-field=\"bulletin.bulletinLayout\"",
       bulletinLayout === "readable" ? " checked" : "",
       !canSave ? " disabled" : "",
-      "><span><strong>Layout 3 — Readable</strong><small>12pt minimum, two flexible front slots, and six back slots. Half-letter only.</small></span></label>",
+      "><span><strong>Layout 3 — Readable</strong><small>12pt minimum, two flexible front slots and two columns on the back. Half-letter only.</small></span></label>",
       "</fieldset>",
       "<fieldset class=\"central-admin-bulletin-hero-source central-admin-bulletin-print-format\">",
       "<legend>Insert Size</legend>",
@@ -9585,7 +9590,6 @@
   }
 
   function renderBulletinSettingsEditor_(canSave) {
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
 
     return [
@@ -9628,19 +9632,44 @@
         value: adminState.bulletinDraft.serviceDate,
         type: "date",
       }),
-      renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget),
-      renderBulletinMoneyInput_("Month-to-Date Giving", "monthToDateGiving", giving.monthToDateGiving),
-      renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget),
-      renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving),
       "</div></div>",
+      renderBulletinGivingEditor_(canSave),
       "</div>",
     ].join("");
   }
 
-  function renderBulletinMoneyInput_(label, fieldName, value) {
+  function renderBulletinGivingEditor_(canSave) {
+    var giving = adminState.bulletinDraft.giving || {};
+    var enabled = giving.enabled !== false;
+    return [
+      '<div class="central-admin-item central-admin-bulletin-settings">',
+      '<label class="ca-giving-switch"><strong>Show Generosity</strong>',
+      '<span aria-hidden="true">', enabled ? "On" : "Off", '</span>',
+      '<input type="checkbox" role="switch" data-admin-field="bulletin.giving.enabled"',
+      ' aria-describedby="ca-giving-hint"', enabled ? " checked" : "",
+      canSave && !adminState.bulletinSaving ? "" : " disabled", '></label>',
+      '<small id="ca-giving-hint" class="central-admin-field-hint">',
+      enabled ? "Includes the figures and giving link in print and PDF." :
+        "Hidden in preview, print and PDF. Your figures are preserved.",
+      adminState.bulletinGivingPreviewKey ? " On dev, this switch applies only in this browser." : "",
+      '</small>',
+      enabled ? [
+        '<div class="central-admin-form-grid">',
+        renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget, canSave),
+        renderBulletinMoneyInput_(getBulletinGivingPeriodInputLabel_(), "monthToDateGiving", giving.monthToDateGiving, canSave),
+        renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget, canSave),
+        renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving, canSave),
+        '</div>',
+      ].join("") : "",
+      '</div>',
+    ].join("");
+  }
+
+  function renderBulletinMoneyInput_(label, fieldName, value, canSave) {
     return renderAdminInputField_({
       label: label,
       field: "bulletin.giving." + fieldName,
+      disabled: !canSave,
       value: String(value || ""),
       type: "number",
       placeholder: "0",
@@ -10313,8 +10342,9 @@
 
   function renderBulletinLayout3Budget_() {
     var usage = getBulletinLayout3Capacity_();
-    return '<div class="b3-editor-budget"><strong>Front: ' + usage.front +
-      '/2 slots · Back: ' + usage.back + ' cards</strong><p>Front: Standard uses 1 slot; Large uses 2. Back cards size automatically; the print check measures the complete page.</p></div>';
+    return '<div class="b3-editor-budget"><strong>Front · ' + usage.front +
+      '/2 slots &nbsp; Back · ' + usage.back + (usage.back === 1 ? ' card' : ' cards') +
+      '</strong><p>Standard items use one front slot and large items use two. Cards on the back adjust to fit their content.</p></div>';
   }
 
   function renderBulletinLayout3Segments_(key, field, value, options, canSave) {
@@ -10371,14 +10401,9 @@
 
   function renderBulletinLayout3Step_(canSave, side) {
     var catalog = getBulletinLayout3Catalog_();
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
     return renderBulletinLayout3Budget_() +
-      (side === "front" ? '<div class="central-admin-item"><h3>Generosity</h3><div class="central-admin-form-grid">' +
-        renderBulletinMoneyInput_("Monthly Budget", "monthlyBudget", giving.monthlyBudget) +
-        renderBulletinMoneyInput_(getBulletinGivingPeriodInputLabel_(), "monthToDateGiving", giving.monthToDateGiving) +
-        renderBulletinMoneyInput_("Annual Budget", "annualBudget", giving.annualBudget) +
-        renderBulletinMoneyInput_("Year-to-Date Giving", "yearToDateGiving", giving.yearToDateGiving) + '</div></div>' :
+      (side === "front" ? renderBulletinGivingEditor_(canSave) :
         '<div class="central-admin-item">' + renderAdminInputField_({label: "Back Page Heading", field: "bulletin.headings.backHeading", value: headings.backHeading, maxLength: 80, disabled: !canSave}) + '</div>') +
       (side === "back" ? renderBulletinLayout3Events_(canSave) : '') +
       '<div class="central-admin-item central-admin-bulletin-front-content">' +
@@ -10397,7 +10422,8 @@
   }
 
   function renderBulletinLayout3Review_(canSave) {
-    return renderBulletinLayout3Budget_() + '<div class="central-admin-item"><h3>Print check</h3><p>Review both sides. Any overflowing card must be shortened, resized, or removed before printing. You can save an unfinished draft.</p><p>Print two-sided, flip on the short edge, at 100% scale. Check a paper proof for readability.</p>' +
+    return renderBulletinLayout3Budget_() + '<div class="central-admin-item"><h3>Print check</h3><strong>Generosity ' +
+      (adminState.bulletinDraft.giving.enabled === false ? 'off' : 'on') + '</strong><p>Review both sides. Any overflowing card must be shortened, resized, or removed before printing. You can save an unfinished draft.</p><p>Print two-sided, flip on the short edge, at 100% scale. Check a paper proof for readability.</p>' +
       renderAdminCheckboxField_({label: "Show center cut guide", field: "bulletin.showCutLine", checked: adminState.bulletinDraft.showCutLine === true, disabled: !canSave}) + '</div>';
   }
 
@@ -10494,7 +10520,6 @@
     var hero = getBulletinFrontHero_();
     var heroImage = hero.source === "featured" ? getBulletinFeaturedPrintImageUrl_(hero) : getBulletinFallbackImageUrl_(hero.image_url);
     var heroHasCta = hero.source === "featured" && !!getBulletinEventSourceUrl_(hero.registration_url);
-    var giving = draft.giving || {};
     return header + '<section class="b3-hero" data-b3-region="Hero">' +
       (heroHasCta ? renderBulletinLayout3EventMedia_(hero, getBulletinEventSourceUrl_(heroImage)) :
         heroImage ? '<img class="b3-hero-image" src="' + escapeAttr_(heroImage) + '" alt="">' : '') +
@@ -10502,10 +10527,7 @@
       (hero.source === "featured" ? renderBulletinLayout3Meta_(hero) : '') +
       (hero.includeDescription && hero.description ? '<div class="b3-copy">' + renderAdminMarkdownLite_(hero.description) + '</div>' : '') +
       '</div></section><section class="b3-front-slots" data-b3-region="Front slots">' + entries.map(function(entry) { return renderBulletinLayout3Card_(entry); }).join('') +
-      '</section><section class="b3-giving" data-b3-region="Generosity"><h2>Generosity at a Glance</h2><div class="b3-giving-grid">' +
-      renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget) + renderBulletinGivingStat_(getBulletinGivingPeriodLabel_(), giving.monthToDateGiving) +
-      renderBulletinGivingStat_("Annual Budget", giving.annualBudget) + renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving) +
-      '</div><p class="b3-giving-link">Give securely at <strong>crosspointe.tv/give</strong></p></section>';
+      '</section>' + renderBulletinGiving_("readable");
   }
 
   function bulletinLayout3ContentOverflows_(region) {
@@ -10657,6 +10679,9 @@
     var className = "central-bulletin-panel central-bulletin-panel-" + side;
     if (getBulletinLayout_() === "readable") {
       className += " is-bulletin-layout-readable";
+      if (side === "front" && adminState.bulletinDraft.giving.enabled === false) {
+        className += " is-giving-hidden";
+      }
     } else if (side === "front") {
       className += " " + getBulletinFrontDensityClass_();
       if (getBulletinLayout_() === "scannable") {
@@ -10693,7 +10718,6 @@
     var campaigns = getSelectedBulletinCampaigns_();
     var serveNeeds = getSelectedBulletinServeNeeds_();
     var fallbackBlocks = getBulletinFallbackBlocksForPrint_("front");
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
     var heroSchedule = hero.source === "featured" ?
       [hero.date, hero.time].filter(Boolean).join(" · ") : "";
@@ -10739,18 +10763,8 @@
           fallbackBlocks,
       ),
       "</div>",
-      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") : [
-        "<section class=\"central-bulletin-card central-bulletin-giving\"><span class=\"central-bulletin-label\">Generosity at a Glance</span>",
-        "<div class=\"central-bulletin-giving-grid\">",
-        renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
-        renderBulletinGivingStat_(
-            getBulletinGivingPeriodLabel_(),
-            giving.monthToDateGiving,
-        ),
-        renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
-        renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
-        "</div><p class=\"central-bulletin-giving-link\">Give securely at <strong>crosspointe.tv/give</strong></p></section>",
-      ].join(""),
+      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") :
+        renderBulletinGiving_("scannable"),
     ].join("");
   }
 
@@ -10763,7 +10777,6 @@
     var campaigns = getSelectedBulletinCampaigns_();
     var serveNeeds = getSelectedBulletinServeNeeds_();
     var fallbackBlocks = getBulletinFallbackBlocksForPrint_("front");
-    var giving = adminState.bulletinDraft.giving || {};
     var headings = adminState.bulletinDraft.headings || {};
 
     return [
@@ -10798,18 +10811,8 @@
           fallbackBlocks,
       ),
       "</div>",
-      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") : [
-        "<section class=\"central-bulletin-card central-bulletin-giving\"><span class=\"central-bulletin-label\">Generosity</span>",
-        "<div class=\"central-bulletin-giving-grid\">",
-        renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
-        renderBulletinGivingStat_(
-            getBulletinGivingPeriodLabel_(),
-            giving.monthToDateGiving,
-        ),
-        renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
-        renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
-        "</div><p class=\"central-bulletin-giving-link\">Give securely at <strong>crosspointe.tv/give</strong></p></section>",
-      ].join(""),
+      fullPage ? renderBulletinDetailsCta_("central-bulletin-full-page-cta") :
+        renderBulletinGiving_("classic"),
     ].join("");
   }
 
@@ -10929,6 +10932,24 @@
           renderAdminMarkdownLite_(block.description) + "</div>" :
         "",
       "</div></section>",
+    ].join("");
+  }
+
+  function renderBulletinGiving_(layout) {
+    var giving = adminState.bulletinDraft.giving || {};
+    if (giving.enabled === false) return "";
+    var readable = layout === "readable";
+    var prefix = readable ? "b3-giving" : "central-bulletin-giving";
+    return [
+      readable ? '<section class="b3-giving" data-b3-region="Generosity"><h2>Generosity at a Glance</h2>' :
+        '<section class="central-bulletin-card central-bulletin-giving"><span class="central-bulletin-label">' +
+          (layout === "classic" ? "Generosity" : "Generosity at a Glance") + '</span>',
+      '<div class="', prefix, '-grid">',
+      renderBulletinGivingStat_("Monthly Budget", giving.monthlyBudget),
+      renderBulletinGivingStat_(getBulletinGivingPeriodLabel_(), giving.monthToDateGiving),
+      renderBulletinGivingStat_("Annual Budget", giving.annualBudget),
+      renderBulletinGivingStat_("YTD Giving", giving.yearToDateGiving),
+      '</div><p class="', prefix, '-link">Give securely at <strong>crosspointe.tv/give</strong></p></section>',
     ].join("");
   }
 
@@ -19574,6 +19595,22 @@
     loadBulletinMode_();
   }
 
+  // Dev Hosting can still point at a backend that discards this setting.
+  // In that case, keep only the switch in this browser, never the amounts.
+  function restoreBulletinGivingPreview_(config) {
+    adminState.bulletinGivingChanged = false;
+    adminState.bulletinGivingPreviewKey = "";
+    if (!/^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/.test(window.location.hostname) ||
+        typeof config?.giving?.enabled === "boolean" || !adminState.user?.uid) return;
+    adminState.bulletinGivingPreviewKey = "central-admin:print-giving-preview:" + adminState.user.uid;
+    try {
+      adminState.bulletinDraft.giving.enabled =
+        window.localStorage.getItem(adminState.bulletinGivingPreviewKey) !== "false";
+    } catch (error) {
+      // The in-memory draft still works with browser storage blocked.
+    }
+  }
+
   function loadBulletinMode_() {
     adminState.bulletinLoading = true;
     adminState.bulletinError = "";
@@ -19592,6 +19629,7 @@
           result && result.config,
           adminState.bulletinCentralData,
       );
+      restoreBulletinGivingPreview_(result && result.config);
       adminState.bulletinMessage = getBulletinSyncMessage_(
           adminState.bulletinSync,
           false,
@@ -20595,6 +20633,7 @@
         backHeading: "The Next Four Weeks",
       },
       giving: {
+        enabled: true,
         monthlyBudget: 0,
         monthToDateGiving: 0,
         annualBudget: 0,
@@ -20684,6 +20723,7 @@
       backHeading: normalizeBulletinBackHeading_(savedHeadings.backHeading),
     };
     draft.giving = {
+      enabled: savedGiving.enabled !== false,
       monthlyBudget: normalizeBulletinMoney_(savedGiving.monthlyBudget),
       monthToDateGiving: normalizeBulletinMoney_(
           savedGiving.monthToDateGiving,
@@ -21521,7 +21561,10 @@
       }
     }
 
-    if (fieldName.indexOf("giving.") === 0) {
+    if (fieldName === "giving.enabled") {
+      adminState.bulletinDraft.giving.enabled = value !== false;
+      adminState.bulletinGivingChanged = !adminState.bulletinGivingPreviewKey;
+    } else if (fieldName.indexOf("giving.") === 0) {
       adminState.bulletinDraft.giving[fieldName.replace("giving.", "")] =
         normalizeBulletinMoney_(value);
     } else if (fieldName.indexOf("headings.") === 0) {
@@ -21679,6 +21722,8 @@
         backHeading: normalizeBulletinBackHeading_(draft.headings.backHeading),
       },
       giving: {
+        // A stale tab editing other content must not restore hidden figures.
+        ...(adminState.bulletinGivingChanged ? {enabled: draft.giving.enabled !== false} : {}),
         monthlyBudget: normalizeBulletinMoney_(draft.giving.monthlyBudget),
         monthToDateGiving: normalizeBulletinMoney_(
             draft.giving.monthToDateGiving,
@@ -22109,6 +22154,12 @@
     return false;
   }
 
+  function setBulletinSaving_(saving) {
+    adminState.bulletinSaving = saving;
+    var toggle = appEl.querySelector('[data-admin-field="bulletin.giving.enabled"]');
+    if (toggle) toggle.disabled = saving || !isEditorLevelPermission_(getPageAccessLevel_("bulletin"));
+  }
+
   async function saveBulletinMode_() {
     if (!isEditorLevelPermission_(getPageAccessLevel_("bulletin"))) {
       adminState.bulletinError =
@@ -22120,22 +22171,32 @@
     if (document.fonts) await document.fonts.ready;
     if (getBulletinLayout_() !== "readable" && !validateBulletinFrontFit_()) return;
 
-    adminState.bulletinSaving = true;
+    setBulletinSaving_(true);
     adminState.bulletinError = "";
     syncAdminFloatingSaveBar_();
     syncAdminActionButtonFeedback_();
 
     callBulletinModeEndpoint_("POST", buildBulletinModePayload_())
-        .then(function() {
+        .then(function(result) {
           completePendingAdminActionFeedback_();
-          adminState.bulletinSaving = false;
+          setBulletinSaving_(false);
+          adminState.bulletinGivingChanged = false;
           adminState.bulletinMessage = "";
+          var enabled = result?.config?.giving?.enabled;
+          if (!adminState.bulletinGivingPreviewKey && typeof enabled === "boolean" &&
+              enabled !== adminState.bulletinDraft.giving.enabled) {
+            adminState.bulletinDraft.giving.enabled = enabled;
+            adminState.bulletinMessage = "Generosity changed in another session. It is now " +
+              (enabled ? "on" : "off") + ". Check the preview before printing.";
+            renderAdmin_();
+            return;
+          }
           syncAdminFloatingSaveBar_();
           syncAdminActionButtonFeedback_();
         })
         .catch(function(error) {
           clearPendingAdminActionFeedback_();
-          adminState.bulletinSaving = false;
+          setBulletinSaving_(false);
           adminState.bulletinError = error && error.message ?
             error.message :
             "Unable to save Print Mode settings.";

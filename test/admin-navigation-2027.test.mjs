@@ -81,7 +81,6 @@ const sundayTabs = [
   ["sunday", "/admin/sunday"],
   ["settings-sunday-mode", "/admin/settings/sunday-mode"],
   ["settings-livestream", "/admin/settings/livestream"],
-  ["bulletin", "/admin/bulletin"],
 ];
 const ministryTabs = [
   ["next-steps", "/admin/next-steps"],
@@ -100,6 +99,7 @@ const otherPages = [
   ["integrations", "/admin/integrations"],
   ["wayfinder", "/admin/wayfinder"],
   ["change-requests", "/admin/change-requests"],
+  ["bulletin", "/admin/bulletin"],
 ];
 const apps = [
   "/annual-planner",
@@ -143,6 +143,18 @@ test("section tabs stay within the current section and mark the active page", ()
   for (const [currentPage] of [...home, ...otherPages]) {
     assert.deepEqual(links(navigation.tabs(currentPage)), []);
   }
+});
+
+test("Print Mode is a direct Content destination even without Sunday access", () => {
+  for (const grants of [allGrants, {bulletin: "edit"}]) {
+    const menu = adminNavigation(grants);
+    assert.match(menu.sidebar("bulletin"), /<a [^>]*class="ca-page"[^>]*data-admin-nav="bulletin"[^>]*aria-current="page"/);
+    assert.equal(menu.tabs("bulletin"), "");
+    assert.deepEqual([...menu.search("Generosity")], ["bulletin"]);
+  }
+  const sunday = adminNavigation({thisSunday: "edit"});
+  assert.deepEqual([...sunday.search("Generosity")], []);
+  assert.doesNotMatch(sunday.sidebar("sunday"), /data-admin-nav="bulletin"/);
 });
 
 test("limited access omits restricted pages and keeps reachable settings and content siblings", () => {

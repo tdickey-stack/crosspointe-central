@@ -92,7 +92,7 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
   };
   const env = {SERMON_REPLY_MODE: "live",
     SERMON_REPLY_FROM: new Date(clock - 60000).toISOString(), ...settings};
-  const handler = createSermonWebhook({
+  const handler = createSermonWebhook({preparationMs: 5000,
     db: firestore || db, env, useRoutes: true, now: () => clock, latest,
     syncPlans,
     appSecret: () => "fixture", pageToken: () => "fixture",

@@ -4,7 +4,7 @@ Central manages keyword configuration for Facebook, Instagram and Clearstream. A
 
 ## Editor guide
 
-Open **Planner → Social and video plan → Keyword Manager**. See the [Keyword Manager guide](keyword-manager.md) for analytics and SMS safeguards. Planner editors, approvers and admins can save changes. Other authorized Planner users can view them.
+Open [Keyword Manager](https://central.crosspointe.tv/keyword-manager) from Central Admin or Planner. See the [Keyword Manager guide](keyword-manager.md) for analytics and SMS safeguards. Keyword Manager editors can save changes and see scheduled uploads. Viewers can see published links and keyword details.
 
 - **Sermon links** lets you choose the full sermon once and select all the matching clips. Select a paired row to include Facebook and Instagram together, or select either copy. Review the count and save. The reserved word SERMON uses each clip’s saved destination. Unlinking returns a clip to the latest sermon once replies are enabled.
 - **Keywords → New keyword** lets you type a word and choose the action independently. Choose Facebook, Instagram or both. Write the DM and check the preview. Existing keywords keep the platforms where they had posts selected. Save paused while preparing. Turn on **Enable social replies** and save when ready. The receiver and editor must both have `SOCIAL_KEYWORD_REPLIES=true` and live replies enabled. Allow up to 30 seconds for a newly enabled word to appear.

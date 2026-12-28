@@ -80,7 +80,8 @@ async function fixture(t) {
   f.route = (clip) => db.collection("centralSermonLinks")
       .doc(routeKey(clip.platform, clip.mediaId));
   f.sync = createPlanSync({db, now, env, reels: catalog, uploads});
-  const handler = createSermonWebhook({db, now, env, useRoutes: true,
+  const handler = createSermonWebhook({preparationMs: 5000,
+    db, now, env, useRoutes: true,
     syncPlans: f.sync, appSecret: () => "mock", pageToken: () => "mock",
     latest: async () => ({videoId: "wrong1234_-"}),
     fetchImpl: async (url, init) => {
@@ -250,6 +251,8 @@ const reserve = {action: "saveUpcoming", videoId: video.videoId,
 test("Scheduled mirrors Published without leaking unpublished Reel data",
     {skip: !local}, async (t) => {
       const f = await fixture(t);
+      await f.user.set({active: true,
+        pageAccess: {planner: "none", keywordManager: "edit"}});
       f.upcoming = [scheduled];
       const {upcomingClips} = await f.request({action: "list"});
       assert.equal(upcomingClips.length, 1);
@@ -268,7 +271,8 @@ test("Scheduled mirrors Published without leaking unpublished Reel data",
       assert.equal(data.thumbnail, undefined);
       await f.request(reserve, 409);
       await f.request({...reserve, action: "save", items: updates}, 409);
-      await f.user.set(viewer);
+      await f.user.set({active: true,
+        pageAccess: {planner: "admin", keywordManager: "view"}});
       await f.request(reserve, 403);
       const view = await f.request({action: "list"});
       assert.equal(view.upcomingClips, undefined);

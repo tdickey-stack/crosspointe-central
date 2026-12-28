@@ -108,8 +108,7 @@ export function sermonReceipts(payload, env) {
   return resolveReceipts(commentCandidates(payload), env);
 }
 
-// A slow optional read must not consume the send deadline. Both preparation
-// tasks run in parallel so the total wait is bounded by a single window.
+// Bound each optional read so a slow lookup leaves time for delivery.
 async function prepareWithinDeadline(task, ms = 400) {
   let timer;
   try {
@@ -128,6 +127,7 @@ async function prepareWithinDeadline(task, ms = 400) {
 // endpoint is exposed. A test session allows only one attempt per platform.
 export function sermonRecorder({
   db, env, pageToken, fetchImpl = fetch, now = Date.now, analyticsKey,
+  preparationMs = 400,
 }) {
   async function claimTest(platform) {
     const session = createHash("sha256")
@@ -196,7 +196,7 @@ export function sermonRecorder({
 
     // Share one read per delivery, only after a SERMON claim succeeds.
     if (!workflow && !sermonReply) {
-      sermonReply = prepareWithinDeadline(readSermonReply(db));
+      sermonReply = prepareWithinDeadline(readSermonReply(db), preparationMs);
     }
     const settings = workflow || await sermonReply;
     const shortenSocial = !!settings && settings.shortenSocial !== false;
@@ -209,7 +209,7 @@ export function sermonRecorder({
     let link;
     if (shortenSocial && socialSavings(workflow?.url || sermonUrl) &&
         context.deadline - now() > 8500) {
-      link = (await prepareWithinDeadline(activity))?.link;
+      link = (await prepareWithinDeadline(activity, preparationMs))?.link;
     }
     const reply = await sendPrivateReply(match, token, {...context, link,
       sermonIntro: workflow ? undefined : settings?.message});
@@ -231,6 +231,7 @@ export function sermonRecorder({
 export function createSermonWebhook({
   db, appSecret, verifyToken, env = process.env, pageToken = () => "",
   fetchImpl = fetch, now = Date.now, useRoutes = false, latest, syncPlans,
+  preparationMs,
 }) {
   const lookup = workflowLookup(db, now);
   return async (req, res) => {
@@ -266,7 +267,7 @@ export function createSermonWebhook({
       return res.status(400).end();
     }
     const {record, deadline} = sermonRecorder({
-      db, env, pageToken, fetchImpl, now, analyticsKey: secret,
+      db, env, pageToken, fetchImpl, now, analyticsKey: secret, preparationMs,
     });
     const keywords = useRoutes && workflowMode(env) !== "off";
     const candidates = commentCandidates(payload, keywords)

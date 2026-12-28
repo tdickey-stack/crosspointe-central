@@ -59,7 +59,7 @@ To backfill history, export the Communications KPI Tracker as Excel and open it 
 
 ### Keyword performance
 
-In Creative, open **By keyword** to compare SMS, Facebook and Instagram uses and distinct senders for the selected closed month. Reporting and Scoreboard share these readings. Each channel counts senders independently. The existing monthly SMS measure remains separate. A dash marks unavailable data. Staff with Planner access can follow **Open Keyword Manager** to inspect the same dates, compare periods and filter by channel. See the [Keyword Manager guide](keyword-manager.md#read-the-counts) for coverage and signup definitions.
+In Creative, open **By keyword** to compare SMS, Facebook and Instagram uses and distinct senders for the selected closed month. Reporting and Scoreboard share these readings. Each channel counts senders independently. The existing monthly SMS measure remains separate. A dash marks unavailable data. Staff with Keyword Manager access can follow **Open Keyword Manager** to inspect the same dates, compare periods and filter by channel. See the [Keyword Manager guide](keyword-manager.md#read-the-counts) for coverage and signup definitions.
 
 ### Creative automation
 

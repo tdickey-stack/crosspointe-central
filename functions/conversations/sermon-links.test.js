@@ -226,6 +226,13 @@ test("Firestore saves trusted metadata atomically and protects paused pilots",
       assert.equal(refreshed.videoId, "");
       assert.equal(refreshed.title, "");
 
+      const downgrade = api({...options, verify: async () => {
+        await user.update({"pageAccess.keywordManager": "view"});
+        return pilot;
+      }});
+      await downgrade(save([savedInsta], pilot.videoId), 403);
+      assert.equal((await instaRef.get()).data().revision, 1);
+      await user.set(editor);
       const revoke = api({...options, verify: async () => {
         await user.update({active: false});
         return pilot;
@@ -323,7 +330,7 @@ function workflowFixture(user = editor, options = {}) {
   return state;
 }
 
-test("SERMON intro requires Planner edit access through commit", async () => {
+test("SERMON intro requires edit access through commit", async () => {
   const f = workflowFixture();
   await f.reply({}, 401, "Bearer guest");
   f.user = {active: true, pageAccess: {planner: "view", studio: "admin"}};
@@ -367,7 +374,7 @@ test("SERMON edits validate one line, isolate settings and reject stale saves",
       assert.equal(f.feeds, 0);
     });
 
-test("workflows require authenticated Planner access even on commit",
+test("workflows require current Keyword Manager edit access on commit",
     async () => {
       const f = workflowFixture();
       await f.list(401, "Bearer guest");
@@ -385,10 +392,11 @@ test("workflows require authenticated Planner access even on commit",
       assert.equal(f.records.size, 0);
     });
 
-test("only signed-in Planner users can load recent post labels for analytics",
+test("post labels require signed-in Keyword Manager access",
     async () => {
       let calls = 0;
-      const run = api({postCatalog: async () => {
+      const db = readOnly({active: true, pageAccess: {keywordManager: "view"}});
+      const run = api({db, postCatalog: async () => {
         calls++;
         return {clips: [fb, ig]};
       }});
@@ -516,7 +524,7 @@ test("Firestore workflow edits control deduplicated signed webhook replies",
       const config = {...env, SERMON_REPLY_MODE: "live",
         SOCIAL_KEYWORD_REPLIES: "true",
         SERMON_REPLY_FROM: new Date(Date.now() - 60000).toISOString()};
-      const handle = createSermonWebhook({
+      const handle = createSermonWebhook({preparationMs: 5000,
         db, useRoutes: true, pageToken: () => "mock", appSecret: () => "mock",
         env: config,
         fetchImpl: async (url, init) => {
@@ -751,8 +759,11 @@ test("only SMS admins may discard a Central SMS-only draft", async () => {
     integrations: "admin"}};
   f.user = admin;
   await f.save({smsOnly: true, active: false, channels: []});
-  f.user = editor;
+  f.user = {...editor, pageAccess: {keywordManager: "edit",
+    integrations: "none"}};
   await f.remove({}, 403);
+  await f.save({revision: 1}, 403);
+  assert.equal(f.records.get("GUIDE").smsOnly, true);
   f.user = admin;
   await f.remove({});
   assert.deepEqual((await f.list()).workflows, []);
@@ -778,3 +789,35 @@ test("social link opt-out persists for saved keywords and SERMON", async () => {
   assert.notEqual(updated.workflows[0].shortenSocial, false);
   assert.notEqual(updated.sermonReply.shortenSocial, false);
 });
+
+test("Keyword Manager grants work without Planner and take precedence",
+    async () => {
+      const role = (keywordManager, planner = "admin") =>
+        ({active: true, pageAccess: {keywordManager, planner}});
+      const f = workflowFixture(role("edit", "none"));
+      assert.equal((await f.list()).canEdit, true);
+      await f.save({});
+      await f.reply({});
+      assert.equal(f.records.has("GUIDE"), true);
+      for (const permission of ["view", "propose"]) {
+        f.user = role(permission);
+        assert.equal((await f.list()).canEdit, false);
+        await f.save({}, 403);
+        await f.reply({}, 403);
+        await api({db: readOnly(f.user)})(verify, 403);
+      }
+      for (const permission of ["none", "bogus", "", null, true]) {
+        f.user = role(permission);
+        await f.list(403);
+        await f.reply({}, 403);
+        await f.save({}, 403);
+        const run = api({db: readOnly(f.user)});
+        for (const action of ["list", "postLabels", "verify", "save", "plan",
+          "saveUpcoming", "cancelPlan"]) await run({action}, 403);
+      }
+      for (const permission of ["edit", "approve", "admin"]) {
+        const run = api({db: readOnly(role(permission, "none"))});
+        assert.equal((await run(list)).canEdit, true);
+        assert.deepEqual(await run(verify), sermon);
+      }
+    });

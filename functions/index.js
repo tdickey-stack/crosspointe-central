@@ -161,6 +161,7 @@ import {createLatestRedirect,
 import {createKeywordAnalytics,
   keywordAccess} from "./conversations/keyword-analytics.js";
 import {createKeywordLink} from "./conversations/keyword-activity.js";
+import {getKeywordManagerPageAccess_} from "./conversations/keyword-access.js";
 import {createAutomatedWorkflows} from
   "./conversations/automated-workflows.js";
 import {createSmsReader} from "./conversations/keyword-sms.js";
@@ -753,6 +754,7 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "embeds", label: "Central Embeds"},
   {key: "studio", label: "Studio"},
   {key: "planner", label: "Promotion Planner"},
+  {key: "keywordManager", label: "Keyword Manager"},
   {key: "approvals", label: "Central Approvals"},
   {key: "scoreboard", label: "Central Scoreboard"},
   {key: "reporting", label: "Central Reporting"},
@@ -4806,7 +4808,15 @@ function buildAdminInvitePermissionSummary_(pageAccess) {
     {};
 
   return MANAGED_ADMIN_PAGE_CONFIGS.map((config) => {
-    const permission = normalizePreviewPermissionValue_(source[config.key]);
+    let permission = normalizePreviewPermissionValue_(source[config.key]);
+    if (config.key === "keywordManager") {
+      permission = getKeywordManagerPageAccess_(source);
+      if (canPublishPreviewWithPermission_(permission)) {
+        permission = "edit";
+      } else if (permission === "propose") {
+        permission = "view";
+      }
+    }
     return {
       key: config.key,
       label: config.label,
@@ -8232,14 +8242,7 @@ async function upsertAdminUserRecord_(manager, requestBody, request) {
   const requestedEmail = normalizeAdminEmail_(payload.email);
   const requestedDisplayName = String(payload.displayName || "").trim();
 
-  if (payload.active !== false &&
-    !hasAnyManagedAdminPageAccess_(payload.pageAccess)) {
-    throw createAdminUserManagementError_(
-        "invalid-admin-permissions",
-        "Choose at least one permission before creating an active admin account.",
-    );
-  }
-
+  assertActiveManagedAdminPageAccess_(payload);
   if (!requestedUid && !requestedEmail) {
     throw createAdminUserManagementError_(
         "missing-admin-user-target",
@@ -8711,6 +8714,7 @@ async function claimAdminInvite_(decodedToken, requestBody) {
       pageAccess: normalizeManagedAdminPageAccessForWrite_(
           inviteData.pageAccess,
           existingUserData.pageAccess,
+          inviteData.pageAccess || {},
       ),
       createdAt: existingUserData.createdAt ||
         admin.firestore.FieldValue.serverTimestamp(),
@@ -8816,7 +8820,11 @@ async function retirePendingAdminInviteByEmail_(email, uid, manager) {
   }, {merge: true});
 }
 
-function normalizeManagedAdminPageAccessForWrite_(pageAccess, existingPageAccess) {
+function normalizeManagedAdminPageAccessForWrite_(
+    pageAccess,
+    existingPageAccess,
+    legacyKeywordPageAccess = existingPageAccess,
+) {
   const source = pageAccess && typeof pageAccess === "object" ?
     pageAccess :
     {};
@@ -8826,6 +8834,15 @@ function normalizeManagedAdminPageAccessForWrite_(pageAccess, existingPageAccess
       {};
 
   MANAGED_ADMIN_PAGE_KEYS.forEach((key) => {
+    if (key === "keywordManager") {
+      // Missing access from an older form keeps the record's previous access.
+      // A legacy claim uses the invitation's fallback for a new recipient.
+      const accessSource = hasManagedAdminPageAccessKey_(source, key) ? source :
+        (hasManagedAdminPageAccessKey_(existingPageAccess, key) ?
+          existingPageAccess : legacyKeywordPageAccess);
+      nextPageAccess[key] = getKeywordManagerPageAccess_(accessSource);
+      return;
+    }
     let value = source[key];
     if (!Object.prototype.hasOwnProperty.call(source, key)) {
       if (["reporting", "scoreboard", "reportingFinance"].includes(key)) {
@@ -8849,14 +8866,17 @@ function normalizeManagedAdminPageAccessForWrite_(pageAccess, existingPageAccess
   return nextPageAccess;
 }
 
-function hasAnyManagedAdminPageAccess_(pageAccess) {
-  const source = pageAccess && typeof pageAccess === "object" ?
-    pageAccess :
-    {};
-
-  return MANAGED_ADMIN_PAGE_KEYS.some((key) => {
-    return normalizePreviewPermissionValue_(source[key]) !== "none";
-  });
+function assertActiveManagedAdminPageAccess_(payload) {
+  if (payload.active === false) return;
+  // Require an actual grant in the submitted form. An omitted permission
+  // preserved from an existing record must not validate an empty submission.
+  const pageAccess = normalizeManagedAdminPageAccessForWrite_(payload.pageAccess);
+  if (!MANAGED_ADMIN_PAGE_KEYS.some((key) => pageAccess[key] !== "none")) {
+    throw createAdminUserManagementError_(
+        "invalid-admin-permissions",
+        "Choose at least one permission before creating an active admin account.",
+    );
+  }
 }
 
 function normalizeManagedAdminUserResponse_(docSnapshot) {
@@ -8876,7 +8896,8 @@ function normalizeManagedAdminUserResponse_(docSnapshot) {
     scoreboardMinistries: data.scoreboardMinistries || [],
     pageAccess: normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
-        createManagedAdminPageAccessTemplate_("none"),
+        undefined,
+        data.pageAccess,
     ),
   };
 }
@@ -8898,7 +8919,8 @@ function normalizeManagedAdminInviteResponse_(docSnapshot) {
     scoreboardMinistries: data.scoreboardMinistries || [],
     pageAccess: normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
-        createManagedAdminPageAccessTemplate_("none"),
+        undefined,
+        data.pageAccess,
     ),
     inviteStatus: String(data.status || "pending").trim().toLowerCase(),
     inviteExpiresAt: serializeAdminTimestampForJson_(data.inviteExpiresAt),
@@ -8906,17 +8928,6 @@ function normalizeManagedAdminInviteResponse_(docSnapshot) {
         data.lastSentAt || data.updatedAt || data.createdAt,
     ),
   };
-}
-
-function createManagedAdminPageAccessTemplate_(permission) {
-  const nextPageAccess = {};
-  const normalizedPermission = normalizePreviewPermissionValue_(permission);
-
-  MANAGED_ADMIN_PAGE_KEYS.forEach((key) => {
-    nextPageAccess[key] = normalizedPermission;
-  });
-
-  return nextPageAccess;
 }
 
 function getSubmittedBaselineItems_(section, requestBody) {

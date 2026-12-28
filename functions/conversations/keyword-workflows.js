@@ -1,3 +1,4 @@
+import {canEditKeywords} from "./keyword-access.js";
 import {newsletterConfigured} from "../social-optin/config.js";
 import {routeKey} from "./sermon-routes.js";
 import {guideUrl} from "./social-button.js";
@@ -66,10 +67,7 @@ function key(item) {
 }
 
 export function canSetUpSms(pages, env) {
-  const level = ["planner", "studio", "settings"].find((key) =>
-    Object.hasOwn(pages, key));
-  return env.KEYWORD_SMS_CREATION === "true" &&
-    ["admin", "approve", "edit"].includes(pages[level]) &&
+  return env.KEYWORD_SMS_CREATION === "true" && canEditKeywords(pages) &&
     (Object.hasOwn(pages, "integrations") ? pages.integrations :
       pages.settings) === "admin";
 }
@@ -243,13 +241,14 @@ export async function saveWorkflow({
   return db.runTransaction(async (tx) => {
     const [user, doc] = await tx.getAll(userRef, ref);
     if (!permissions(user.data())) throw new InputError(403, "View only.");
-    if (workflow.smsOnly) {
-      if (!canSetUpSms(user.data().pageAccess || {}, env)) {
-        throw new InputError(403, "SMS setup requires administrator access.");
-      }
-      if (doc.exists && !doc.data().deleted && !doc.data().smsOnly) {
-        throw new InputError(409, "Keep at least one social channel.");
-      }
+    // Converting a saved SMS-only draft replaces that draft, too.
+    if ((workflow.smsOnly || doc.data()?.smsOnly) &&
+        !canSetUpSms(user.data().pageAccess || {}, env)) {
+      throw new InputError(403, "SMS setup requires administrator access.");
+    }
+    if (workflow.smsOnly && doc.exists && !doc.data().deleted &&
+        !doc.data().smsOnly) {
+      throw new InputError(409, "Keep at least one social channel.");
     }
     const current = doc.data()?.deleted === true ? doc.data().revision :
       doc.exists ? storedWorkflow(doc)?.revision : 0;

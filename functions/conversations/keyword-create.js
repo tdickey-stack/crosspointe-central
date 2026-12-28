@@ -87,7 +87,10 @@ export function createKeywordSetup({db, authorize, env = process.env,
             throw new InputError(400, "Choose a public CrossPointe upload.");
           }
         }
-        // Recheck after every external read and reserve in the same commit.
+        if (await authorize(req) !== true) {
+          throw new InputError(403, "SMS setup is unavailable.");
+        }
+        // Recheck the draft and reserve in the same commit.
         // Never put a provider write inside a retriable transaction.
         const claimed = await db.runTransaction(async (tx) => {
           if (!sermon) {

@@ -4207,6 +4207,20 @@
   }
 }
 
+@media (max-width: 420px) {
+  [data-app-route="admin"] .central-admin-team-modal-fields,
+  [data-app-route="admin"] .central-admin-permission-rows,
+  [data-app-route="admin"] .central-admin-permission-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-app-route="admin"] .central-admin-permission-group-heading,
+  [data-app-route="admin"] .central-admin-permission-section-heading {
+    flex-direction: column;
+    gap: 4px;
+  }
+}
+
 @media (max-width: 720px) {
   [data-app-route="admin"] .central-admin-access-shell {
     padding: 18px;

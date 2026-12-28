@@ -200,6 +200,14 @@ test("existing names on any number or page block creation", async () => {
   }
 });
 
+test("SMS creation rechecks access after provider reads", async () => {
+  const f = fixture({authorize: async () => f.calls.length === 0});
+  assert.equal((await f.run()).code, 403);
+  assert.ok(f.calls.length > 0);
+  assert.equal(f.claims, 0);
+  assert.deepEqual(f.writes, []);
+});
+
 test("only verified saved links create a single always-on reply", async () => {
   const newsletter = {SOCIAL_OPTIN_NEWSLETTER_ENABLED: "true",
     SOCIAL_OPTIN_EMAIL_ENABLED: "true", SOCIAL_OPTIN_NEWSLETTER_LIST_ID: "13",

@@ -1,6 +1,7 @@
 import "temporal-polyfill/global";
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
+import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
 import interactionPlugin from "@fullcalendar/react/interaction";
@@ -1319,7 +1320,7 @@ function ContentDialog({campaign = null, plays = [], onClose, onSave}) {
   );
 }
 
-function ContentView({workspace, canEdit, onNewContent, onOpenContent}) {
+function ContentView({workspace, canEdit, canOpenKeywords, onNewContent, onOpenContent}) {
   const content = workspace.campaigns
     .filter(isStandaloneContent)
     .map((item) => ({
@@ -1334,7 +1335,7 @@ function ContentView({workspace, canEdit, onNewContent, onOpenContent}) {
         title="Social and video plan"
         copy="Plan one-time or recurring social posts, YouTube videos, Shorts, Reels, and other content alongside event campaigns."
         actions={<div className="planner-heading-action-group">
-          <a className="planner-button is-secondary" href="/keyword-manager">Keyword Manager</a>
+          {canOpenKeywords && <a className="planner-button is-secondary" href="/keyword-manager">Keyword Manager</a>}
           {canEdit && <button className="planner-button is-primary" onClick={onNewContent}>＋ Add content</button>}
         </div>}
       />
@@ -2805,7 +2806,8 @@ function PlannerApp({authState, theme, toggleTheme}) {
   else if (activeView === "timeline") content = <PromotionTimelineView workspace={workspace} today={today} onRangeChange={setTimelineRange} onOpenCampaign={setSelectedCampaign} onOpenGroup={(group) => { const campaign = workspace.campaigns.find((item) => item.id === group.campaignId); if (isStandaloneContent(group) && campaign) setSelectedCampaign(campaign); else setSelectedTimelineGroup(group); }} />;
   else if (activeView === "requests") content = <RequestsView workspace={workspace} canEdit={canEdit} onOpenRequest={setSelectedRequest} />;
   else if (activeView === "campaigns") content = <CampaignsView workspace={workspace} today={today} canEdit={canEdit} onNewCampaign={() => setNewCampaignOpen(true)} onOpenCampaign={setSelectedCampaign} onEditSeries={(series, campaign) => setSeriesEditor({mode: "retry", series, campaign})} />;
-  else if (activeView === "content") content = <ContentView workspace={workspace} canEdit={canEdit} onNewContent={() => setNewContentOpen(true)} onOpenContent={setSelectedCampaign} />;
+  else if (activeView === "content") content = <ContentView workspace={workspace} canEdit={canEdit}
+    canOpenKeywords={getKeywordManagerPageAccess_(authState.userData?.pageAccess) !== "none"} onNewContent={() => setNewContentOpen(true)} onOpenContent={setSelectedCampaign} />;
   else if (activeView === "reports") content = <ReportsView workspace={workspace} onRangeChange={setReportRange} authState={authState} canEdit={canEdit} canEmail={canEmail} initialSetup={reportSetup} onEditBriefContent={setEditingBriefContent} onNotice={(nextMessage) => { setMessage(nextMessage); window.setTimeout(() => setMessage(""), 4000); }} onError={(nextError) => setError(nextError)} />;
   else if (activeView === "playbooks") content = <PlaybooksView workspace={workspace} canEdit={canEdit} onSave={async (playbook) => {
     const isNew = !workspace.playbooks.some((item) => item.id === playbook.id);

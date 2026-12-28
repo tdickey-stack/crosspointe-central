@@ -149,6 +149,7 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
         const state = isSermon ? "Reply & links" : w ?
           w.smsOnly?"Not set up":w.kind==="workflow"?"Paused draft":!w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
           t?"Template":"Not set up";
+        const canReplaceDraft = !w?.smsOnly || data.sms?.canCreateSms;
         const edit = w && !w.smsOnly ? data.canEdit?"Edit keyword":"View keyword" : "Set up social reply";
         return <article key={word}>
           <button className="km-row" aria-expanded={expanded} onClick={()=>select(expanded?"":word)}>
@@ -173,10 +174,10 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
                   {replyAvailable && <button className="km-action" onClick={()=>open({...data.sermonReply,keyword:word})}>
                     {data.canEdit===true?"Edit SERMON reply":"View SERMON reply"}</button>}
                   <button className="km-action" onClick={()=>navigate("sermons")}>Manage sermon links</button>
-                </> : ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
+                </> : canReplaceDraft && ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
                   <button className="km-action" onClick={()=>open(w||newWorkflow(word))}>{edit}</button>}
                 <button className="text" onClick={()=>navigate("analytics",word)}>View analytics →</button>
-                {!isSermon && w && data.canEdit && (!w.smsOnly || data.sms?.canCreateSms) &&
+                {!isSermon && w && data.canEdit && canReplaceDraft &&
                   <button className="km-delete" onClick={()=>removeCentral(w)}>Delete from Central</button>}
               </div>
             </div>

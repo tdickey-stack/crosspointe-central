@@ -12,6 +12,8 @@ function node(tag, className, value) {
 }
 
 const paths = {
+  pause: "M8 5v14M16 5v14",
+  play: "M7 4v16l13-8Z",
   next: "m9 5 7 7-7 7",
   previous: "m15 5-7 7 7 7",
   arrow: "M4 12h16m-7-7 7 7-7 7",
@@ -117,40 +119,186 @@ export function installWelcome(hero, copy, heading, actions, steps, addLink) {
       intro: "Meet people who will study the Bible with you, pray with you and get to know you.",
       controls: [...controls.children]});
   }
+  return mountWelcomeSlides(hero, copy, slides);
+}
+
+function mountWelcomeSlides(hero, copy, slides) {
   const visual = node("div", "welcome-photo");
-  const image = node("img", "");
-  image.alt = "";
-  image.fetchPriority = "high";
+  const photos = node("div", "welcome-photos");
+  visual.append(photos);
+  hero.append(visual);
+
+  // Stack the copies in one grid cell so even a longer slide reserves its space.
+  // Only the active copy is exposed to assistive technology and keyboard input.
+  for (const [i, slide] of slides.entries()) {
+    const panel = i ? copy.cloneNode(true) : copy;
+    const title = panel.querySelector("h1");
+    title.removeAttribute("id");
+    panel.querySelector(".eyebrow").textContent = slide.kicker;
+    setHeadline(title, slide.lines);
+    const description = panel.querySelector("p:not(.eyebrow)");
+    description.textContent = slide.intro;
+    description.hidden = !slide.intro;
+    panel.querySelector(".hero-actions").replaceChildren(...slide.controls);
+    if (i) hero.insertBefore(panel, visual);
+    const image = node("img", "");
+    image.alt = "";
+    image.fetchPriority = i ? "low" : "high";
+    image.src = photo(slide.image);
+    photos.append(image);
+    Object.assign(slide, {panel, title, image});
+    panel.inert = i !== 0;
+    image.hidden = i !== 0;
+  }
+  slides[0].title.id = "home-title";
+  if (slides.length === 1) return;
+
+  hero.setAttribute("aria-roledescription", "carousel");
+  hero.setAttribute("aria-label", "Welcome");
   const pager = node("div", "welcome-pager");
   const counter = node("span", "welcome-count");
-  counter.setAttribute("aria-live", "polite");
   counter.setAttribute("aria-atomic", "true");
+  const toggle = node("button", "welcome-toggle");
+  toggle.type = "button";
+  toggle.append(icon("pause"), icon("play"));
+  pager.append(toggle);
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const events = new AbortController();
+  const {signal} = events;
   let index = 0;
-  function select(delta) {
-    index = (index + delta + slides.length) % slides.length;
-    const slide = slides[index];
-    kicker.textContent = slide.kicker;
-    setHeadline(heading, slide.lines);
-    intro.textContent = slide.intro;
-    intro.hidden = !slide.intro;
-    actions.replaceChildren(...slide.controls);
-    image.src = photo(slide.image);
-    counter.textContent = `0${index + 1} / 0${slides.length}`;
-    counter.setAttribute("aria-label", `Slide ${index + 1} of ${slides.length}. ${slide.lines.join(" ")}`);
+  let animations = [];
+  let seconds;
+  let timer;
+  let paused = false;
+  let hovering = false;
+  let visible = !window.IntersectionObserver;
+
+  function stopMotion() {
+    for (const animation of animations) {
+      animation.onfinish = null;
+      animation.cancel();
+    }
+    for (const slide of slides) slide.image.hidden = slide !== slides[index];
+    animations = [];
   }
+
+  function updateCounter() {
+    counter.textContent = `0${index + 1} / 0${slides.length}`;
+    counter.setAttribute("aria-label", `Slide ${index + 1} of ${slides.length}. ${slides[index].lines.join(" ")}`);
+  }
+
+  function advance(direction, automatic = false) {
+    stopMotion();
+    const from = slides[index];
+    index = (index + direction + slides.length) % slides.length;
+    const to = slides[index];
+    from.title.removeAttribute("id");
+    from.panel.inert = true;
+    from.image.hidden = true;
+    to.title.id = "home-title";
+    to.panel.inert = false;
+    to.image.hidden = false;
+    counter.setAttribute("aria-live", automatic ? "off" : "polite");
+    updateCounter();
+    if (!motion.matches && to.image.animate) {
+      const timing = {
+        duration: 420,
+        easing: getComputedStyle(hero).getPropertyValue("--cp-ease").trim() || "cubic-bezier(0.16, 1, 0.3, 1)",
+      };
+      const offset = n => ({transform: `translateX(${n}%)`});
+      // Slide the photos behind the stationary diagonal edge and pager.
+      from.image.hidden = false;
+      const exit = from.image.animate([offset(0), offset(-100 * direction)], timing);
+      exit.onfinish = () => {from.image.hidden = true;};
+      animations = [exit, to.image.animate([offset(100 * direction), offset(0)], timing),
+        to.panel.animate([{...offset(8 * direction), opacity: 0}, {...offset(0), opacity: 1}], timing)];
+    }
+    schedule();
+  }
+
+  function canRotate() {
+    return !signal.aborted && seconds > 0 && !paused && !motion.matches && !hovering && visible &&
+      !document.hidden && hero.isConnected && !hero.closest("[hidden],[inert]") &&
+      !hero.querySelector(".hero-actions :focus, :focus-visible:not(.welcome-toggle)");
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    if (!canRotate()) return;
+    timer = setTimeout(() => {
+      if (!canRotate()) return;
+      if (document.querySelector("dialog[open]")) schedule();
+      else advance(1, true);
+    }, seconds * 1000);
+  }
+
+  function refresh() {
+    if (motion.matches) stopMotion();
+    toggle.hidden = motion.matches || !seconds;
+    toggle.setAttribute("aria-label", paused ? "Resume slideshow" : "Pause slideshow");
+    toggle.classList.toggle("is-paused", paused);
+    schedule();
+  }
+  function configure(settings) {
+    const next = heroRotationSeconds(settings, window.location);
+    if (seconds === next) return;
+    seconds = next;
+    refresh();
+  }
+  toggle.addEventListener("click", () => {
+    paused = !paused;
+    hovering = false;
+    refresh();
+  });
   for (const [name, delta] of [["previous", -1], ["next", 1]]) {
     const button = node("button", "");
     button.type = "button";
     button.setAttribute("aria-label", delta === 1 ? "Next slide" : "Previous slide");
     button.append(icon(name));
-    button.addEventListener("click", () => select(delta));
+    button.addEventListener("click", () => advance(delta));
     pager.append(button);
   }
   pager.append(counter);
-  visual.append(image);
-  if (slides.length > 1) visual.append(pager);
-  hero.append(visual);
-  select(0);
+  visual.append(pager);
+  updateCounter();
+
+  hero.addEventListener("pointerenter", event => {
+    hovering = event.pointerType === "mouse";
+    schedule();
+  }, {signal});
+  hero.addEventListener("pointerleave", () => { hovering = false; schedule(); }, {signal});
+  hero.addEventListener("focusin", schedule, {signal});
+  hero.addEventListener("focusout", () => queueMicrotask(schedule), {signal});
+  document.addEventListener("visibilitychange", schedule, {signal});
+  motion.addEventListener("change", refresh, {signal});
+  // Home can already intersect the viewport while the startup loader has the
+  // site inert. Start a full interval when the loader or navigation releases it.
+  const availability = new MutationObserver(schedule);
+  for (let parent = hero.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+    availability.observe(parent, {attributeFilter: ["hidden", "inert"]});
+  }
+  const observer = window.IntersectionObserver && new IntersectionObserver(entries => {
+    visible = entries[entries.length - 1].isIntersecting;
+    schedule();
+  });
+  observer?.observe(hero);
+  return {configure, destroy() {
+    events.abort();
+    observer?.disconnect();
+    availability.disconnect();
+    clearTimeout(timer);
+    stopMotion();
+  }};
+}
+
+export function heroRotationSeconds(settings, location) {
+  let value = settings?.hero_rotation_seconds;
+  // The dev Hosting channel shares production data. Preview a timing by URL only.
+  if (/^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/.test(location?.hostname)) {
+    value = new URLSearchParams(location.search).get("heroRotation") ?? value;
+  }
+  const seconds = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return [0, 5, 7, 10, 15, 20, 30].includes(seconds) ? seconds : 7;
 }
 
 export function sundayArtwork(series) {

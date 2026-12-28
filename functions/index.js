@@ -5323,6 +5323,14 @@ async function getFirestorePublicSettingsOverride_() {
   }
 }
 
+// Omit unknown or absent timings so older clients cannot reset a saved choice
+// when editing other fields on the merged Homepage settings document.
+function heroRotationSetting_(data) {
+  const seconds = data.hero_rotation_seconds;
+  return [0, 5, 7, 10, 15, 20, 30].includes(seconds) ?
+    {hero_rotation_seconds: seconds} : {};
+}
+
 function toCentralSettingsFromFirestoreDoc_(snapshot) {
   const data = snapshot && typeof snapshot.data === "function" ?
     snapshot.data() || {} :
@@ -5334,6 +5342,7 @@ function toCentralSettingsFromFirestoreDoc_(snapshot) {
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "site_title");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "hero_heading");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "hero_subheading");
+  Object.assign(nextSettings, heroRotationSetting_(data));
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "googleWebClientId");
   copyTrimmedStringFieldIfPresent_(nextSettings, data, "google_web_client_id");
   copyBooleanFieldIfPresent_(nextSettings, data, "googleDocsEnabled");
@@ -13154,6 +13163,7 @@ function buildPublishedHubSettingsPayload_(sourceData) {
     site_title: trimFirestoreStringValue_(sourceData.site_title),
     hero_heading: trimFirestoreStringValue_(sourceData.hero_heading),
     hero_subheading: trimFirestoreStringValue_(sourceData.hero_subheading),
+    ...heroRotationSetting_(sourceData),
     primary_button_text: trimFirestoreStringValue_(
         sourceData.primary_button_text,
     ),

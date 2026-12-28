@@ -170,6 +170,7 @@ document.
 site_title
 hero_heading
 hero_subheading
+hero_rotation_seconds
 primary_button_text
 primary_button_url
 secondary_button_text
@@ -180,6 +181,12 @@ countdown_datetime
 featured_event_enabled
 homepage_modules[]
 ```
+
+`hero_rotation_seconds` controls the weekday Home slideshow. Admin → Homepage
+accepts 5, 7 (default), 10, 15, 20 or 30 seconds. Zero means manual only.
+Reduced motion always disables automatic rotation. When omitted, a merged
+publish preserves any saved value. On the dev Hosting channel the selector
+creates a preview link with `?heroRotation=…` and leaves shared settings alone.
 
 Each `homepage_modules` entry has an `id` and `enabled` value. The array order is
 the display order.

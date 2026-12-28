@@ -1,5 +1,5 @@
 import {icon, installWelcome, publishedSteps, stepPoster, stepTopic, seriesPanel, sundayDetails,
-  upcomingButton, upcomingItems, visibleModule} from "./central-public-2027.js?v=1";
+  upcomingButton, upcomingItems, visibleModule} from "./central-public-2027.js?v=2";
 import {HIGHLIGHT_TYPES, scheduledHighlights} from "./navlab-promotions.js?v=2";
 import {createEventMedia, createEventDateToken, eventLocationMeta} from "./navlab-event-card.js?v=4";
 import {createMarquee} from "./navlab-marquee.js?v=1";
@@ -518,9 +518,11 @@ function renderHome(root, data, showDetails, onNavigate, interests) {
     }
     if (content.grid.childElementCount) modules.set("quickLinks", content.node);
   }
+  let welcome;
   if (branded) {
-    installWelcome(hero, copy, heading, actions, steps, (parent, label, url, secondary) =>
+    welcome = installWelcome(hero, copy, heading, actions, steps, (parent, label, url, secondary) =>
       appendCentralLink(parent, label, url, onNavigate, secondary));
+    welcome?.configure(settings);
   }
   const defaultOrder = ["statusBanner", "sunday", "quickLinks"];
   const config = Array.isArray(settings.homepage_modules) ? settings.homepage_modules : [];
@@ -549,6 +551,7 @@ function renderHome(root, data, showDetails, onNavigate, interests) {
     renderUpcoming(root, data, showDetails, onNavigate);
     window.CentralSeasonal?.appendControl(root);
   }
+  return welcome;
 }
 
 function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interests) {
@@ -837,13 +840,14 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
     renderStatus(nextSteps, "Loading next steps…");
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let welcome;
     try {
       const response = await fetch(endpoint, {headers: {Accept: "application/json"}, cache: "no-store", signal: controller.signal});
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(text(data.error) || `Central returned ${response.status}.`);
       if (!data || typeof data.settings !== "object") throw new Error("Unsupported Central response.");
       const showDetails = createDialogController(endpoint, calendarIntegrationsEnabled(data));
-      renderHome(home, data, showDetails, onNavigate, interests);
+      welcome = renderHome(home, data, showDetails, onNavigate, interests);
       renderEvents(events, data, showDetails);
       renderNextSteps(nextSteps, data, onNavigate, interests);
       if (sundayHome) renderSundayHome(sundayHome, data, showDetails, onNavigate, onWatch, interests);
@@ -879,6 +883,7 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
           const fresh = await result.json();
           if (!stopped && fresh && typeof fresh.settings === "object") {
             latest = fresh;
+            welcome?.configure(fresh.settings);
             paintHighlights();
             onData(fresh);
           }
@@ -894,6 +899,7 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
       document.addEventListener("visibilitychange", onVisible);
       stopHighlightRefresh = () => {
         stopped = true;
+        welcome?.destroy();
         pendingController?.abort();
         window.clearTimeout(refreshTimer);
         document.removeEventListener("visibilitychange", onVisible);
@@ -901,6 +907,7 @@ export async function mountCentralContent({endpoint = DEFAULT_ENDPOINT, onNaviga
       scheduleRefresh();
       return data;
     } catch (error) {
+      welcome?.destroy();
       const message = error && error.name === "AbortError" ? "Central took too long to respond." : "Central content could not load right now.";
       renderStatus(home, message, load);
       renderStatus(events, message, load);

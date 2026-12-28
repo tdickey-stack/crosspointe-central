@@ -235,16 +235,22 @@
   background: var(--screen-red);
   clip-path: polygon(19% 0,100% 0,100% 100%,0 100%);
 }
+.live-hero { display: grid; grid-template-columns: minmax(0, 1fr); }
+.live-hero-copy { grid-area: 1 / 1; }
+.live-hero-copy[inert] { visibility: hidden; }
+.welcome-photos {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  clip-path: polygon(calc(19% + 10px) 0,100% 0,100% 100%,10px 100%);
+}
 .welcome-photo img {
   object-fit: cover;
   object-position: 50% 42%;
-}
-.welcome-photo img {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
-  clip-path: polygon(calc(19% + 10px) 0,100% 0,100% 100%,10px 100%);
 }
 .sunday-photo { width: 48%; height: 100%; }
 .welcome-photo::before {
@@ -291,6 +297,9 @@
 }
 .welcome-pager button:hover { color: var(--charcoal); background: white; }
 .welcome-pager svg { width: 18px; height: 18px; }
+.welcome-toggle .cp-icon-pause { stroke-width: 3.5; }
+.welcome-toggle .cp-icon-play { fill: currentColor; }
+.welcome-toggle.is-paused .cp-icon-pause, .welcome-toggle:not(.is-paused) .cp-icon-play { display: none; }
 .welcome-count { font-size: 12px; font-weight: 700; color: white; margin-left: 9px; letter-spacing: .12em; font-variant-numeric: tabular-nums; text-shadow: 0 1px 4px #000; }
 .view > .page-heading { padding: 54px var(--gutter); }
 .view > .page-heading h1 { margin: 20px 0 14px; }
@@ -532,7 +541,9 @@
   #header-give { min-height: 39px; font-size: 13px; padding: 9px 14px; gap: 7px; }
   #header-give svg { width: 16px; }
   .theme-button svg { width: 20px; }
-  .live-hero, .sunday-home-hero { display: block; margin-bottom: 25px; }
+  .live-hero, .sunday-home-hero { margin-bottom: 25px; }
+  .sunday-home-hero { display: block; }
+  .welcome-photo { grid-row: 2; }
   .live-hero-copy, .sunday-home-copy { width: 100%; padding: 30px var(--gutter) 36px; }
   .live-hero-copy > .eyebrow,.sunday-home-copy > .eyebrow,.view > .page-heading > .eyebrow { font-size: 10px; gap: 11px; }
   .live-hero-copy > .eyebrow::before,.sunday-home-copy > .eyebrow::before,.view > .page-heading > .eyebrow::before { width: 13px; height: 15px; }
@@ -552,7 +563,8 @@
     height: auto;
     clip-path: polygon(0 13%,100% 0,100% 100%,0 100%);
   }
-  .welcome-photo img { clip-path: polygon(0 calc(13% + 5px),100% 5px,100% 100%,0 100%); object-position: 50% 6%; }
+  .welcome-photos { clip-path: polygon(0 calc(13% + 5px),100% 5px,100% 100%,0 100%); }
+  .welcome-photo img { object-position: 50% 6%; }
   .welcome-photo::before { inset: 58% 0 0; clip-path: none; }
   .welcome-photo::after,.view > .page-heading::after { height: 73%; width: 16vw; }
   .welcome-pager { bottom: 13px; gap: 6px; left: var(--gutter); }

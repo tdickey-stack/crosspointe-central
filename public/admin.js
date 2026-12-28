@@ -596,6 +596,7 @@
   var CENTRAL_THEME_DARK = "dark";
   var CENTRAL_THEME_META_LIGHT = "#f4f4f5";
   var CENTRAL_THEME_META_DARK = "#18181b";
+  var HERO_ROTATION_SECONDS = [0, 5, 7, 10, 15, 20, 30];
   var HUB_HOMEPAGE_MODULE_SORT_SECTION = "hubHomepageModules";
   var HUB_SUNDAY_MODULE_SORT_SECTION = "hubSundayModules";
   var HUB_HOMEPAGE_MODULE_DEFINITIONS = [
@@ -1183,6 +1184,7 @@
     hubSettingsDocExists: false,
     hubSettingsCurrent: null,
     hubSettingsDraft: createEmptyHubSettingsDraft_(),
+    heroRotationPreview: null,
     hubSettingsError: "",
     hubSettingsMessage: "",
     hubSundaySaving: false,
@@ -4844,6 +4846,14 @@
         renderAdmin_();
       }
       syncBulletinLayout3CustomDraftFit_();
+      return;
+    }
+
+    if (field === "hero-rotation-preview") {
+      // Dev Hosting shares the live backend. Keep this separate from publishable fields.
+      adminState.heroRotationPreview = normalizeHeroRotation_(nextValue);
+      appEl.querySelector("[data-hero-rotation-preview]").href =
+        "/?heroRotation=" + adminState.heroRotationPreview;
       return;
     }
 
@@ -11720,6 +11730,46 @@
     ].join("");
   }
 
+  function normalizeHeroRotation_(value) {
+    var seconds = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+    return HERO_ROTATION_SECONDS.includes(seconds) ? seconds : 7;
+  }
+
+  function heroRotationLabel_(seconds) {
+    return seconds === 0 ? "Manual only" : "Every " + seconds + " seconds";
+  }
+
+  function renderHeroRotation_(draft, canEdit) {
+    var preview = /^crosspointe-central--dev-[a-z0-9-]+\.(?:web\.app|firebaseapp\.com)$/
+        .test(window.location.hostname);
+    var seconds = preview && adminState.heroRotationPreview !== null ?
+      adminState.heroRotationPreview : normalizeHeroRotation_(draft.hero_rotation_seconds);
+    return [
+      '<div class="central-admin-item central-admin-field-wide">',
+      renderAdminSelectField_({
+        label: "Homepage slideshow timing",
+        field: preview ? "hero-rotation-preview" : "hub-settings.hero_rotation_seconds",
+        value: String(seconds),
+        options: HERO_ROTATION_SECONDS.map(function(interval) {
+          return {value: String(interval), label: heroRotationLabel_(interval)};
+        }),
+        disabled: !canEdit,
+      }),
+      renderAdminNote_(
+          "Visitors can pause or use the arrows. With reduced motion, slides only change manually.",
+      ),
+      preview ? [
+        '<div class="central-admin-action-row">',
+        '<a class="central-admin-link-button is-secondary central-admin-back-link" data-hero-rotation-preview',
+        ' target="_blank" rel="noopener noreferrer" href="/?heroRotation=', String(seconds),
+        '">Preview slideshow &#8599;</a>',
+        '<span class="central-admin-field-hint">This timing applies only to the preview link. Publishing other edits changes live Central.</span>',
+        '</div>',
+      ].join("") : "",
+      '</div>',
+    ].join("");
+  }
+
   function renderHubSettingsEditor_() {
     var permission = getPageAccessLevel_("hub");
     var canEdit = canEditHubSettings_();
@@ -11787,6 +11837,7 @@
         wide: true,
         disabled: !canEdit,
       }),
+      renderHeroRotation_(draft, canEdit),
       renderAdminInputField_({
         label: "Primary Button Text",
         field: "hub-settings.primary_button_text",
@@ -18580,6 +18631,7 @@
           {key: "site_title", label: "Site title"},
           {key: "hero_heading", label: "Hero heading"},
           {key: "hero_subheading", label: "Hero subheading"},
+          {key: "hero_rotation_seconds", label: "Homepage slideshow timing", type: "hero-rotation"},
           {key: "primary_button_text", label: "Primary button text"},
           {key: "primary_button_url", label: "Primary button URL"},
           {key: "secondary_button_text", label: "Secondary button text"},
@@ -18782,6 +18834,15 @@
     var type = fieldConfig && fieldConfig.type || "";
     var normalizedValue = value;
     var textValue = "";
+
+    if (type === "hero-rotation") {
+      return {
+        html: formatChangeRequestTextValueHtml_(
+            heroRotationLabel_(normalizeHeroRotation_(value)),
+        ),
+        isEmpty: false,
+      };
+    }
 
     if (type === "module-list") {
       var modules = normalizeHubModuleItems_(
@@ -20234,6 +20295,7 @@
       site_title: "",
       hero_heading: "",
       hero_subheading: "",
+      hero_rotation_seconds: 7,
       primary_button_text: "",
       primary_button_url: "",
       secondary_button_text: "",
@@ -22297,6 +22359,7 @@
       site_title: String(source.site_title || "").trim(),
       hero_heading: String(source.hero_heading || "").trim(),
       hero_subheading: String(source.hero_subheading || "").trim(),
+      hero_rotation_seconds: normalizeHeroRotation_(source.hero_rotation_seconds),
       primary_button_text: String(source.primary_button_text || "").trim(),
       primary_button_url: String(source.primary_button_url || "").trim(),
       secondary_button_text: String(source.secondary_button_text || "").trim(),
@@ -22731,6 +22794,7 @@
       site_title: payload.site_title,
       hero_heading: payload.hero_heading,
       hero_subheading: payload.hero_subheading,
+      hero_rotation_seconds: payload.hero_rotation_seconds,
       primary_button_text: payload.primary_button_text,
       primary_button_url: payload.primary_button_url,
       secondary_button_text: payload.secondary_button_text,

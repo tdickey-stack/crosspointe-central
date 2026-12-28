@@ -164,7 +164,7 @@ const release = (version = "1.3", overrides = {}) => ({
 test("the production shell loads the What's New behavior and styles", () => {
   const shell = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   assert.match(shell, /href="\/central-whats-new\.css\?v=1"/);
-  assert.match(shell, /<script defer src="\/central-whats-new\.js\?v=1"><\/script>/);
+  assert.match(shell, /<script defer src="\/central-whats-new\.js\?v=2"><\/script>/);
 });
 
 test("normalize enforces active content and preserves the legacy field contract", () => {
@@ -340,4 +340,24 @@ test("mount leaves non-production documents untouched", () => {
   h.emit(release());
   assert.equal(h.dialogs.length, 0);
   assert.equal(h.observer, undefined);
+});
+
+test("the hosted minor release appears once and yields to later staff updates", async () => {
+  const config = {public: release("1.4", {enabled: true, replaces_version: "1.3", title: "Everyday Bible", message: "Read ESV."})};
+  const h = makeHarness({storedVersion: "1.3"});
+  h.window.fetch = async url => ({ok: url === "/content/whats-new.json", json: async () => config});
+  mount(h.window, h.document);
+  h.emit(release("1.3"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.dialogs.length, 1);
+  assert.match(h.dialogs[0].innerHTML, /Everyday Bible/);
+  assert.match(h.dialogs[0].innerHTML, /Version 1\.4/);
+  assert.match(h.dialogs[0].innerHTML, /ESV/);
+  h.dialogs[0].close();
+  h.emit(release("1.3"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.dialogs.length, 1);
+  h.emit(release("1.5"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(h.dialogs[1].innerHTML, /Version 1\.5/);
 });

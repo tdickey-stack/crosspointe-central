@@ -239,9 +239,27 @@ function renderMarkdownInline_(value) {
       doc.documentElement.classList.add("central-whats-new-open");
       win.centralAnalyticsService?.observeSections(dialog);
     }
+    // Honor the hosted release configuration in the current public shell.
+    // A scoped release yields to later changes made by staff in Firestore.
+    const hosted = typeof win.fetch === "function" ?
+      win.fetch("/content/whats-new.json", {cache: "no-store"})
+          .then(response => response.ok ? response.json() : null)
+          .then(data => data?.public)
+          .catch(() => null) : null;
+    let revision = 0;
     win.addEventListener("central:data", event => {
-      pending = normalize(event.detail?.whatsNew);
-      attempt();
+      const current = ++revision;
+      const live = event.detail?.whatsNew;
+      function present(config) {
+        if (current !== revision) return;
+        const prior = text(config?.replaces_version);
+        const override = truthy(config?.enabled) && (!prior ||
+          (prior === text(live?.version) && truthy(live?.active)));
+        pending = normalize(override ? config : live);
+        attempt();
+      }
+      if (hosted) hosted.then(present);
+      else present(null);
     });
     // The loader ends asynchronously. Also defer behind event/interest dialogs,
     // without stealing focus if refreshed release notes arrive during a task.

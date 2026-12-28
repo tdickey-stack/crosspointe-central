@@ -419,6 +419,78 @@ function buildGoogleDocPayload(data, notesHtml) {
   return {text: state.text, requests: [...state.styles, ...state.lists]};
 }
 
+// Only keep the active reader in the page. Switching workspaces must not
+// retain a second chapter, report unseen views, or dispose of the notes editor.
+function createBiblePanel(bibleMount, options, theme) {
+  let currentTheme = theme;
+  let visible = false;
+  let bibleCleanup = null;
+  let bibleRequest = 0;
+  const initBible = async () => {
+    if (!visible || bibleCleanup) return;
+    const request = ++bibleRequest;
+    bibleMount.replaceChildren();
+    const loading = makeElement("div", "lab-study-loading", "Loading Bible reader…");
+    loading.setAttribute("role", "status");
+    bibleMount.append(loading);
+    ensureYouVersionStyles();
+    try {
+      const module = await import("/youversion-reader.js");
+      if (!visible || request !== bibleRequest || !bibleMount.isConnected) return;
+      bibleCleanup = module.mountYouVersionReader(bibleMount, {...options, theme: currentTheme});
+    } catch (_error) {
+      if (!visible || request !== bibleRequest || !bibleMount.isConnected) return;
+      const errorMessage = makeElement(
+          "p",
+          "lab-study-reader-error",
+          "The Bible reader could not load right now. Please try again in a moment.",
+      );
+      const retryButton = makeButton("Retry Bible reader", "lab-study-tool");
+      retryButton.addEventListener("click", initBible, {once: true});
+      errorMessage.append(retryButton);
+      bibleMount.replaceChildren(errorMessage);
+    }
+  };
+
+  const unmount = () => {
+    bibleRequest++;
+    bibleCleanup?.();
+    bibleCleanup = null;
+    bibleMount.replaceChildren();
+  };
+  return {
+    setVisible(next) {
+      if (next === visible) return;
+      visible = next;
+      if (visible) initBible();
+      else unmount();
+    },
+    setTheme(next) {
+      if (currentTheme === next) return;
+      currentTheme = next;
+      if (visible) {
+        unmount();
+        initBible();
+      }
+    },
+    destroy() {
+      visible = false;
+      unmount();
+    },
+  };
+}
+
+export function mountEverydayBible(root, {data = {}, theme = "light"} = {}) {
+  const panel = createBiblePanel(root, {
+    appKey: text(data.youVersionAppKey),
+    title: "Bible",
+    versionId: "2692",
+    everyday: true,
+  }, theme);
+  panel.setVisible(true);
+  return panel;
+}
+
 export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
   if (!root || typeof root.replaceChildren !== "function") {
     throw new TypeError("mountSundayStudy requires a DOM root element.");
@@ -433,8 +505,7 @@ export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
   const cleanups = [];
   let destroyed = false;
   let activePanel = "notes";
-  let bibleCleanup = null;
-  let bibleRequest = 0;
+  let active = true;
   let currentTheme = theme === "dark" ? "dark" : "light";
   let statusTimer = 0;
   let accessToken = "";
@@ -518,7 +589,7 @@ export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
   const bibleHead = makeElement("div", "lab-study-panel-head");
   const bibleHeadCopy = makeElement("div");
   bibleHeadCopy.append(
-      makeElement("p", "lab-study-kicker", "Powered by YouVersion"),
+      makeElement("p", "lab-study-kicker", "Scripture"),
       makeElement("h2", "lab-study-title", config.bible.title),
   );
   bibleHead.append(bibleHeadCopy);
@@ -577,30 +648,7 @@ export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
     });
   };
 
-  const initBible = async () => {
-    if (destroyed || bibleCleanup) return;
-    const request = ++bibleRequest;
-    bibleMount.replaceChildren();
-    const loading = makeElement("div", "lab-study-loading", "Loading Bible reader…");
-    bibleMount.append(loading);
-    ensureYouVersionStyles();
-    try {
-      const module = await import("/youversion-reader.js");
-      if (destroyed || request !== bibleRequest || !bibleMount.isConnected) return;
-      bibleCleanup = module.mountYouVersionReader(bibleMount, {...config.bible, theme: currentTheme});
-    } catch (_error) {
-      if (destroyed || request !== bibleRequest || !bibleMount.isConnected) return;
-      const errorMessage = makeElement(
-          "p",
-          "lab-study-reader-error",
-          "The Bible reader could not load right now. Please try again in a moment.",
-      );
-      const retryButton = makeButton("Retry Bible reader", "lab-study-tool");
-      retryButton.addEventListener("click", initBible, {once: true});
-      errorMessage.append(retryButton);
-      bibleMount.replaceChildren(errorMessage);
-    }
-  };
+  const bible = createBiblePanel(bibleMount, config.bible, currentTheme);
 
   const showPanel = (next) => {
     activePanel = next === "bible" ? "bible" : "notes";
@@ -611,7 +659,7 @@ export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
     bibleTab.setAttribute("aria-selected", String(activePanel === "bible"));
     notesTab.tabIndex = activePanel === "notes" ? 0 : -1;
     bibleTab.tabIndex = activePanel === "bible" ? 0 : -1;
-    if (!isMobile || activePanel === "bible") initBible();
+    bible.setVisible(active && !biblePanel.hidden);
   };
 
   const onMediaChange = () => showPanel(activePanel);
@@ -766,24 +814,22 @@ export function mountSundayStudy(root, {data = {}, theme = "light"} = {}) {
   showPanel("notes");
 
   return {
+    setActive(next) {
+      active = next;
+      bible.setVisible(active && !biblePanel.hidden);
+    },
     setTheme(nextTheme) {
       const normalized = nextTheme === "dark" ? "dark" : "light";
       if (normalized === currentTheme) return;
       currentTheme = normalized;
       shell.dataset.theme = currentTheme;
-      if (bibleCleanup) {
-        bibleCleanup();
-        bibleCleanup = null;
-        initBible();
-      }
+      bible.setTheme(currentTheme);
     },
     destroy() {
       if (destroyed) return;
       destroyed = true;
-      bibleRequest++;
       window.clearTimeout(statusTimer);
-      bibleCleanup?.();
-      bibleCleanup = null;
+      bible.destroy();
       cleanups.forEach((cleanup) => cleanup());
       root.replaceChildren();
     },

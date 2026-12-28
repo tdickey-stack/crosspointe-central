@@ -23,7 +23,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
     if (!ids.has(id)) ids.set(id, node(id));
     return ids.get(id);
   };
-  const views = ["home", "notes", "next-steps", "groups", "events"].map(byId);
+  const views = ["home", "notes", "next-steps", "groups", "events", "bible"].map(byId);
   const links = views.map(({id}) => Object.assign(byId(`${id}-link`), {dataset: {destination: id}}));
   byId("notes-link").hidden = true;
   const pager = byId("page-track");
@@ -77,6 +77,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
   let goTo;
   let receiveData;
   const studyCalls = [];
+  const bibleCalls = [];
   const playerViews = [];
   const loads = {central: 0, groups: 0};
   // Keep both requests unresolved to verify that startup/navigation never waits.
@@ -86,7 +87,16 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
     document, location, history, window, setTimeout: () => 1, clearTimeout() {},
     ResizeObserver: class { observe() {} },
     mountGroupDirectory() { loads.groups++; return pending; },
-    mountSundayStudy(root, options) { studyCalls.push({root, options}); return {setTheme() {}}; },
+    mountSundayStudy(root, options) {
+      const call = {root, options, active: true};
+      studyCalls.push(call);
+      return {setTheme() {}, setActive(active) { call.active = active; }};
+    },
+    mountEverydayBible(root, options) {
+      const call = {root, options, destroyed: false};
+      bibleCalls.push(call);
+      return {setTheme(theme) { call.theme = theme; }, destroy() { call.destroyed = true; }};
+    },
     createSundayPlayer() { return {configure() {}, setHomeAnchor() {}, setView(view) { playerViews.push(view); }, setSundayMode() {}, open() {}}; },
     mountCentralContent: ({onNavigate, onData}) => { loads.central++; goTo = onNavigate; receiveData = onData; return pending; },
   });
@@ -98,7 +108,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
     }
   };
   const settle = (left) => { pager.scrollLeft = left; pager.emit("scrollend"); };
-  return {goTo, pager, location, byId, settle, loads, studyCalls, playerViews,
+  return {goTo, pager, location, byId, settle, loads, studyCalls, bibleCalls, playerViews,
     receiveData, toggle: () => byId("sunday-toggle").emit("click"),
     selected: () => links.find((link) => link.attributes["aria-current"])?.dataset.destination,
     animations, window, runFrames,
@@ -110,7 +120,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
     }};
 }
 
-test("Sunday preview adds Notes in second position and restores the four-page pager", () => {
+test("Sunday preview adds Notes in second position and restores the five-page pager", () => {
   const page = preview();
   assert.equal(page.byId("notes").hidden, true);
   page.toggle();
@@ -412,4 +422,52 @@ test("legacy incoming links select their destination and Wayfinder invites remai
     assert.equal(page.selected(), destination);
     assert.equal(page.location.hash, hash);
   }
+});
+
+test("Bible is a permanent nav item and both home variants link directly to it", () => {
+  for (const shell of ["index.html", "navlab.html"]) {
+    const html = readFileSync(new URL("../public/" + shell, import.meta.url), "utf8");
+    assert.match(html, /<a href="#bible" data-destination="bible">/);
+    assert.match(html, /<section id="bible" class="view" aria-labelledby="bible-title"/);
+    assert.equal(html.match(/id="bible-content"/g).length, 1);
+  }
+  const content = readFileSync(new URL("../public/navlab-content.js", import.meta.url), "utf8");
+  assert.equal(content.match(/appendCentralLink\(actions, "Read the Bible", "#bible"/g).length, 2);
+});
+
+test("direct Bible links work all week and the active reader survives a Sunday schedule change", () => {
+  const page = preview("#bible", {production: true});
+  assert.equal(page.selected(), "bible");
+  assert.equal(page.pager.scrollLeft, 1560);
+  assert.equal(page.bibleCalls.length, 0);
+  page.receiveData({sundayMode: {enabled: false}, youVersionAppKey: "fixture"});
+  assert.equal(page.bibleCalls[0].options.data.youVersionAppKey, "fixture");
+  assert.equal(page.bibleCalls[0].root.id, "bible-content");
+  assert.equal(page.byId("notes").hidden, true);
+  page.receiveData({sundayMode: {enabled: true}});
+  assert.equal(page.pager.scrollLeft, 1950);
+  page.receiveData({sundayMode: {enabled: false}});
+  assert.equal(page.pager.scrollLeft, 1560);
+  assert.equal(page.selected(), "bible");
+  assert.equal(page.bibleCalls.length, 1);
+  assert.equal(page.bibleCalls[0].destroyed, false);
+  assert.equal(page.studyCalls.length, 0);
+});
+
+test("switching between notes and everyday reading keeps one active reader and the same draft", () => {
+  const page = preview("#home", {production: true, mobile: false, reducedMotion: true});
+  page.receiveData({sundayMode: {enabled: true}});
+  assert.equal(page.bibleCalls.length, 0);
+  page.goTo("notes");
+  page.goTo("bible");
+  assert.equal(page.studyCalls[0].active, false);
+  assert.equal(page.byId("bible").hidden, false);
+  assert.equal(page.byId("bible-title").focused, true);
+  page.byId("theme-toggle").emit("click");
+  assert.equal(page.bibleCalls[0].theme, "dark");
+  page.goTo("notes");
+  assert.equal(page.bibleCalls[0].destroyed, true);
+  assert.equal(page.studyCalls[0].active, true);
+  assert.equal(page.studyCalls.length, 1);
+  assert.equal(page.byId("bible").hidden, true);
 });

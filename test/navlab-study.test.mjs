@@ -151,3 +151,42 @@ test("migration is copy-only and Clear writes only the active namespace", () => 
   assert.doesNotMatch(moduleSource, /removeItem\(/);
   assert.match(moduleSource, /setItem\(storageKey, JSON\.stringify\(\{type: "rich-text-v1", html: ""\}\)\)/);
 });
+
+test("everyday Bible mounts without the sermon reference, and stale imports cannot display a hidden chapter", async () => {
+  const fixture = `
+    const document = {
+      createElement: () => ({setAttribute() {}}),
+      getElementById: () => true,
+    };
+    export const mounts = [];
+    const reader = {
+      mountYouVersionReader(root, options) {
+        mounts.push(options);
+        return () => {root.cleanups++;};
+      },
+    };
+  ` + moduleSource.replace('import("/youversion-reader.js")', 'Promise.resolve(reader)');
+  const reader = await import("data:text/javascript;base64," + Buffer.from(fixture).toString("base64"));
+  const root = {append() {}, replaceChildren() {}, isConnected: true, cleanups: 0};
+  const panel = reader.mountEverydayBible(root, {
+    data: {youVersionAppKey: "test", sunday: {scripture: "John 3:16"}},
+  });
+  panel.setVisible(false);
+  await Promise.resolve();
+  assert.equal(reader.mounts.length, 0);
+  panel.setVisible(true);
+  await Promise.resolve();
+  assert.equal(reader.mounts[0].appKey, "test");
+  assert.equal(reader.mounts[0].everyday, true);
+  assert.equal(reader.mounts[0].reference, undefined);
+  panel.setVisible(false);
+  assert.equal(root.cleanups, 1);
+  panel.setTheme("dark");
+  await Promise.resolve();
+  assert.equal(reader.mounts.length, 1);
+  panel.setVisible(true);
+  await Promise.resolve();
+  assert.equal(reader.mounts[1].theme, "dark");
+  panel.destroy();
+  assert.equal(root.cleanups, 2);
+});

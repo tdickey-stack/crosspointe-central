@@ -687,6 +687,14 @@
         }
       },
       {
+        "source": "/api/bible-chapter",
+        "function": {
+          "functionId": "centralBibleChapter",
+          "region": "us-central1",
+          "pinTag": false
+        }
+      },
+      {
         "source": "/api/central-data",
         "function": {
           "functionId": "centralData",

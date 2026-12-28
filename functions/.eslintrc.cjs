@@ -22,6 +22,7 @@ module.exports = {
         "print-mode/**/*.js",
         "wayfinder/**/*.js",
         "helpers/**/*.js",
+        "bible-*.js",
         "scripts/wayfinder-bundles.js",
         "scripts/compare-next-steps.mjs",
         "studio/**/*.js",

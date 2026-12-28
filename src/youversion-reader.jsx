@@ -1,7 +1,9 @@
-import React, {useMemo} from "react";
+import React, {useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {BibleReader, YouVersionProvider} from "@youversion/platform-react-ui";
 
+import CHAPTERS from "../functions/bible-chapters.json";
+import {readPosition, savePosition, validLocation} from "./bible-position.mjs";
 import "./youversion-reader.css";
 
 const DEFAULT_BOOK = "GEN";
@@ -136,39 +138,225 @@ function normalizeVersionId_(value) {
   return Number.isFinite(parsed) ? parsed : 2692;
 }
 
-function ScriptureReader({appKey, reference, versionId, title, helperText, theme}) {
-  const initialLocation = useMemo(() => {
-    return parseReferenceInput_(reference) || {
-      book: DEFAULT_BOOK,
-      chapter: DEFAULT_CHAPTER,
+const PREFERENCE_KEY = "central-reader-translation";
+const TRANSLATIONS = {ESV: "English Standard Version"};
+// These are links to the publisher-hosted reading experience. Do not
+// request these editions from Central's API until cleared for in-app use.
+const BIBLE_LINKS = {NLT: 116, CSB: 1713, NKJV: 114, KJV: 1, NET: 107};
+
+function ExternalChapters({book, chapter}) {
+  if (!validLocation({book, chapter}, CHAPTERS)) return null;
+  const name = BOOKS.find((item) => item.code === book).label;
+  return (
+    <details className="cp-bible-links">
+      <summary>Read {name} {chapter} on Bible.com</summary>
+      <div>
+        {Object.entries(BIBLE_LINKS).map(([code, id]) => (
+          <a key={code} data-analytics-ignore="" target="_blank" rel="noopener noreferrer"
+            aria-label={`Open ${name} ${chapter} in ${code} on Bible.com`}
+            href={`https://www.bible.com/bible/${id}/${book}.${chapter}.${code}`}>{code} ↗</a>
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function loadPreference() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFERENCE_KEY));
+    return {
+      version: Object.prototype.hasOwnProperty.call(TRANSLATIONS, saved?.version) ? saved.version : "",
+      youVersionId: Number.isSafeInteger(saved?.youVersionId) && saved.youVersionId > 0 ?
+        saved.youVersionId : null,
     };
-  }, [reference]);
-  const resolvedTheme = theme === "dark" ? "dark" : "light";
+  } catch {
+    return {};
+  }
+}
+
+function ChapterText({version, book, chapter}) {
+  const [passage, setPassage] = useState(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const request = new AbortController();
+    const query = new URLSearchParams({version, book, chapter});
+    const unavailable = `We couldn’t load ${version}. Try again or choose another translation.`;
+    async function load() {
+      try {
+        const response = await fetch(`/api/bible-chapter?${query}`, {
+          signal: request.signal,
+          cache: "no-store",
+        });
+        const data = await response.json();
+        if (request.signal.aborted) return;
+        if (!response.ok || !Array.isArray(data.verses) || !data.verses.length) {
+          setError({
+            message: typeof data.error === "string" && data.error || unavailable,
+            limit: data.code === "ESV_DISPLAY_LIMIT",
+          });
+          return;
+        }
+        setPassage(data);
+      } catch {
+        if (!request.signal.aborted) setError({message: unavailable});
+      }
+    }
+    load();
+    return () => request.abort();
+  }, [version, book, chapter, attempt]);
+
+  if (error) {
+    return (
+      <div className="cp-chapter-status" role="alert">
+        <p>{error.message}</p>
+        {error.limit ? (
+          <a data-analytics-ignore="" href={`https://www.esv.org/${encodeURIComponent(BOOKS.find((b) => b.code === book).label + " " + chapter)}/`}
+            target="_blank" rel="noopener noreferrer">Read on ESV.org</a>
+        ) : (
+          <button type="button" onClick={() => {
+            setError("");
+            setAttempt(attempt + 1);
+          }}>Try again</button>
+        )}
+      </div>
+    );
+  }
+  if (!passage) return <div className="cp-chapter-status" role="status">Loading {version}…</div>;
+
+  const reference = `${BOOKS.find((item) => item.code === book).label} ${chapter} (${version})`;
+  return (
+    <article data-nosnippet="" translate="no" className="cp-chapter-text" tabIndex={0} aria-label={reference}>
+      <h3>{reference}</h3>
+      <p>{passage.verses.map(({number, text}, index) => (
+        <span key={index}><sup>{number}</sup> {text} </span>
+      ))}</p>
+      <footer>
+        {passage.copyright}{" "}
+        {version === "ESV" && <a href="https://www.esv.org/" target="_blank" rel="noopener noreferrer">ESV.org</a>}
+        {" · "}<a href="/terms#esv-copyright" target="_blank" rel="noopener noreferrer">Copyright</a>
+      </footer>
+    </article>
+  );
+}
+
+function ChapterReader({version, book, chapter, setBook, setChapter}) {
+  const index = BOOKS.findIndex((item) => item.code === book);
+  const limit = CHAPTERS[book];
+  function move(step) {
+    const next = Number(chapter) + step;
+    if (next > limit || next < 1) {
+      const adjacent = BOOKS[index + step]?.code;
+      if (!adjacent) return;
+      setBook(adjacent);
+      setChapter(step > 0 ? "1" : String(CHAPTERS[adjacent]));
+    } else {
+      setChapter(String(next));
+    }
+  }
 
   return (
-    <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
-      <div className="yv-reader-shell">
-        {helperText ? (
-          <p className="yv-reader-copy">{helperText}</p>
-        ) : null}
-
-        <div className="yv-reader-host">
-          <div className="yv-reader-frame">
-            <BibleReader.Root
-              defaultBook={initialLocation.book}
-              defaultChapter={initialLocation.chapter}
-              defaultVersionId={normalizeVersionId_(versionId)}
-              background={resolvedTheme}
-              fontSize={16}
-              lineHeight={1.65}
-            >
-              <BibleReader.Toolbar border="bottom" />
-              <BibleReader.Content />
-            </BibleReader.Root>
-          </div>
-        </div>
+    <div className="cp-chapter">
+      <div className="cp-chapter-nav">
+        <button type="button" aria-label="Previous chapter" disabled={index === 0 && Number(chapter) === 1}
+          onClick={() => move(-1)}>‹</button>
+        <select aria-label="Book" value={book} onChange={(event) => {
+          setBook(event.target.value);
+          setChapter("1");
+        }}>
+          {BOOKS.map(({code, label}) => <option key={code} value={code}>{label}</option>)}
+        </select>
+        <select aria-label="Chapter" value={chapter} onChange={(event) => setChapter(event.target.value)}>
+          {Array.from({length: limit}, (_, i) => <option key={i}>{i + 1}</option>)}
+        </select>
+        <button type="button" aria-label="Next chapter"
+          disabled={index === BOOKS.length - 1 && Number(chapter) === limit}
+          onClick={() => move(1)}>›</button>
       </div>
-    </YouVersionProvider>
+      <ChapterText key={`${version}:${book}:${chapter}`} version={version} book={book} chapter={chapter} />
+    </div>
+  );
+}
+
+function ScriptureReader({appKey, reference, versionId, title, helperText, theme, everyday, container}) {
+  const [initial] = useState(() =>
+    readPosition({everyday, container, reference}, CHAPTERS) ||
+    (!everyday && parseReferenceInput_(reference)));
+  const [book, setBook] = useState(initial?.book || DEFAULT_BOOK);
+  const [chapter, setChapter] = useState(() => {
+    const n = Number(initial?.chapter);
+    return n > 0 && n <= CHAPTERS[book] ? String(n) : DEFAULT_CHAPTER;
+  });
+  const [preference, setPreference] = useState(loadPreference);
+  const version = preference.version || "";
+  const resolvedTheme = theme === "dark" ? "dark" : "light";
+
+  useEffect(() => {
+    savePosition({everyday, container, reference}, {book, chapter}, CHAPTERS);
+  }, [everyday, container, reference, book, chapter]);
+
+  function remember(change) {
+    const next = {...preference, ...change};
+    setPreference(next);
+    try {
+      localStorage.setItem(PREFERENCE_KEY, JSON.stringify(next));
+    } catch {
+      // Storage may be disabled. The current reader still keeps the choice.
+    }
+  }
+
+  function switchTranslation(next) {
+    // A YouVersion edition may include introductions or additional books.
+    if (next && (!CHAPTERS[book] || !/^\d+$/.test(chapter) ||
+        Number(chapter) < 1 || Number(chapter) > CHAPTERS[book])) {
+      if (!CHAPTERS[book]) setBook(DEFAULT_BOOK);
+      setChapter(DEFAULT_CHAPTER);
+    }
+    remember({version: next});
+  }
+
+  return (
+    <div className="yv-reader-shell">
+      {helperText && <p className="yv-reader-copy">{helperText}</p>}
+      <label className="cp-reader-choice">
+        Translation
+        <select value={version} onChange={(event) => switchTranslation(event.target.value)}>
+          <option value="">YouVersion · NASB, NIV &amp; more</option>
+          {Object.entries(TRANSLATIONS).map(([code, name]) => (
+            <option key={code} value={code}>{code} · {name}</option>
+          ))}
+        </select>
+      </label>
+      <div className="yv-reader-host">
+        {version ? (
+          <ChapterReader {...{version, book, chapter, setBook, setChapter}} />
+        ) : appKey ? (
+          <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
+            <div className="yv-reader-frame">
+              <BibleReader.Root
+                defaultBook={book}
+                defaultChapter={chapter}
+                defaultVersionId={preference.youVersionId || normalizeVersionId_(versionId)}
+                onBookChange={setBook}
+                onChapterChange={setChapter}
+                onVersionChange={(youVersionId) => remember({youVersionId})}
+                background={resolvedTheme}
+                fontSize={16}
+                lineHeight={1.65}
+              >
+                <BibleReader.Toolbar border="bottom" />
+                <BibleReader.Content />
+              </BibleReader.Root>
+            </div>
+          </YouVersionProvider>
+        ) : (
+          <FallbackReader title={title} reference={reference}
+            message="YouVersion is unavailable. Choose another translation above." />
+        )}
+      </div>
+      <ExternalChapters book={book} chapter={chapter} />
+    </div>
   );
 }
 
@@ -195,22 +383,7 @@ export function mountYouVersionReader(container, options) {
 
   const root = createRoot(container);
 
-  if (!options || !options.appKey) {
-    root.render(
-        <FallbackReader
-          reference={options && options.reference}
-          title={options && options.title}
-          helperText={options && options.helperText}
-          message="The YouVersion reader could not start because the app key is missing."
-        />,
-    );
-
-    return function() {
-      root.unmount();
-    };
-  }
-
-  root.render(<ScriptureReader {...options} />);
+  root.render(<ScriptureReader {...options} container={container} />);
 
   return function() {
     root.unmount();

@@ -87,7 +87,7 @@ function appendLink(parent, label, url, secondary = false, analytics = {}) {
 }
 
 function appendCentralLink(parent, label, raw, onNavigate, secondary = true) {
-  const destinations = {"#upcoming-events": "events", "#registrations": "events", "#groups": "groups", "#next-step": "next-steps", "#resources": "next-steps", "#serve-needs": "next-steps", "#current-campaigns": "next-steps"};
+  const destinations = {"#bible": "bible", "#upcoming-events": "events", "#registrations": "events", "#groups": "groups", "#next-step": "next-steps", "#resources": "next-steps", "#serve-needs": "next-steps", "#current-campaigns": "next-steps"};
   const value = text(raw);
   let destination = destinations[value] ||
     (/^https:\/\/(www\.)?crosspointe\.tv\/small-groups\/?$/.test(value) ? "groups" : "");
@@ -348,7 +348,8 @@ function renderHome(root, data, showDetails, onNavigate, interests) {
   const actions = element("div", "hero-actions");
   appendLink(actions, text(settings.primary_button_text) || "Learn more", safeHttpUrl(settings.primary_button_url));
   appendLink(actions, text(settings.secondary_button_text) || "More ways to connect", safeHttpUrl(settings.secondary_button_url), true);
-  if (actions.childElementCount) copy.append(actions);
+  appendCentralLink(actions, "Read the Bible", "#bible", onNavigate);
+  copy.append(actions);
   window.CentralSeasonal?.appendControl(copy);
   hero.append(copy);
 
@@ -431,6 +432,7 @@ function renderSundayHome(root, data, showDetails, onNavigate, onWatch, interest
     const watch = element("button", "button secondary", "Watch Live"); watch.type = "button";
     watch.addEventListener("click", onWatch); actions.append(watch);
   }
+  appendCentralLink(actions, "Read the Bible", "#bible", onNavigate);
   copy.append(actions);
   window.CentralSeasonal?.appendControl(copy);
   hero.append(copy);

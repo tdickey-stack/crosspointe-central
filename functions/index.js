@@ -5353,8 +5353,11 @@ async function getFirestorePublicSettingsOverride_() {
   }
 }
 
-// Omit unknown or absent timings so older clients cannot reset a saved choice
-// when editing other fields on the merged Homepage settings document.
+/**
+ * Keep an existing timing when an older editor omits it.
+ * @param {Object} data Homepage settings.
+ * @return {Object} A supported interval or no change.
+ */
 function heroRotationSetting_(data) {
   const seconds = data.hero_rotation_seconds;
   return [0, 5, 7, 10, 15, 20, 30].includes(seconds) ?
@@ -9644,20 +9647,22 @@ async function hidePreviewStatusBanner_(publisher) {
 
 async function publishPreviewSingletonPayload_(config) {
   const publishedRef = firestore.doc(config.publishedDocPath);
-  const publishedSnapshot = await publishedRef.get();
-  const previous = publishedSnapshot.exists ?
-    publishedSnapshot.data() || {} : {};
-  const payload = {...config.payload};
-  // Older editors omit the graphic. Retain only that field, as merging the
-  // entire Sunday document could resurrect a cleared legacy "notes" value.
-  for (const key of config.preserveIfOmitted || []) {
-    if (!(key in payload) && key in previous) payload[key] = previous[key];
-  }
-  const docPayload = withPreviewPublishMetadata_(
-      payload, previous, config.publisher,
-  );
-
-  await publishedRef.set(docPayload);
+  // Read and preserve omitted settings in the same commit as the write.
+  await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(publishedRef);
+    const previous = snapshot.exists ? snapshot.data() || {} : {};
+    const payload = config.merge ?
+      mergePreviewSingletonPayload(previous, config.payload) :
+      {...config.payload};
+    // Sunday only keeps its graphic. Merging the full document could
+    // resurrect a cleared legacy "notes" value.
+    for (const key of config.preserveIfOmitted || []) {
+      if (!(key in payload) && key in previous) payload[key] = previous[key];
+    }
+    transaction.set(publishedRef, withPreviewPublishMetadata_(
+        payload, previous, config.publisher,
+    ));
+  });
 
   return {
     itemCount: 1,
@@ -9666,27 +9671,7 @@ async function publishPreviewSingletonPayload_(config) {
 }
 
 async function publishPreviewMergedSingletonPayload_(config) {
-  const publishedRef = firestore.doc(config.publishedDocPath);
-  const publishedSnapshot = await publishedRef.get();
-  const existingData = publishedSnapshot.exists ?
-    publishedSnapshot.data() || {} :
-    {};
-  const mergedPayload = mergePreviewSingletonPayload(
-      existingData,
-      config.payload,
-  );
-  const docPayload = withPreviewPublishMetadata_(
-      mergedPayload,
-      existingData,
-      config.publisher,
-  );
-
-  await publishedRef.set(docPayload);
-
-  return {
-    itemCount: 1,
-    message: config.message,
-  };
+  return publishPreviewSingletonPayload_({...config, merge: true});
 }
 
 async function publishPreviewResourcesPayload_(payload, publisher) {

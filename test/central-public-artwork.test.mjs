@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import * as helpers from "../functions/helpers/helpers.js";
+import {mergePreviewSingletonPayload} from "../functions/preview-publish.js";
 import {mediaFields} from "../functions/central-media-settings.js";
 import {buildThisSundayDateStorageFields, resolveThisSundayDate} from "../functions/this-sunday.js";
 import {artworkSource, validButtonUrl, destinations} from "../public/central-public-artwork.js";
@@ -18,7 +19,7 @@ const url = section => "https://firebasestorage.googleapis.com/v0/b/" + bucket +
 function server(pageAccess = {}, active = true) {
   const uploads = [];
   const context = {
-    ...helpers, mediaFields, buildThisSundayDateStorageFields, resolveThisSundayDate,
+    ...helpers, mediaFields, mergePreviewSingletonPayload, CENTRAL_PUBLIC_SETTINGS_DOC_PATH: "settings", buildThisSundayDateStorageFields, resolveThisSundayDate,
     PCO_TIMEZONE: "America/Chicago", CENTRAL_PUBLIC_THIS_SUNDAY_DOC_PATH: "thisSunday",
     trimFirestoreStringValue_: value => String(value || "").trim(),
     CENTRAL_ALLOWED_ADMIN_EMAIL_DOMAINS: ["example.test"], CENTRAL_ALLOWED_ADMIN_EMAILS: [],
@@ -34,12 +35,14 @@ function server(pageAccess = {}, active = true) {
       if (path === "users/user") return {get: async () => ({
         exists: true, get: key => ({active, pageAccess})[key],
       })};
-      assert.equal(path, "thisSunday");
+      assert.ok(["thisSunday", "settings"].includes(path));
       return {
         get: async () => ({exists: true, data: () => context.record}),
         set: async next => { context.record = next; },
       };
-    }},
+    }, runTransaction: async callback => callback({
+      get: ref => ref.get(), set: (ref, value) => ref.set(value),
+    })},
     withPreviewPublishMetadata_: value => value,
     onRequest: (_, handler) => handler,
     uploadCentralArtwork: async ({section, actor}) => {
@@ -50,7 +53,7 @@ function server(pageAccess = {}, active = true) {
   for (const name of ["getPreviewPublishPermission_", "getManagedAdminSectionPermission_",
     "getCentralAdminUserDocPath_", "isAllowedCentralAdminEmail_", "verifyPreviewPublisherAccess_",
     "buildPublishedThisSundayPayload_", "toCentralThisSundayFromFirestoreDoc_",
-    "publishPreviewSectionPayload_", "publishPreviewSingletonPayload_"]) {
+    "publishPreviewSectionPayload_", "publishPreviewSingletonPayload_", "publishPreviewMergedSingletonPayload_"]) {
     const start = source.indexOf("function " + name + "(");
     assert.ok(start !== -1, name);
     vm.runInNewContext(source.slice(source.lastIndexOf("\n", start), source.indexOf("\n}", start) + 2), context);
@@ -125,3 +128,54 @@ test("the slide editor and publisher accept the same supported destinations", ()
   assert.equal(artworkSource(url("hubSettings"), "thisSunday"), "");
   assert.equal(artworkSource(url("thisSunday"), "thisSunday"), url("thisSunday"));
 });
+
+// Capture the real request after normalization and before transport.
+function editor() {
+  const window = {location: new URL("https://central.crosspointe.tv/admin"), innerWidth: 1280};
+  const admin = readFileSync(new URL("../public/admin.js", import.meta.url), "utf8");
+  vm.runInNewContext(admin.replace("if (!isAdminRoute_()) {", `
+    callPreviewPublishEndpoint_ = async request => request;
+    callSubmitChangeRequestEndpoint_ = async request => request;
+    loadChangeRequestsSummaryIfNeeded_ = function() {};
+    window.submit = (section, permission, current, changes) => {
+      const home = section === "hubSettings";
+      const normalize = home ? normalizeHubSettingsData_ : normalizeSundayComparableData_;
+      adminState[home ? "hubSettingsCurrent" : "sundayCurrent"] = normalize(current);
+      return runSectionPrimaryAction_({
+        section, permission, payload: normalize({...current, ...changes}),
+      });
+    };
+    return;
+    if (!isAdminRoute_()) {`), {window, URLSearchParams});
+  return window.submit;
+}
+
+for (const permission of ["edit", "propose"]) {
+  test(permission + " preserves newer artwork and timing while allowing explicit clears", async () => {
+    const submit = editor();
+    const {context} = server();
+    const publish = ({section, operation, payload}) =>
+      context.publishPreviewSectionPayload_(section, operation, payload, {});
+    const art = url("thisSunday");
+    const title = await submit("thisSunday", permission, {}, {sermon_title: "This week"});
+    assert.ok(!Object.hasOwn(title.payload, "series_image_url"));
+    context.record = {series_image_url: art};
+    await publish(title);
+    assert.equal(context.record.series_image_url, art);
+    await publish(await submit("thisSunday", permission, context.record, {series_image_url: ""}));
+    assert.equal(context.record.series_image_url, "");
+
+    const homepage = {hero_slides: [], hero_rotation_seconds: 7};
+    const timing = await submit("hubSettings", permission, homepage, {hero_rotation_seconds: 0});
+    const newer = defaultWelcomeSlides();
+    context.record = {...homepage, hero_slides: newer};
+    await publish(timing);
+    assert.equal(context.record.hero_rotation_seconds, 0);
+    assert.deepEqual(context.record.hero_slides, newer);
+    const clear = await submit("hubSettings", permission, context.record, {hero_slides: []});
+    context.record.hero_rotation_seconds = 15;
+    await publish(clear);
+    assert.equal(context.record.hero_rotation_seconds, 15);
+    assert.deepEqual([...context.record.hero_slides], []);
+  });
+}

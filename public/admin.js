@@ -27665,6 +27665,20 @@
       operation: config && config.operation || "publish",
       payload: config && config.payload || {},
     };
+    // Send only intentional media changes. An unrelated publish, module
+    // reorder or pending approval may outlive the artwork it was opened with.
+    if (requestPayload.section === "hubSettings" || requestPayload.section === "thisSunday") {
+      var home = requestPayload.section === "hubSettings";
+      var original = home ? normalizeHubSettingsData_(adminState.hubSettingsCurrent) :
+        normalizeSundayComparableData_(adminState.sundayCurrent);
+      var mediaKeys = home ? ["hero_slides", "hero_rotation_seconds"] : ["series_image_url"];
+      requestPayload.payload = Object.assign({}, requestPayload.payload);
+      mediaKeys.forEach(function(key) {
+        if (areAdminValuesEqual_(requestPayload.payload[key], original[key])) {
+          delete requestPayload.payload[key];
+        }
+      });
+    }
     if (Array.isArray(config && config.baselineItems)) {
       requestPayload.baselineItems = config.baselineItems;
     }

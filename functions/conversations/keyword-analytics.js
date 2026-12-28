@@ -113,6 +113,7 @@ async function socialActivity(db, range, env, time) {
 
 async function savedKeywords(db) {
   const {docs} = await db.collection("centralSocialWorkflows")
+      .where("active", "in", [true, false])
       .select("keyword").limit(501).get();
   if (docs.length > 500) throw new Error("Too many workflows.");
   return docs.filter((d) => word.test(d.id) && d.id === d.data().keyword)

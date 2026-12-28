@@ -85,16 +85,23 @@ export function createKeywordLink(db) {
     res.set("X-Robots-Tag", "noindex, nofollow");
     if (!["GET", "HEAD"].includes(req.method)) return res.status(405).end();
     const match = /^\/k\/([\w-]{24})\/([\w-]{24})$/.exec(req.path);
-    const sms = /^\/k\/([A-Z][A-Z0-9]{3,23})$/.exec(req.path);
+    const sms = /^\/k\/([A-Z][A-Z0-9]{3,23})(?:-([a-z0-9]{1,11}))?$/.exec(
+        req.path);
     if (!match && !sms) return res.status(404).end();
-    const [, target, id] = match || sms;
+    const target = (match || sms)[1];
+    const id = match?.[2];
     let url;
     try {
-      // Each SMS keyword has one permanent, untracked destination. Never
-      // follow subsequent changes to the social workflow.
+      // SMS destinations are untracked and pinned to the issued revision.
       const collection = sms ? "centralKeywordSmsSetups" : targets;
       const row = (await db.collection(collection).doc(target).get()).data();
-      url = sms ? row?.shortDestination : row?.url;
+      if (sms) {
+        const revision = sms[2] ? parseInt(sms[2], 36) : 1;
+        url = row?.shortDestinations?.[revision] ||
+          (!sms[2] && row?.shortDestination);
+      } else {
+        url = row?.url;
+      }
     } catch {
       return res.status(503).end();
     }

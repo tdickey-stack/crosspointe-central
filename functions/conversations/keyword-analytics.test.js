@@ -249,6 +249,10 @@ test("destination outages retain GUIDE counts and delivery", async () => {
       if (name === activity) Object.assign(metric, value);
     },
   })})};
+  db.runTransaction = (work) => work({
+    get: async () => ({data: () => ({active: true, revision: 1})}),
+    create: (ref, row) => ref.create(row),
+  });
   const {record} = sermonRecorder({db, env, analyticsKey: "mock",
     now: () => time, pageToken: () => "fixture",
     fetchImpl: async (_, req) => {

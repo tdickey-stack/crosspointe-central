@@ -57,8 +57,8 @@ function ChannelPicker({draft, data, channels, patch}) {
   </fieldset>;
 }
 
-function SmsPreview({draft}) {
-  const {text,shortened,url} = smsPreview(draft);
+function SmsPreview({draft,data}) {
+  const {text,shortened,url} = smsPreview(draft,data);
   return <div className="sample km-sms-preview">
     <div className="reels-heading"><strong>SMS preview</strong><small className={text.length>320?"notice":""}>{text.length}/320</small></div>
     <span className="bubble guest">{draft.keyword || "KEYWORD"}</span>
@@ -74,7 +74,7 @@ function ReplyFields({draft, patch, data, channels}) {
   const url = destination(draft);
   const error = !draft.revision && draft.keyword && keywordError(draft.keyword, existing);
   const invalid = draft.url && linkError(draft.url,draft.kind);
-  const smsReply = draft.createSms && smsPreview(draft);
+  const smsReply = draft.createSms && smsPreview(draft,data);
   return <section className="panel reply-fields">
     <h2>Keyword &amp; reply</h2>
     <fieldset disabled={!canEdit}>
@@ -135,10 +135,11 @@ function PreviewLink({href, target, title}) {
   return <a className={className} target="_blank" rel="noopener noreferrer" href={href}>{title || target}</a>;
 }
 
-function ReplyPreview({draft, channels, sermon}) {
+function ReplyPreview({draft, channels, sermon, data}) {
   const social = channels.length>0;
   const label = draft.keyword || "KEYWORD";
-  const url = sermon || linkError(draft.url,draft.kind) ? "" : destination(draft);
+  const url = sermon || linkError(draft.url,draft.kind) ? "" :
+    destination({...draft,revision:draft.revision || data.removedRevisions?.[draft.keyword] || 0});
   const href = ["next","newsletter","workflow"].includes(draft.kind) ? url.replace("https://central.crosspointe.tv","") : url;
   const target = sermon ? "Full sermon on YouTube" : url;
   return <section className="panel km-preview">
@@ -165,7 +166,7 @@ function ReplyPreview({draft, channels, sermon}) {
       {target && <p className="hint">Preview shows the destination. Eligible links go through Central to count clicks.</p>}
     </> : <p>{draft.createSms ? "Check the text before confirming live setup." :
       "Choose Facebook, Instagram or SMS to preview your reply."}</p>}
-    {draft.createSms && <SmsPreview draft={draft}/>}
+    {draft.createSms && <SmsPreview draft={draft} data={data}/>}
   </section>;
 }
 
@@ -199,7 +200,7 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     setError(""); setSaved("");
     window.scrollTo(0,0);
   }
-  if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setData,busy,setBusy}}/>;
+  if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setSaved,setData,busy,setBusy}}/>;
   const enrollment = draft.kind === "workflow";
   const invalid = sermon && sermonIntroError(draft.message);
   const canEdit = data.canEdit===true;
@@ -243,7 +244,7 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     <fieldset className="grid keyword-grid" disabled={!!busy}>
       {sermon ? <SermonReplyFields message={draft.message} {...{invalid,patch,canEdit}}/> :
         <ReplyFields {...{draft,patch,data,channels}}/>}
-      <ReplyPreview {...{draft,channels,sermon}}/>
+      <ReplyPreview {...{draft,channels,sermon,data}}/>
     </fieldset>
     <footer><div className="container">
       {error && <div className="toast error" role="alert">{error}<button aria-label="Dismiss" onClick={()=>setError("")}>×</button></div>}

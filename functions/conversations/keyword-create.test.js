@@ -23,7 +23,7 @@ function fixture(options = {}) {
   const state = {calls: [], writes: [], keyReads: 0, reads: 0, claims: 0};
   const db = {collection: (name) => ({doc: (keyword) => ({
     get: async () => {
-      if (name === "centralKeywordSmsSetups" && keyword === "GUIDE") {
+      if (name === "centralKeywordSmsSetups") {
         return {data: () => state.entry};
       }
       assert.equal(name, "centralSocialWorkflows");
@@ -31,7 +31,7 @@ function fixture(options = {}) {
       state.reads++;
       return {data: () => options.saved === undefined ? saved : options.saved};
     },
-    create: async (entry) => {
+    set: (entry) => {
       assert.equal(name, "centralKeywordSmsSetups");
       assert.equal(keyword, entry.keyword);
       state.claims++;
@@ -45,6 +45,14 @@ function fixture(options = {}) {
       Object.assign(state.entry, entry);
     },
   })})};
+  let pending = Promise.resolve();
+  db.runTransaction = (work) => {
+    const transaction = pending.then(() => work({
+      get: (ref) => ref.get(), set: (ref, value) => ref.set(value),
+    }));
+    pending = transaction.catch(() => {});
+    return transaction;
+  };
   const fetchImpl = async (url, init) => {
     state.calls.push({url, ...init});
     if (url === sermonLink) {
@@ -101,7 +109,7 @@ function fixture(options = {}) {
     }, json: (data) => ({code: res.code, data})};
     return handle({body, method}, res);
   };
-  state.visit = async (path = "/k/GUIDE", method = "GET") => {
+  state.visit = async (path = "/k/GUIDE-2", method = "GET") => {
     const res = {set(key, value) {
       this[key] = value;
       return this;
@@ -211,7 +219,7 @@ test("only verified saved links create a single always-on reply", async () => {
       autoresponse_header: "CrossPointe Church",
       autoresponse_setting: "ALWAYS",
       autoresponse_body: saved.message + " " + url}]);
-    assert.equal(f.entry.shortDestination, undefined);
+    assert.equal(f.entry.shortDestinations, undefined);
     assert.equal(f.entry.status, "verified");
     assert.equal(f.entry.revision, 2);
   }
@@ -394,7 +402,7 @@ test("recheck saved sermons before live SMS creation", async () => {
 });
 
 const shortened = {...request, shortenLink: true};
-const shortUrl = "https://central.crosspointe.tv/k/GUIDE";
+const shortUrl = "https://central.crosspointe.tv/k/GUIDE-2";
 
 test("a confirmed short link pins the full form and preserves custom text",
     async () => {
@@ -448,7 +456,19 @@ test("uncertain delivery keeps the redirect, without allowing unsafe targets",
       assert.equal(f.writes.length, 1);
       for (const url of [shortUrl, "https://example.org/", "javascript:x",
         "https://crosspointe.tv/?access_token=example"]) {
-        f.entry.shortDestination = url;
+        f.entry.shortDestinations[2] = url;
         assert.equal((await f.visit()).code, 404);
       }
+    });
+
+test("a deletion during upload verification prevents the SMS reservation",
+    async () => {
+      const options = {saved: {...saved, kind: "sermon", url: watchUrl(video)},
+        uploads: async () => {
+          options.saved = {deleted: true, revision: 3};
+          return [video];
+        }};
+      const f = fixture(options);
+      assert.equal((await f.run(shortened)).code, 409);
+      assert.equal(f.writes.length + f.claims, 0);
     });

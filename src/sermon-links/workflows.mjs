@@ -136,12 +136,13 @@ export function smsBlock(draft,data) {
   return "";
 }
 
-export function smsPreview(w) {
+export function smsPreview(w,data) {
   if (w.keyword==="SERMON") return {text:"Watch the latest sermon here: https://central.crosspointe.tv/sermon"};
   if (w.kind==="workflow") return {text:""};
   const url = destination(w);
   if (w.kind!=="message" && (!url || linkError(url,w.kind))) return {text:""};
   return smsReply({keyword:w.keyword || "KEYWORD",message:w.message,
+    revision:(w.revision || data?.removedRevisions?.[w.keyword] || 0)+1,
     url:url ? new URL(url).href : "",shortenLink:w.shortenLink});
 }
 
@@ -159,14 +160,14 @@ export function channelError(draft,data) {
     const blocked = smsBlock(draft,data);
     if (blocked) return blocked;
     if (!/^[A-Z][A-Z0-9]{3,23}$/.test(draft.keyword)) return "For SMS, use 4–24 letters or numbers, starting with a letter.";
-    const body = smsBody(draft);
+    const body = smsPreview(draft,data).text;
     if (!body || body.length>320) return "Enter an SMS reply of up to 320 characters, including the link.";
   }
   return "";
 }
 
-export function smsConfirmation(w) {
-  const reply = smsPreview(w);
+export function smsConfirmation(w,data) {
+  const reply = smsPreview(w,data);
   return "Create a live "+w.keyword+" SMS reply on the church number ending in 4740?"+
     "\n\nCrossPointe Church: "+reply.text+
     (reply.shortened ? "\n\nDestination: "+reply.url : "")+
@@ -200,13 +201,14 @@ export async function saveChannels(draft,data,request,ask) {
     workflowError(workflow,data.sms) || linkError(workflow.url,workflow.kind) ||
     (!workflow.message && "Enter a short message.") || channelError(draft,data);
   if (invalid) throw Error(invalid);
+  if (!workflow.revision) workflow.revision = data.removedRevisions?.[workflow.keyword] || 0;
   const notices = [];
   if (workflow.active && data.mode==="live") {
     notices.push("Enable private replies on "+channelNames(workflow.channels)+"?"+
       "\n\nThis applies to new top-level comments on all posts and Reels, and to new direct messages. "+
       "Guests must send "+workflow.keyword+" by itself. Capitalization doesn’t matter.");
   }
-  if (draft.createSms) notices.push(smsConfirmation(draft));
+  if (draft.createSms) notices.push(smsConfirmation(draft,data));
   if (notices.length && !ask(notices.join("\n\n"))) return null;
   const {workflow:saved} = await request({action:"saveWorkflow",workflow});
   if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1) {

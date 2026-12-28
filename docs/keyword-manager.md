@@ -15,6 +15,15 @@ When you select **SMS via Clearstream**, the new text reply uses the message you
 
 **Shorten link for SMS** starts checked whenever it saves characters. The SMS preview shows the text, the character count and the full destination. Uncheck the option to send the original URL. This choice only affects the new text reply. To change a reply already in Clearstream, edit its workflow there.
 
+### Delete a keyword
+
+Expand the word in **All keywords**. Each delete action has its own confirmation. To remove a word from both systems, confirm each action separately.
+
+- **Delete from Central** removes the saved reply or draft. New social requests stop matching it. A reply already in progress may still arrive. The Clearstream text workflow stays in place. Planner editors can delete social replies. SMS-only drafts require SMS administrator access.
+- **Delete from Clearstream** lets an Integrations admin with Planner edit access review the live phone number, opt-in setting and workflow steps. Choose the number, then confirm removal of that entire keyword workflow. Other numbers and Central replies stay in place. If the details have changed, refresh and review again. If the result is uncertain, check Clearstream before taking any further action.
+
+A word may still appear because it has another channel, a saved SMS draft or a built-in template. The reserved SERMON entry stays in Central. Once both sides are removed, you can reuse the word. Links already sent keep their original destinations. Analytics may combine activity from different uses of the same word.
+
 ## Link a Reel before it publishes
 
 1. Open **Sermon links**. Under **YouTube videos**, choose **Scheduled** or **Published**. Select the destination you want people to receive. You can also paste a YouTube watch or Shorts link. Choosing a Short sends people to that Short.
@@ -67,13 +76,13 @@ SMS starts unchecked. An Integrations admin who can edit Planner must confirm th
 
 If verification fails, inspect the keyword in Clearstream before any further action. Central keeps a reservation in `centralKeywordSmsSetups` for ambiguous results. It does not retry the write. The command-line SERMON check is read-only.
 
-Central stores the full destination of each shortened SMS link in the original setup reservation’s `shortDestination` field. The public `/k/KEYWORD` redirect checks the destination against the approved sites and records no opens. Keep the reservation even after an uncertain setup result. Removing or replacing it could break or redirect a link already sent to a guest. Later edits to social replies leave these destinations unchanged.
+Central keeps original SMS destinations by revision in `centralKeywordSmsSetups`. The public `/k/KEYWORD` and `/k/KEYWORD-revision` redirects validate approved destinations and record no opens. Keep the setup record and its deletion receipts. A confirmed deletion permits a new setup with a new revision. An unverified setup needs manual review before reuse. Central checks the provider ID, number and workflow configuration again before sending one deletion request.
 
 ## Release and verification
 
 1. Build Planner, sermon links and Reporting. Run `test:social-replies` with the Firestore emulator, `test:reporting` and the existing Next Steps tests. Include [social reply release checks](social-replies.md#release-checks).
 2. Release Hosting and the matching functions together, including `centralKeywordAnalytics`, `centralKeywordLink` and `centralKeywordSetup`. Use the existing `REPORTING_CLEARSTREAM_API_KEY` secret and `REPORTING_CLEARSTREAM_ACCOUNT_ID`. Verify the private collections are inaccessible to clients. Apply the Firestore TTL policy on `centralKeywordActivity.expiresAt`.
 3. Verify Planner access to the directory and Reporting or Scoreboard access to aggregates. Only Planner users can retrieve SMS step types and post rankings. Test a signed-out request and a user without access. Compare a closed month to Clearstream. Verify existing SMS steps in Clearstream without editing them.
-4. The main release enables create-only setup with `--enable-keyword-creation`. Set `KEYWORD_SMS_CREATION=false` explicitly to disable it. Omit both `KEYWORD_TRACK_LINKS` and `KEYWORD_ANALYTICS_FROM` from the shared release environment to preserve deployed settings. Social delivery and guest signups have independent switches.
+4. The main release enables SMS creation and confirmed deletion with `--enable-keyword-creation`. Set `KEYWORD_SMS_CREATION=false` explicitly to disable it. Omit both `KEYWORD_TRACK_LINKS` and `KEYWORD_ANALYTICS_FROM` from the shared release environment to preserve deployed settings. Social delivery and guest signups have independent switches.
 5. After the privacy notice is live, set the same UTC measurement start on `centralSermonWebhook` and `centralKeywordAnalytics`. Use the actual start from `new Date().toISOString()`. Main's `--preserve-live-sermon` copies the receiver's existing start to both functions even when replies pause. Only eligible live requests generate activity. Pauses leave gaps. To stop measurement, clear the start on both functions and keep the original date for restoring historical coverage. Analytics use a platform-specific coded account identifier, omit raw sender IDs and message bodies and expire after 400 days.
 6. After verifying the Hosting redirect and public disclosure, set `KEYWORD_TRACK_LINKS=true` on the live receiver. Main preserves this switch when measurement has a valid start. Destinations have separate records so old links can work after activity expires. Slow tracking setup falls back to the original URL. To stop issuing tracked links, set `KEYWORD_TRACK_LINKS=false` on the receiver or in the release environment and keep serving the redirect for existing links.

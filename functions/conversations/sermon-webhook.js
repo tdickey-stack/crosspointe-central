@@ -168,7 +168,22 @@ export function sermonRecorder({
     try {
       // This single atomic create is also the permission to attempt a send.
       // Replays of test, ignored and historical receive-only matches stop here.
-      await ref.create(receipt);
+      if (workflow) {
+        // A keyword can be deleted or edited between matching the webhook
+        // and claiming the reply. Only the current revision may claim it.
+        const route = db.collection("centralSocialWorkflows")
+            .doc(workflow.keyword);
+        const claimed = await db.runTransaction(async (tx) => {
+          const current = (await tx.get(route)).data();
+          if (current?.active !== true || current.deleted ||
+              current.revision !== workflow.revision) return false;
+          tx.create(ref, receipt);
+          return true;
+        });
+        if (!claimed) return;
+      } else {
+        await ref.create(receipt);
+      }
     } catch (error) {
       if (error.code === 6) return "duplicate";
       throw error;

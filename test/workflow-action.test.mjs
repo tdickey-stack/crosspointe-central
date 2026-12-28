@@ -102,3 +102,16 @@ test("a preset can be saved paused without editing its message or choosing posts
   assert.match(html,/Social replies are paused/);
   assert.doesNotMatch(html,/Search posts|Clear selection/);
 });
+
+test("only saved and authorized sides of a keyword offer their own delete action",()=>{
+  const both={...data,sms:{...sms,rows:[{keyword:"WELCOME",steps:["wait"]}]}};
+  const expanded=options=>render("Library",["","","WELCOME"],{...both,...options});
+  assert.match(expanded({}),/Delete from Central/);
+  assert.match(expanded({}),/Delete from Clearstream/);
+  assert.doesNotMatch(expanded({canEdit:false}),/Delete from/);
+  assert.doesNotMatch(expanded({sms:null}),/Delete from Clearstream/);
+  assert.doesNotMatch(expanded({sms:{...both.sms,canCreateSms:false}}),/Delete from Clearstream/);
+  assert.doesNotMatch(expanded({workflows:[]}),/Delete from Central/);
+  assert.doesNotMatch(render("Library",["","","SERMON"],data),/Delete from Central/);
+  assert.doesNotMatch(render("Library",["","","GUIDE"],data),/Delete from Central/);
+});

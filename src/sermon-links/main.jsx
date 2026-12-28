@@ -42,7 +42,7 @@ function Preview({url, label}) {
 async function request(user, body) {
   const token = await user.getIdToken();
   const path = ["analytics","catalog"].includes(body.action) ? "/api/keyword-analytics" :
-    body.action === "createSms" ? "/api/keyword-setup" : "/api/sermon-links";
+    ["createSms","reviewSmsDelete","deleteSms"].includes(body.action) ? "/api/keyword-setup" : "/api/sermon-links";
   const response = await fetch(path, {
     method:"POST", headers:{Authorization:"Bearer " + token, "Content-Type":"application/json"},
     body:JSON.stringify(body),

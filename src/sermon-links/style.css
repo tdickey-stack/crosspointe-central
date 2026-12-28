@@ -447,3 +447,11 @@ fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
 }
 .km-sms-preview .bubble.church {background:#19392f;color:#cbfae6}
 .km-sms-preview .notice {margin:0}
+.km-delete {font-size:13px;font-weight:650;color:#ff9d93;min-height:40px}
+.km-delete:hover {color:#ffd0cb;text-decoration:underline}
+.km-delete-sms {margin-top:12px}
+.km-delete-sms h3 {color:#ffb0a6}
+.km-delete-choice {padding:12px 14px;margin:8px 0;background:#252125;border:1px solid #674440;border-radius:10px;overflow-wrap:anywhere}
+.km-delete-choice small {display:block;margin:3px 0 10px}
+.km-delete-choice .km-delete {background:#432824;border-color:#a3564c}
+.km-delete-sms .text {min-height:40px}

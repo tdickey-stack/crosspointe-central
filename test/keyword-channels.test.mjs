@@ -218,3 +218,18 @@ test("matching short URLs cannot hide a saved destination change",async ()=>{
     assert.equal(result.smsResult,"blocked");
   }
 });
+
+test("reused names confirm the same new revision and link that Central saves",async ()=>{
+  const {calls,request}=fixture();
+  const draft={...both,kind:"form",url:"https://crosspointetv.churchcenter.com/people/forms/64"};
+  const loaded={...data,removedRevisions:{HELLO:10}};
+  const preview=workflows.smsPreview(draft,loaded);
+  assert.ok(preview.text.endsWith("/k/HELLO-b"));
+  const result=await saveChannels(draft,loaded,request,notice=>{
+    assert.ok(notice.includes(preview.text));
+    return true;
+  });
+  assert.equal(result.smsResult,"verified");
+  assert.equal(calls[0].workflow.revision,10);
+  assert.equal(calls[1].revision,11);
+});

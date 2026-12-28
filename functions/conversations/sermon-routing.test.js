@@ -64,7 +64,7 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
       }
       assert.equal(name, "centralSermonReceipts");
       return {doc: (id) => ({
-        async create(data) {
+        create(data) {
           if (docs.has(id)) throw Object.assign(new Error(), {code: 6});
           docs.set(id, data);
         },
@@ -72,6 +72,10 @@ function fixture(routes, settings = {}, firestore, latest, syncPlans) {
           Object.assign(docs.get(id), data);
         },
       })};
+    },
+    runTransaction(work) {
+      return work({get: async (ref) => ({data: () => workflows.get(ref.id)}),
+        create: (ref, data) => ref.create(data)});
     },
     async getAll(...refs) {
       if (refs[0]?.social) {
@@ -666,3 +670,14 @@ test("plan lookup outage allows known replies and retries the missing link",
       assert.equal(await f.run(batch), 503);
       assert.deepEqual(f.sends, [["10", fb.videoId]]);
     });
+
+test("a deleted match cannot claim a social send", async () => {
+  const f = keywordFixture();
+  const run = f.db.runTransaction;
+  f.db.runTransaction = (work) => {
+    f.workflows.set("GUIDE", {deleted: true, revision: 2});
+    return run(work);
+  };
+  assert.equal(await f.run(comment(fb, "9876", {message: "GUIDE"})), 200);
+  assert.equal(f.sends.length + f.docs.size, 0);
+});

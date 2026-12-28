@@ -5,7 +5,7 @@ import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
 import {
-  InputError, listWorkflows, saveWorkflow,
+  InputError, deleteWorkflow, listWorkflows, saveWorkflow,
 } from "./keyword-workflows.js";
 
 function permissions(user) {
@@ -269,6 +269,11 @@ export function createSermonLinksApi({
       if (body?.action === "saveSermonReply") {
         return res.json(await saveSermonReply({
           db, body, uid, userRef, permissions,
+        }));
+      }
+      if (body?.action === "deleteWorkflow") {
+        return res.json(await deleteWorkflow({
+          db, body, uid, userRef, permissions, env,
         }));
       }
       if (body?.action === "saveWorkflow") {

@@ -311,6 +311,8 @@ function workflowFixture(user = editor, options = {}) {
     throw Error("Keyword management must work without the Meta feed.");
   }, ...options});
   state.list = (...args) => run(workflows, ...args);
+  state.remove = (changes, ...args) => run({action: "deleteWorkflow",
+    keyword: "GUIDE", confirm: "GUIDE", revision: 1, ...changes}, ...args);
   state.reply = (updates, ...args) => run({
     action: "saveSermonReply", revision: 0, message: "Your sermon!", ...updates,
   }, ...args);
@@ -688,3 +690,56 @@ test("broadcasts cannot reappear via latest, history or a pasted watch URL",
       assert.deepEqual(fail.videos, []);
       assert.ok(fail.unavailable.includes("youtube"));
     });
+
+test("Central deletion requires edit rights and the exact saved revision",
+    async () => {
+      const f = workflowFixture();
+      await f.save({});
+      await f.remove({}, 401, "Bearer guest");
+      f.user = {active: true, pageAccess: {planner: "view"}};
+      await f.remove({}, 403);
+      f.user = editor;
+      for (const changes of [{keyword: "SERMON", confirm: "SERMON"},
+        {keyword: "A/B", confirm: "A/B"}, {confirm: "guide"}, {revision: 0},
+        {revision: "1"}, {deleteSms: true}]) await f.remove(changes, 400);
+      await f.remove({revision: 2}, 409);
+      f.revoke = true;
+      await f.remove({}, 403);
+      assert.equal(f.records.get("GUIDE").active, true);
+    });
+
+test("deletion removes the reply and keeps reused names safe from stale edits",
+    async () => {
+      const f = workflowFixture();
+      await f.save({});
+      const result = await f.remove({});
+      assert.deepEqual(result, {deleted: true, keyword: "GUIDE", revision: 2});
+      const marker = f.records.get("GUIDE");
+      assert.equal(marker.deletedBy, "editor");
+      for (const field of ["url", "message", "channels", "active"]) {
+        assert.equal(marker[field], undefined);
+      }
+      assert.deepEqual((await f.list()).workflows, []);
+      assert.deepEqual((await f.list()).removedRevisions, {GUIDE: 2});
+      await f.remove({}, 409);
+      await f.save({revision: 1}, 409);
+      await f.save({}, 409);
+      assert.equal((await f.save({revision: 2})).workflow.revision, 3);
+      await f.remove({}, 409);
+      assert.equal((await f.list()).workflows.length, 1);
+      assert.equal(f.feeds, 0);
+    });
+
+test("only SMS admins may discard a Central SMS-only draft", async () => {
+  const f = workflowFixture();
+  f.KEYWORD_SMS_CREATION = "true";
+  const admin = {...editor, pageAccess: {planner: "edit",
+    integrations: "admin"}};
+  f.user = admin;
+  await f.save({smsOnly: true, active: false, channels: []});
+  f.user = editor;
+  await f.remove({}, 403);
+  f.user = admin;
+  await f.remove({});
+  assert.deepEqual((await f.list()).workflows, []);
+});

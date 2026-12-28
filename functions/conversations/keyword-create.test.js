@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {createKeywordLink} from "./keyword-activity.js";
 import {createKeywordSetup} from "./keyword-create.js";
 import {sermonLink, watchUrl} from "./sermon-latest.js";
 
@@ -22,6 +23,9 @@ function fixture(options = {}) {
   const state = {calls: [], writes: [], keyReads: 0, reads: 0, claims: 0};
   const db = {collection: (name) => ({doc: (keyword) => ({
     get: async () => {
+      if (name === "centralKeywordSmsSetups" && keyword === "GUIDE") {
+        return {data: () => state.entry};
+      }
       assert.equal(name, "centralSocialWorkflows");
       assert.equal(keyword, "GUIDE");
       state.reads++;
@@ -97,6 +101,17 @@ function fixture(options = {}) {
     }, json: (data) => ({code: res.code, data})};
     return handle({body, method}, res);
   };
+  state.visit = async (path = "/k/GUIDE", method = "GET") => {
+    const res = {set(key, value) {
+      this[key] = value;
+      return this;
+    }, status(code) {
+      this.code = code;
+      return this;
+    }, end() {}};
+    await createKeywordLink(db)({path, method}, res);
+    return res;
+  };
   return state;
 }
 
@@ -118,7 +133,9 @@ test("requires explicit enablement, authorization and exact POST", async () => {
   const f = fixture();
   for (const override of [{action: "save"}, {confirm: "guide"},
     {revision: 0}, {revision: "2"}, {revision: 1.1}, {number: church.number},
-    {url: guide}, {active: true}, {keyword: "SERMON", confirm: "SERMON"},
+    {url: guide}, {shortenLink: 1}, {shortenLink: "false"},
+    {shortenLink: true, url: guide}, {...sermon, shortenLink: true},
+    {active: true}, {keyword: "SERMON", confirm: "SERMON"},
     ...["next", "GO1", "GO_1", "A".repeat(25), "GUIDE/../NEXT"].map(
         (keyword) => ({keyword, confirm: keyword}))]) {
     assert.equal((await f.run({...request, ...override})).code, 400);
@@ -185,7 +202,7 @@ test("only verified saved links create a single always-on reply", async () => {
     ["newsletter", next + "topic=newsletter&source=GUIDE"]]) {
     const f = fixture({saved: {...saved, kind, url},
       env: kind === "newsletter" ? newsletter : {}});
-    assert.deepEqual(await f.run(),
+    assert.deepEqual(await f.run({...request, shortenLink: false}),
         {code: 200, data: {status: "verified", keyword: "GUIDE"}});
     assert.deepEqual(f.calls.map((c) => c.method), ["GET", "GET", "POST",
       "GET"]);
@@ -193,8 +210,8 @@ test("only verified saved links create a single always-on reply", async () => {
       enable_opt_in: 0, enable_autoresponse: 1,
       autoresponse_header: "CrossPointe Church",
       autoresponse_setting: "ALWAYS",
-      autoresponse_body: kind === "link" ? saved.message + " " + url :
-        "Here is your CrossPointe link: " + url}]);
+      autoresponse_body: saved.message + " " + url}]);
+    assert.equal(f.entry.shortDestination, undefined);
     assert.equal(f.entry.status, "verified");
     assert.equal(f.entry.revision, 2);
   }
@@ -372,6 +389,66 @@ test("missing, restricted or contradictory readback requires manual review",
 test("recheck saved sermons before live SMS creation", async () => {
   const f = fixture({saved: {...saved, kind: "sermon", url: watchUrl(video)},
     uploads: async () => []});
-  assert.equal((await f.run()).code, 400);
+  assert.equal((await f.run({...request, shortenLink: true})).code, 400);
   assert.equal(f.writes.length + f.claims, 0);
 });
+
+const shortened = {...request, shortenLink: true};
+const shortUrl = "https://central.crosspointe.tv/k/GUIDE";
+
+test("a confirmed short link pins the full form and preserves custom text",
+    async () => {
+      const url = "https://crosspointetv.churchcenter.com/people/forms/32" +
+        "?campaign=" + "x".repeat(300) + "#signup";
+      const form = {...saved, kind: "form", url};
+      const options = {saved: form};
+      const f = fixture(options);
+      assert.equal((await f.run(shortened)).data.status, "verified");
+      assert.equal(f.writes[0].autoresponse_body,
+          saved.message + " " + shortUrl);
+      options.saved = {...form, revision: 3, url: "https://crosspointe.tv/"};
+      for (const method of ["GET", "HEAD"]) {
+        const res = await f.visit(new URL(shortUrl).pathname, method);
+        assert.equal(res.code, 302);
+        assert.equal(res.Location, url);
+        assert.equal(res["Referrer-Policy"], "no-referrer");
+      }
+      assert.equal((await f.visit("/k/GUIDE", "POST")).code, 405);
+      assert.equal((await f.visit("/k/GUIDE/extra")).code, 404);
+      const full = fixture({saved: form});
+      const result = await full.run({...request, shortenLink: false});
+      assert.equal(result.code, 400);
+      assert.equal(full.writes.length, 0);
+      const stale = fixture({saved: form});
+      assert.equal((await stale.run()).code, 409);
+      assert.equal(stale.calls.length, 0);
+    });
+
+test("shortening never masks a destination change or alters short URLs",
+    async () => {
+      const change = {...saved, url: "https://crosspointe.tv/another-long-url"};
+      const f = fixture({change});
+      assert.equal((await f.run(shortened)).code, 409);
+      assert.equal(f.writes.length + f.claims, 0);
+      for (const url of ["https://crosspointe.tv/", shortUrl + "MORE"]) {
+        const full = fixture({saved: {...saved, url}});
+        assert.equal((await full.run(shortened)).data.status, "verified");
+        assert.equal(full.writes[0].autoresponse_body,
+            saved.message + " " + url);
+        assert.equal((await full.visit()).code, 404);
+      }
+    });
+
+test("uncertain delivery keeps the redirect, without allowing unsafe targets",
+    async () => {
+      const f = fixture({post: () => new Response(null, {status: 500})});
+      assert.equal((await f.run(shortened)).data.status, "verify-manually");
+      assert.equal((await f.visit()).Location, guide);
+      assert.equal((await f.run(shortened)).data.status, "verify-manually");
+      assert.equal(f.writes.length, 1);
+      for (const url of [shortUrl, "https://example.org/", "javascript:x",
+        "https://crosspointe.tv/?access_token=example"]) {
+        f.entry.shortDestination = url;
+        assert.equal((await f.visit()).code, 404);
+      }
+    });

@@ -9,6 +9,12 @@ Open **Keyword Manager** from Central or Planner. The directory at `/keyword-man
 3. For **SERMON**, open **Sermon links**, choose a full video once and save the matching clips together. A linked clip keeps its video when newer sermons arrive. Unlinked posts and direct SERMON messages use the latest sermon when those options are enabled.
 4. To check performance, expand the word and choose **View analytics**. Change dates or channels without editing the workflow. The monthly Creative panels in Reporting and Scoreboard use the same figures for the last closed calendar month through the selected date. Planner users can open that date range in the manager.
 
+### Add a text reply
+
+When you select **SMS via Clearstream**, the new text reply uses the message you write for social. You can also edit the message when SMS is the only channel. For a resource, form, individual sermon, Next Steps or newsletter, Central adds the link after your message. The reserved **SERMON** keyword keeps its separate latest-sermon text.
+
+**Shorten link for SMS** starts checked whenever it saves characters. The SMS preview shows the text, the character count and the full destination. Uncheck the option to send the original URL. This choice only affects the new text reply. To change a reply already in Clearstream, edit its workflow there.
+
 ## Link a Reel before it publishes
 
 1. Open **Sermon links**. Under **YouTube videos**, choose **Scheduled** or **Published**. Select the destination you want people to receive. You can also paste a YouTube watch or Shorts link. Choosing a Short sends people to that Short.
@@ -60,6 +66,8 @@ Browsing, measuring, saving and pausing social replies never update Clearstream.
 SMS starts unchecked. An Integrations admin who can edit Planner must confirm the specific word and preview before Central creates a live reply. Use 4–24 letters or digits beginning with a letter. Choose a plain message or a supported link. The text body is limited to 320 characters including the URL. Central saves the draft first. If SMS setup fails, the Central save remains available. The server checks the saved revision, the active catalog across numbers and the church default number ending in 4740. A matching word blocks creation. A new reply has no list enrollment. Social edits never update an existing text response.
 
 If verification fails, inspect the keyword in Clearstream before any further action. Central keeps a reservation in `centralKeywordSmsSetups` for ambiguous results. It does not retry the write. The command-line SERMON check is read-only.
+
+Central stores the full destination of each shortened SMS link in the original setup reservation’s `shortDestination` field. The public `/k/KEYWORD` redirect checks the destination against the approved sites and records no opens. Keep the reservation even after an uncertain setup result. Removing or replacing it could break or redirect a link already sent to a guest. Later edits to social replies leave these destinations unchanged.
 
 ## Release and verification
 

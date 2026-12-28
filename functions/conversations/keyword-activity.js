@@ -85,17 +85,22 @@ export function createKeywordLink(db) {
     res.set("X-Robots-Tag", "noindex, nofollow");
     if (!["GET", "HEAD"].includes(req.method)) return res.status(405).end();
     const match = /^\/k\/([\w-]{24})\/([\w-]{24})$/.exec(req.path);
-    if (!match) return res.status(404).end();
-    const [, target, id] = match;
+    const sms = /^\/k\/([A-Z][A-Z0-9]{3,23})$/.exec(req.path);
+    if (!match && !sms) return res.status(404).end();
+    const [, target, id] = match || sms;
     let url;
     try {
-      url = (await db.collection(targets).doc(target).get()).data()?.url;
+      // Each SMS keyword has one permanent, untracked destination. Never
+      // follow subsequent changes to the social workflow.
+      const collection = sms ? "centralKeywordSmsSetups" : targets;
+      const row = (await db.collection(collection).doc(target).get()).data();
+      url = sms ? row?.shortDestination : row?.url;
     } catch {
       return res.status(503).end();
     }
     if (!allowed(url)) return res.status(404).end();
     // Count one open per sent link. Previews may still make normal GETs.
-    if (countableOpen(req)) {
+    if (id && countableOpen(req)) {
       try {
         const ref = db.collection(activity).doc(id);
         await db.runTransaction(async (tx) => {

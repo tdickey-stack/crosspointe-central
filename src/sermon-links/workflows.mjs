@@ -1,3 +1,4 @@
+import {smsReply} from "../../functions/conversations/sms-reply.js";
 import {watch,youtubeId} from "./domain.mjs";
 import {guideUrl,replyButtonTitle} from "../../functions/conversations/social-button.js";
 
@@ -135,14 +136,17 @@ export function smsBlock(draft,data) {
   return "";
 }
 
-export function smsBody(w) {
-  if (w.keyword==="SERMON") return "Watch the latest sermon here: https://central.crosspointe.tv/sermon";
-  if (w.kind==="message") return w.message.trim();
-  if (w.kind==="workflow") return "";
+export function smsPreview(w) {
+  if (w.keyword==="SERMON") return {text:"Watch the latest sermon here: https://central.crosspointe.tv/sermon"};
+  if (w.kind==="workflow") return {text:""};
   const url = destination(w);
-  if (!url || linkError(url,w.kind)) return "";
-  const prefix = w.kind==="link" ? w.message.trim() : "Here is your CrossPointe link:";
-  return prefix+" "+new URL(url).href;
+  if (w.kind!=="message" && (!url || linkError(url,w.kind))) return {text:""};
+  return smsReply({keyword:w.keyword || "KEYWORD",message:w.message,
+    url:url ? new URL(url).href : "",shortenLink:w.shortenLink});
+}
+
+export function smsBody(w) {
+  return smsPreview(w).text;
 }
 
 export function channelError(draft,data) {
@@ -162,14 +166,17 @@ export function channelError(draft,data) {
 }
 
 export function smsConfirmation(w) {
+  const reply = smsPreview(w);
   return "Create a live "+w.keyword+" SMS reply on the church number ending in 4740?"+
-    "\n\nCrossPointe Church: "+smsBody(w)+
+    "\n\nCrossPointe Church: "+reply.text+
+    (reply.shortened ? "\n\nDestination: "+reply.url : "")+
     "\n\nOne text per request. No list enrollment. Later social edits won’t change this reply.";
 }
 
-export async function createSmsReply({keyword,revision},request) {
+export async function createSmsReply({keyword,revision,kind,shortenLink=true},request) {
+  const options = keyword==="SERMON" || kind==="message" ? {} : {shortenLink};
   try {
-    const result = await request({action:"createSms",keyword,revision,confirm:keyword});
+    const result = await request({action:"createSms",keyword,revision,confirm:keyword,...options});
     if (result?.status==="verified" && result.keyword===keyword) return "verified";
   } catch (error) {
     if (error?.code==="already-exists") return "already-exists";
@@ -199,17 +206,19 @@ export async function saveChannels(draft,data,request,ask) {
       "\n\nThis applies to new top-level comments on all posts and Reels, and to new direct messages. "+
       "Guests must send "+workflow.keyword+" by itself. Capitalization doesn’t matter.");
   }
-  if (draft.createSms) notices.push(smsConfirmation(workflow));
+  if (draft.createSms) notices.push(smsConfirmation(draft));
   if (notices.length && !ask(notices.join("\n\n"))) return null;
   const {workflow:saved} = await request({action:"saveWorkflow",workflow});
   if (saved?.keyword!==workflow.keyword || saved.revision!==workflow.revision+1) {
     throw Error("Central couldn’t confirm the save. Refresh to check this keyword. No SMS setup was requested.");
   }
   if (!draft.createSms) return {saved};
-  if (saved.kind!==workflow.kind || smsBody(saved)!==smsBody(workflow)) {
+  // Two different destinations can produce the same short URL.
+  if (saved.kind!==workflow.kind || saved.message!==workflow.message ||
+      saved.url!==smsPreview(draft).url) {
     return {saved,smsResult:"blocked"};
   }
-  return {saved,smsResult:await createSmsReply(saved,request)};
+  return {saved,smsResult:await createSmsReply({...saved,shortenLink:draft.shortenLink},request)};
 }
 
 export function withSmsResult(data,keyword,result) {

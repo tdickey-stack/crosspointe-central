@@ -2,7 +2,7 @@ import {Library} from "./Library.jsx";
 import React, {useEffect, useState} from "react";
 import {
   actions, guideUrl, switchAction, channelNames, destination, keywordError, linkError, workflowError,
-  channelSubmission, selectedChannels, socialChannels, smsBlock, smsBody, smsStatus, saveChannels, withSmsResult,
+  channelSubmission, selectedChannels, socialChannels, smsBlock, smsPreview, smsStatus, saveChannels, withSmsResult,
   defaultSermonIntro, sermonIntroError, saveSermonReply, replyButtonTitle,
 } from "./workflows.mjs";
 
@@ -58,11 +58,12 @@ function ChannelPicker({draft, data, channels, patch}) {
 }
 
 function SmsPreview({draft}) {
-  const text = smsBody(draft);
+  const {text,shortened,url} = smsPreview(draft);
   return <div className="sample km-sms-preview">
     <div className="reels-heading"><strong>SMS preview</strong><small className={text.length>320?"notice":""}>{text.length}/320</small></div>
     <span className="bubble guest">{draft.keyword || "KEYWORD"}</span>
     <div className="bubble church">CrossPointe Church: {text || "Your reply"}</div>
+    {shortened && <small className="km-button-target">Destination · {url}</small>}
     <p className="hint">One text per request. No list enrollment. Later social edits won’t change this reply.</p>
   </div>;
 }
@@ -73,6 +74,7 @@ function ReplyFields({draft, patch, data, channels}) {
   const url = destination(draft);
   const error = !draft.revision && draft.keyword && keywordError(draft.keyword, existing);
   const invalid = draft.url && linkError(draft.url,draft.kind);
+  const smsReply = draft.createSms && smsPreview(draft);
   return <section className="panel reply-fields">
     <h2>Keyword &amp; reply</h2>
     <fieldset disabled={!canEdit}>
@@ -98,11 +100,15 @@ function ReplyFields({draft, patch, data, channels}) {
         {draft.kind==="link" && (url===guideUrl ? <small>You Said Yes · PDF on Google Drive</small> :
           <button className="text" onClick={()=>patch({url:guideUrl})}>Use the You Said Yes booklet</button>)}
       </>}
-      {(social || ["message","link"].includes(draft.kind)) && <label>{draft.kind === "message" ? "Message" :
-        draft.createSms && draft.kind!=="link" ? "Social message before the link" : "Message before the link"}
+      <label>{draft.kind === "message" ? "Message" : "Message before the link"}
         <textarea rows="3" maxLength={240} value={draft.message} placeholder="Write your reply…"
           onChange={e=>patch({message:e.target.value.replace(/[\r\n]+/g," ")})}/>
-      </label>}
+      </label>
+      {smsReply?.url && (smsReply.savings ? <label className="km-shorten">
+        <input type="checkbox" checked={smsReply.shortened} onChange={e=>patch({shortenLink:e.target.checked})}/>
+        Shorten link for SMS
+        <small>{smsReply.shortened ? "Saves" : "Save"} {smsReply.savings} {smsReply.savings===1 ? "character" : "characters"}</small>
+      </label> : <small>SMS will use the original link. Shortening won’t save characters.</small>)}
     </fieldset>
   </section>;
 }

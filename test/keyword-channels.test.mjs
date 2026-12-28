@@ -20,7 +20,7 @@ function fixture(provider=async req=>({status:"verified",keyword:req.keyword})) 
   const request = async req=>{
     calls.push(req);
     return req.action==="saveWorkflow" ?
-      {workflow:{...req.workflow,revision:req.workflow.revision+1}} : provider(req);
+      {workflow:{...req.workflow,url:workflows.destination(req.workflow),revision:req.workflow.revision+1}} : provider(req);
   };
   return {calls,request};
 }
@@ -93,10 +93,10 @@ test("combined edits save the social reply first and use the confirmed revision 
 test("confirmation mirrors the provider header, canonical URL, reserved SERMON and body limits", ()=>{
   const linked={...text,kind:"link",url:"https://crosspointe.tv"};
   assert.equal(smsBody(linked),"Welcome to CrossPointe! https://crosspointe.tv/");
-  assert.equal(smsBody({...linked,kind:"form"}),"Here is your CrossPointe link: https://crosspointe.tv/");
-  assert.equal(smsBody({...text,kind:"next"}),"Here is your CrossPointe link: https://central.crosspointe.tv/next-step?source=HELLO");
+  assert.equal(smsBody({...linked,kind:"form"}),"Welcome to CrossPointe! https://crosspointe.tv/");
+  assert.equal(smsBody({...text,kind:"next"}),"Welcome to CrossPointe! https://central.crosspointe.tv/k/HELLO");
   assert.match(smsConfirmation({keyword:"SERMON"}),/Watch the latest sermon here: https:\/\/central.crosspointe.tv\/sermon/);
-  const max={...linked,url:"https://crosspointe.tv/"+"x".repeat(320-smsBody(linked).length)};
+  const max={...linked,shortenLink:false,url:"https://crosspointe.tv/"+"x".repeat(320-smsBody(linked).length)};
   assert.equal(smsBody(max).length,320);
   assert.equal(channelError(max,data),"");
   assert.match(channelError({...max,url:max.url+"x"},data),/320/);
@@ -175,5 +175,46 @@ test("editor renders SMS unchecked for new words, locks typed existing names and
   assert.match(existing,/Managed in Clearstream/);
   const only=render(text);
   assert.match(only,/SMS preview/);
+  assert.doesNotMatch(only,/Shorten link/);
+  const form=render({...text,kind:"form",url:"https://crosspointetv.churchcenter.com/people/forms/45"});
+  assert.match(form,/Message before the link<textarea/);
+  assert.match(form,/checked=""\/>\s*Shorten link for SMS/);
+  assert.match(form,/Saves \d+ characters/);
+  assert.ok(form.includes("CrossPointe Church: Welcome to CrossPointe! https://central.crosspointe.tv/k/HELLO"));
   assert.doesNotMatch(only,/Posts &amp; Reels|Enable social replies|DM preview/);
+});
+
+test("SMS shortening defaults on for all links and never changes the social destination",async ()=>{
+  for (const [kind,url] of [
+    ["form","https://crosspointetv.churchcenter.com/people/forms/45"],
+    ["link",workflows.guideUrl],["next",""],["newsletter",""],["sermon","https://youtu.be/abcdefghijk"],
+  ]) {
+    const draft={...both,kind,url};
+    const target=workflows.destination(draft);
+    for (const shortenLink of [undefined,false]) {
+      const {calls,request}=fixture();
+      const reply={...draft,shortenLink};
+      const link=shortenLink===false ? target : "https://central.crosspointe.tv/k/HELLO";
+      assert.equal(smsBody(reply),"Welcome to CrossPointe! "+link);
+      const result=await saveChannels(reply,{...data,newsletterEnabled:true},request,notice=>{
+        assert.ok(notice.includes("CrossPointe Church: "+smsBody(reply)));
+        assert.ok(notice.includes(target));
+        return true;
+      });
+      assert.equal(result.smsResult,"verified");
+      assert.equal(workflows.destination(calls[0].workflow),target);
+      assert.equal("shortenLink" in calls[0].workflow,false);
+      assert.deepEqual(calls[1],{action:"createSms",keyword:"HELLO",revision:1,confirm:"HELLO",shortenLink:shortenLink!==false});
+    }
+  }
+});
+
+test("matching short URLs cannot hide a saved destination change",async ()=>{
+  for (const draft of [{...both,kind:"link",url:workflows.guideUrl},{...both,kind:"next"}]) {
+    const result=await saveChannels(draft,data,async req=>{
+      assert.equal(req.action,"saveWorkflow");
+      return {workflow:{...req.workflow,revision:1,url:"https://crosspointe.tv/different-resource"}};
+    },yes);
+    assert.equal(result.smsResult,"blocked");
+  }
 });

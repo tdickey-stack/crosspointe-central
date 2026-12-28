@@ -437,6 +437,9 @@ fieldset.km-library {border:none;min-width:0;padding:0;margin-inline:0}
 .km-sermon-options button:disabled {color:var(--muted);opacity:.7}
 .km-preview>.hint {font-size:12px;margin-bottom:0}
 .keyword-bar .summary small {white-space:normal}
+.reply-fields .km-shorten {display:flex;align-items:center;gap:8px;flex-wrap:wrap;cursor:pointer}
+.reply-fields .km-shorten input {width:16px;height:16px;margin:0;accent-color:#268564}
+.km-shorten small {font-weight:500;color:var(--muted)}
 .km-sms-preview .hint {margin:10px 0 0}
 .keyword-bar strong {overflow-wrap:anywhere}
 @media(min-width:961px) and (min-height:800px){

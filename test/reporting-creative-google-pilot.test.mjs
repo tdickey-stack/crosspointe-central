@@ -20,11 +20,35 @@ const env = {REPORTING_CREATIVE_SHEET_ID: "test-sheet",
   REPORTING_GA4_WEBSITE_PROPERTY_ID: website, REPORTING_GA4_CENTRAL_PROPERTY_ID: central};
 
 function run({rowChange = {}, denyWebsite = false, runtime, clearCount = 1,
-  youtubeDays = 30, youtubeHttp = 200, cliEnv = {}} = {}) {
+  youtubeDays = 30, youtubeHttp = 200, cliEnv = {}, metaHttp = 200, igFollows = 0, fbDays = 30} = {}) {
   const row = Array(29).fill("");
   Object.assign(row, {0: "2026-11-01", 1: 0, 2: 2, 3: 3, 27: 4, 28: 5}, rowChange);
   const options = {now: new Date("2027-02-15"), env,
     fetchImpl: async (url, init) => {
+      if (["graph.facebook.com", "graph.instagram.com"].includes(new URL(url).hostname)) {
+        assert.equal(init.headers.Authorization, "Bearer test-meta-token");
+        const metric = new URL(url).searchParams.get("metric");
+        if (!metric.startsWith("page_") && runtime.env.REPORTING_INSTAGRAM_LOGIN === "facebook") {
+          assert.equal(url.hostname, "graph.facebook.com");
+          assert.equal(url.pathname, "/v27.0/456/insights");
+        }
+        if (metaHttp !== 200 && (metric === "page_media_view" ||
+          (metric === "page_daily_follows" && metaHttp !== 401))) {
+          return Response.json({error: {message: "private-meta-error"}}, {status: metaHttp});
+        }
+        if (metric === "page_media_view" || metric === "page_daily_follows") {
+          return Response.json({data: [{name: metric, period: "day", values:
+            Array.from({length: fbDays}, (_, i) => ({value: 0,
+              end_time: new Date(Date.UTC(2026, 10, i + 2, 8)).toISOString()}))}]});
+        }
+        if (metric === "total_interactions" || metric === "total_views") {
+          return Response.json({data: [{name: metric, period: "day", total_value: {value: 0}}]});
+        }
+        return Response.json({data: [{name: metric, period: "day", total_value: {breakdowns: [
+          {dimension_keys: ["follow_type"], results: igFollows === null ? null :
+            [{dimension_values: ["FOLLOWER"], value: igFollows}]},
+        ]}}]});
+      }
       if (new URL(url).hostname === "oauth2.googleapis.com") {
         assert.equal(init.body.get("grant_type"), "refresh_token");
         assert.equal(init.body.get("refresh_token"), "test-refresh");
@@ -106,7 +130,7 @@ test("scheduled verification uses each read scope and only the configured Clears
   const runtime = {
     store: {saveCreativeSnapshot() { writes++; }},
     env: {REPORTING_CLEARSTREAM_ACCOUNT_ID: "43",
-      REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago", REPORTING_FACEBOOK_PAGE_ID: "ignored"},
+      REPORTING_CLEARSTREAM_TIME_ZONE: "America/Chicago"},
     getToken: (scope) => () => { calls.push(scope); return "test-only"; },
     readSecret: (name) => { calls.push(name); return "test-only-key"; },
   };
@@ -188,4 +212,37 @@ test("YouTube verification compares all seven same-month daily totals and keeps 
   const standalone = await run({cliEnv: runtime.env});
   assert.equal(standalone.status, "matched");
   assert.equal(standalone.youtube, undefined);
+});
+
+test("Meta verification compares independently, keeps zero and pending distinct, and never writes", async () => {
+  let writes = 0;
+  const runtime = {now: new Date("2026-12-15T12:00:00Z"),
+    env: {REPORTING_FACEBOOK_PAGE_ID: "123", REPORTING_INSTAGRAM_ACCOUNT_ID: "456",
+      REPORTING_INSTAGRAM_TIME_ZONE: "America/Los_Angeles", REPORTING_INSTAGRAM_LOGIN: "facebook"},
+    store: {saveCreativeSnapshot() { writes++; }},
+    getToken: () => () => "test-only", readSecret: () => "test-meta-token"};
+  const rowChange = {10: 0, 12: 0, 14: 0, 15: 0, 16: 0};
+  const matched = await run({runtime, rowChange});
+  assert.equal(matched.status, "matched");
+  assert.deepEqual(matched.facebook.comparison[0], {metric: "creative-fb-views",
+    tracker: 0, facebook: 0, status: "match"});
+  assert.deepEqual(matched.facebook.comparison[1], {metric: "creative-fb-follows",
+    tracker: 0, facebook: 0, status: "match"});
+  assert.deepEqual(matched.instagram.comparison.map((row) => row.status), ["match", "match", "match"]);
+  const pending = await run({runtime, rowChange, igFollows: null, fbDays: 29});
+  assert.equal(pending.readStatus, "pending");
+  assert.equal(pending.facebook.comparison[0].status, "provider pending");
+  assert.deepEqual(pending.instagram.comparison.map((row) => row.status), ["match", "provider pending", "match"]);
+  const failed = await run({runtime, rowChange, metaHttp: 403});
+  assert.equal(failed.readStatus, "failed");
+  assert.equal(failed.facebook.error, "Facebook returned HTTP 403.");
+  assert.equal(failed.instagram.status, "matched");
+  assert.doesNotMatch(JSON.stringify(failed), /private-meta-error|test-meta-token/);
+  const partial = await run({runtime, rowChange, metaHttp: 401});
+  assert.equal(partial.readStatus, "failed");
+  assert.deepEqual(partial.facebook.comparison.map(row => row.status), ["source unavailable", "match"]);
+  assert.equal(partial.instagram.status, "matched");
+  const missing = await run({runtime, rowChange: {...rowChange, 14: "", 15: 1}});
+  assert.deepEqual(missing.instagram.comparison.map((row) => row.status), ["different", "missing tracker value", "match"]);
+  assert.equal(writes, 0);
 });

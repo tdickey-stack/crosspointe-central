@@ -23,41 +23,73 @@ function facebookDays() {
   }));
 }
 
-test("Facebook sums the full calendar month of Page Views", async () => {
+test("Facebook sums complete daily views and follows", async () => {
   const rows = facebookDays();
   const result = await facebook({...fb, fetchImpl: async (url, init) => {
     assert.equal(url.origin + url.pathname, "https://graph.facebook.com/v27.0/123/insights");
     assert.equal(init.headers.Authorization, "Bearer page-token");
     assert.equal(init.redirect, "error");
     assert.equal(url.searchParams.has("access_token"), false);
-    assert.equal(url.searchParams.get("metric"), "page_media_view");
+    const metric = url.searchParams.get("metric");
+    assert.ok(["page_media_view", "page_daily_follows"].includes(metric));
     assert.equal(url.searchParams.get("period"), "day");
     assert.equal(+url.searchParams.get("since"),
         Date.parse("2026-11-01T07:00:00Z") / 1000);
     assert.equal(+url.searchParams.get("until"),
         Date.parse("2026-12-02T08:00:00Z") / 1000);
     // Adjacent days may also be returned.
-    return report("page_media_view", {values: [
-      {value: 1000, end_time: "2026-11-01T07:00:00+0000"}, ...rows.reverse(),
+    return report(metric, {values: [
+      {value: 1000, end_time: "2026-11-01T07:00:00+0000"},
+      ...[...rows].reverse(),
       {value: 1000, end_time: "2026-12-02T08:00:00+0000"},
     ]});
   }});
-  assert.deepEqual(result, {date, values: {"creative-fb-views": 435}});
+  assert.deepEqual(result, {date, values: {"creative-fb-views": 435,
+    "creative-fb-follows": 435}});
 });
 
 test("Facebook rejects incomplete or invalid daily data", async () => {
   async function from(rows) {
     return facebook({...fb,
-      fetchImpl: async () => report("page_media_view", {values: rows})});
+      fetchImpl: async (url) =>
+        report(url.searchParams.get("metric"), {values: rows})});
   }
   const rows = facebookDays();
   assert.deepEqual(await from(rows.slice(1)), {date, values: {}});
   assert.deepEqual(await from(rows.map((entry) => ({...entry, value: 0}))),
-      {date, values: {"creative-fb-views": 0}});
+      {date, values: {"creative-fb-views": 0, "creative-fb-follows": 0}});
   await assert.rejects(from([...rows, rows[0]]), /invalid metric/);
   await assert.rejects(from([{...rows[0], value: null}]), /invalid metric/);
   const wrongTime = {...rows[0], end_time: "2026-11-02T07:00:00Z"};
   await assert.rejects(from([wrongTime]), /invalid metric/);
+});
+
+test("Facebook retains independently complete metrics", async () => {
+  for (const incomplete of ["page_media_view", "page_daily_follows"]) {
+    const result = await facebook({...fb, fetchImpl: async (url) => {
+      const metric = url.searchParams.get("metric");
+      const values = metric === incomplete ? facebookDays().slice(1) :
+        facebookDays().map((row) => ({...row, value: 0}));
+      return report(metric, {values});
+    }});
+    assert.deepEqual(result.values, incomplete === "page_media_view" ?
+      {"creative-fb-follows": 0} : {"creative-fb-views": 0});
+  }
+});
+
+test("Facebook errors omit provider response content", async () => {
+  await assert.rejects(facebook({...fb, fetchImpl: async () => ({
+    ok: false, status: 403, json: async () => ({error: {message: "sensitive"}}),
+  })}), {message: "Meta Insights request failed (HTTP 403)."});
+});
+
+test("A denied Page follow metric preserves valid views", async () => {
+  const result = await facebook({...fb, fetchImpl: async (url) =>
+    url.searchParams.get("metric") === "page_media_view" ?
+      report("page_media_view", {values: facebookDays()}) :
+      {ok: false, status: 403, json: async () => ({error: {code: 10}})}});
+  assert.deepEqual(result, {date, values: {"creative-fb-views": 435},
+    failedMetrics: ["creative-fb-follows"]});
 });
 
 function followerReport(followed) {
@@ -153,6 +185,26 @@ test("Instagram can collect interactions alone", async () => {
   }
 });
 
+test("Instagram keeps views on a 31-day follow error", async () => {
+  const ranges = [];
+  const result = await instagram({...ig, date: "2026-10-31", timeZone: "UTC",
+    login: "facebook", includeInteractions: false, fetchImpl: async (url) => {
+      const {metric, since, until} = Object.fromEntries(url.searchParams);
+      if (metric === "follows_and_unfollows") {
+        return {ok: false, status: 400, json: async () => ({error: {code: 100,
+          message: "(#100) There cannot be more than 30 days (2592000 s) " +
+            "between since and until."}})};
+      }
+      assert.equal(metric, "total_views");
+      ranges.push([+since, +until]);
+      return report(metric, {total_value: {value: ranges.length}});
+    }});
+  assert.equal(ranges.length, 2);
+  assert.equal(ranges[0][1] + 1, ranges[1][0]);
+  assert.equal(ranges[1][1] + 1 - ranges[0][0], 31 * 86400);
+  assert.deepEqual(result.values, {"creative-ig-views": 3});
+});
+
 test("Incomplete and expired periods return no values", async () => {
   const fetchImpl = () => assert.fail("Unexpected request");
   for (const instant of ["2026-11-30T12:00:00Z", "2026-12-03T07:59:59Z",
@@ -177,4 +229,13 @@ test("Errors omit provider response content", async () => {
     ok: false, status: 403,
     json: async () => ({error: {code: 200, message: "sensitive"}}),
   })}), {message: "Meta Insights request failed (HTTP 403)."});
+});
+
+test("Invalid Instagram login settings prevent requests", async () => {
+  let calls = 0;
+  await assert.rejects(instagram({...ig, login: "https://example.com",
+    fetchImpl: async () => {
+      calls++;
+    }}), /reporting login/);
+  assert.equal(calls, 0);
 });

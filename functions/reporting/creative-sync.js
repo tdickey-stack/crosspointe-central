@@ -45,7 +45,8 @@ export async function syncCreativeReporting({store, env = process.env,
   fetchImpl = fetch}) {
   if (env.REPORTING_CREATIVE_VERIFY_MONTH) {
     return verifyCreativeSources({month: env.REPORTING_CREATIVE_VERIFY_MONTH,
-      env, now, readSecret, getAccessToken: (scope) => getToken(scope)(), fetchImpl});
+      env, now, readSecret, fetchImpl,
+      getAccessToken: (scope) => getToken(scope)()});
   }
   const sheet = env.REPORTING_CREATIVE_SHEET_ID?.trim();
   const web = env.REPORTING_GA4_WEBSITE_PROPERTY_ID?.trim();
@@ -57,13 +58,22 @@ export async function syncCreativeReporting({store, env = process.env,
   const save = (provider, account) => (snapshot) =>
     store.saveCreativeSnapshot(provider, account, snapshot);
 
-  async function meta(provider, account, collector, tokenName, timeZone) {
+  async function meta(provider, account, collector, tokenName, timeZone,
+      login) {
     if (!timeZone) throw new Error("Configure the source reporting timezone.");
     const date = previousMonthEnd(now, timeZone);
-    const snapshot = await collector({date, now, timeZone, accountId: account,
-      pageId: account, accessToken: await readSecret(tokenName), fetchImpl});
+    // Page-linked interaction counts differ from Business Suite. Compare
+    // them in verification only, leaving the tracker in charge of that cell.
+    const snapshot = await collector({date, now, timeZone, login,
+      includeInteractions: login !== "facebook",
+      accountId: account, pageId: account,
+      accessToken: await readSecret(tokenName), fetchImpl});
     if (!Object.keys(snapshot.values).length) return {status: "pending", date};
     const observations = await save(provider, account)(snapshot);
+    if (snapshot.failedMetrics?.length) {
+      return {status: "partial", date, observations,
+        failedMetrics: snapshot.failedMetrics};
+    }
     return {status: "synced", date, observations};
   }
 
@@ -103,7 +113,7 @@ export async function syncCreativeReporting({store, env = process.env,
   if (instagram) {
     jobs.push(["instagram", () => meta("instagram", instagram,
         collectCreativeInstagram, "REPORTING_INSTAGRAM_ACCESS_TOKEN",
-        env.REPORTING_INSTAGRAM_TIME_ZONE)]);
+        env.REPORTING_INSTAGRAM_TIME_ZONE, env.REPORTING_INSTAGRAM_LOGIN)]);
   }
   if (clearstream) {
     jobs.push(["clearstream", async () =>

@@ -74,7 +74,8 @@ async function getMetric({host, id, token, metric, params, fetchImpl,
     // total. Some accounts also reject a whole-month range over 30 days.
     if (metric === "follows_and_unfollows" && (body?.error?.code === 3006 ||
         (allowLongRangeError && body?.error?.code === 100 &&
-        /30 days between since and until/i.test(body.error.message)))) {
+        /30 days(?: \(2592000 s\))? between since and until/i
+            .test(body.error.message)))) {
       return null;
     }
     throw new Error(`Meta Insights request failed (HTTP ${response.status}).`);
@@ -93,25 +94,8 @@ function count(value) {
   return value;
 }
 
-// https://developers.facebook.com/docs/graph-api/reference/insights/
-// https://developers.facebook.com/docs/insights/overview/
-export async function collectCreativeFacebook({date, pageId, accessToken,
-  now = new Date(), fetchImpl = fetch}) {
-  accountCredentials(pageId, accessToken);
-  const window = monthWindow(date, facebookTimeZone);
-  const values = {};
-  const oldest = new Date(now);
-  oldest.setUTCFullYear(oldest.getUTCFullYear() - 2);
-  if (!readyAt(window, now, 1) || window.start < oldest.getTime() / 1000) {
-    return {date, values};
-  }
-  const metric = await getMetric({
-    host: "graph.facebook.com", id: pageId, token: accessToken, fetchImpl,
-    metric: "page_media_view",
-    // Meta's Page Insights example uses August 2 to include all of July.
-    params: {since: window.start, until: window.boundary(window.days + 2)},
-  });
-  if (!metric) return {date, values};
+function facebookDailyTotal(metric, window) {
+  if (!metric) return null;
   if (!Array.isArray(metric.values)) throw new Error(invalid);
   const expected = new Set();
   for (let day = 1; day <= window.days; day++) {
@@ -131,7 +115,45 @@ export async function collectCreativeFacebook({date, pageId, accessToken,
     reported.add(end);
     total = count(total + count(entry.value));
   }
-  if (reported.size === expected.size) values["creative-fb-views"] = total;
+  return reported.size === expected.size ? total : null;
+}
+
+// https://developers.facebook.com/docs/graph-api/reference/insights/
+// https://developers.facebook.com/docs/insights/overview/
+export async function collectCreativeFacebook({date, pageId, accessToken,
+  now = new Date(), fetchImpl = fetch}) {
+  accountCredentials(pageId, accessToken);
+  const window = monthWindow(date, facebookTimeZone);
+  const values = {};
+  const oldest = new Date(now);
+  oldest.setUTCFullYear(oldest.getUTCFullYear() - 2);
+  if (!readyAt(window, now, 1) || window.start < oldest.getTime() / 1000) {
+    return {date, values};
+  }
+  const definitions = [["page_media_view", "creative-fb-views"],
+    ["page_daily_follows", "creative-fb-follows"]];
+  async function read([metric]) {
+    const report = await getMetric({
+      host: "graph.facebook.com", id: pageId, token: accessToken,
+      fetchImpl, metric,
+      // Meta's Page Insights example uses August 2 to include all of July.
+      params: {since: window.start, until: window.boundary(window.days + 2)},
+    });
+    return facebookDailyTotal(report, window);
+  }
+  const metrics = await Promise.allSettled(definitions.map(read));
+  const failedMetrics = [];
+  for (const [index, [, id]] of definitions.entries()) {
+    const result = metrics[index];
+    if (result.status === "rejected") failedMetrics.push(id);
+    else if (result.value !== null) values[id] = result.value;
+  }
+  if (failedMetrics.length) {
+    if (!Object.keys(values).length) {
+      throw metrics.find((item) => item.status === "rejected").reason;
+    }
+    return {date, values, failedMetrics};
+  }
   return {date, values};
 }
 
@@ -155,8 +177,16 @@ function newFollows(row) {
 // https://developers.facebook.com/documentation/instagram-platform/api-reference/instagram-user/insights
 // https://developers.facebook.com/documentation/instagram-platform/insights
 export async function collectCreativeInstagram({date, accountId, accessToken,
-  timeZone, now = new Date(), fetchImpl = fetch}) {
+  timeZone, login = "instagram", includeInteractions = true,
+  now = new Date(), fetchImpl = fetch}) {
   accountCredentials(accountId, accessToken);
+  // Linked professional accounts use the Facebook Graph host. Keep the
+  // original Instagram Login route for existing and unset configurations.
+  if (!["", "instagram", "facebook"].includes(login)) {
+    throw new Error("Set Instagram reporting login to facebook or instagram.");
+  }
+  const host = login === "facebook" ?
+    "graph.facebook.com" : "graph.instagram.com";
   const window = monthWindow(date, timeZone);
   const values = {};
   if (!readyAt(window, now, 2) ||
@@ -168,25 +198,32 @@ export async function collectCreativeInstagram({date, accountId, accessToken,
     const params = {metric_type: "total_value", since: start, until: end - 1};
     if (breakdown) params.breakdown = breakdown;
     return getMetric({
-      host: "graph.instagram.com", id: accountId, token: accessToken,
+      host, id: accountId, token: accessToken,
       metric, params, fetchImpl,
       allowLongRangeError: end - start > 30 * secondsPerDay,
     });
   }
   const longMonth = window.end - window.start > 30 * secondsPerDay;
   const middle = longMonth ? window.boundary(16) : window.end;
-  // Interactions are events and can be added across disjoint ranges.
-  // Follows counts accounts and needs one whole-month distinct count.
-  const [first, second, follows] = await Promise.all([
-    read("total_interactions", window.start, middle),
-    longMonth ? read("total_interactions", middle, window.end) : null,
-    read("follows_and_unfollows", window.start, window.end, "follow_type"),
-  ]);
-  if (first && (!longMonth || second)) {
-    const subtotal = count(first.total_value?.value);
-    values["creative-ig-interactions"] = count(subtotal +
+  // Views and interactions are additive. Never publish half a month.
+  async function sumEvents(metric) {
+    const [first, second] = await Promise.all([
+      read(metric, window.start, middle),
+      longMonth ? read(metric, middle, window.end) : null,
+    ]);
+    if (!first || (longMonth && !second)) return null;
+    return count(count(first.total_value?.value) +
       (second ? count(second.total_value?.value) : 0));
   }
+  // Follows count accounts and need one whole-month distinct count.
+  // Only the Facebook Graph host offers cross-post inclusive total_views.
+  const [interactions, views, follows] = await Promise.all([
+    includeInteractions ? sumEvents("total_interactions") : null,
+    login === "facebook" ? sumEvents("total_views") : null,
+    read("follows_and_unfollows", window.start, window.end, "follow_type"),
+  ]);
+  if (interactions !== null) values["creative-ig-interactions"] = interactions;
+  if (views !== null) values["creative-ig-views"] = views;
   const followed = newFollows(follows);
   if (followed !== null) values["creative-ig-follows"] = followed;
   return {date, values};

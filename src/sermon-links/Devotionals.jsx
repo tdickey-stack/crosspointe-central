@@ -1,7 +1,11 @@
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useMemo, useRef, useState} from "react";
 import {DayFields,Overview,Posts,ReadIcon,Reply} from "./DevotionalFields.jsx";
 import {CopyLink,DevotionalPreview} from "./DevotionalPreview.jsx";
-import {editablePlan,maxDays,moveDay,newDay,newPlan,planPath,planUrl,saveDevotional} from "./devotionals.mjs";
+import {PlanBrowser,PlanStatus,Publishing} from "./DevotionalPublishing.jsx";
+import {PlanStats} from "./PlanStats.jsx";
+import {browsePlans,duplicatePlan,editablePlan,liveTitle,maxDays,moveDay,newDay,newPlan,
+  planPath,planTitle,planUrl,queuedTitle,saveDevotional,scheduleInput} from "./devotionals.mjs";
+import {scheduledTime} from "./scheduled.mjs";
 
 function Outline({plan,go,section,canEdit,add}) {
   const days = plan.days.map((day,index)=>({id:"day-"+index,title:day.title || "Untitled",key:day.id}));
@@ -15,6 +19,7 @@ function Outline({plan,go,section,canEdit,add}) {
     <div className="read-mobile">
       <select aria-label="Edit section" value={section} onChange={e=>go(e.target.value)}>
         <option value="overview">Overview</option>
+        <option value="publishing">Publishing</option>
         {days.map(({id,title,key},i)=><option key={key} value={id}>Day {i+1} · {title}</option>)}
         <option value="reply">READ reply</option>
         <option value="posts">Linked posts ({plan.posts.length})</option>
@@ -24,6 +29,7 @@ function Outline({plan,go,section,canEdit,add}) {
     <nav className="read-nav" aria-label="Devotional editor">
       <h3>Devotional</h3>
       {page("overview","Overview")}
+      {page("publishing","Publishing")}
       <h3>Reading plan</h3>
       <div className="read-days">
         {days.map(({id,title,key},i)=><button key={key} aria-pressed={section===id} onClick={()=>go(id)}>
@@ -38,39 +44,61 @@ function Outline({plan,go,section,canEdit,add}) {
   </>;
 }
 
-const initialSection = plan => plan.revision && plan.days.length ? "day-0" : "overview";
 const previewFor = section => section==="reply" || section==="posts" ? "DM" : "Central";
-const status = plan => !plan.publishedAt ? "Draft" : plan.hasDraft ? "Published · Draft changes" : "Published";
+const progress = {draft:"Saving…",schedule:"Scheduling…",publish:"Publishing…",cancel:"Canceling…",unpublish:"Unpublishing…"};
 
-export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy}) {
+function savedNotice(operation,plan) {
+  if (operation==="schedule") return "Scheduled for "+scheduledTime(plan.scheduledAt)+".";
+  if (operation==="cancel") return "Schedule canceled. Your edits are saved as a draft.";
+  if (operation==="unpublish") return "Unpublished. Your edits are saved as a draft.";
+  if (operation==="publish") return "Published in Central and set as the current READ devotional.";
+  return "Draft saved. Live and scheduled versions are unchanged.";
+}
+
+export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,initialSection}) {
   const [{plans,currentId},setCatalog] = useState(catalog);
   const {canEdit} = catalog;
   const current = plans.find(item=>item.id===currentId);
-  const [start,setStart] = useState(()=>editablePlan(current || plans[0] || newPlan()));
+  const upcoming = useMemo(()=>browsePlans(plans,"Scheduled"),[plans]);
+  const [start,setStart] = useState(()=>editablePlan(current || upcoming[0] || plans[0] || newPlan()));
   const [plan,setPlan] = useState(start);
-  const [section,setSection] = useState(initialSection(start));
-  const [preview,setPreview] = useState("Central");
+  const [browsing,setBrowsing] = useState(false);
+  const [manualSlug,setManualSlug] = useState(false);
+  const [section,setSection] = useState(["publishing","reply","posts"].includes(initialSection) ? initialSection : "overview");
+  const [preview,setPreview] = useState(previewFor(section));
+  const [localTime,setTime] = useState(()=>scheduleInput(start.scheduledAt));
   const [channel,setChannel] = useState("instagram");
   const [notice,setNotice] = useState(null);
+  const formRef = useRef(null);
+  const previewRef = useRef(null);
   const index = section.startsWith("day-") ? Number(section.slice(4)) : 0;
-  const changed = JSON.stringify(plan)!==JSON.stringify(start);
+  const changed = (!plan.revision && !!start.id) || JSON.stringify(plan)!==JSON.stringify(start);
+  const timeChanged = localTime!==scheduleInput(start.scheduledAt);
+  const unsaved = changed || timeChanged;
   const isCurrent = !!plan.revision && currentId===plan.id;
   const disabled = !canEdit || !!busy;
   useEffect(()=>{
-    setEditing(changed);
+    setEditing(unsaved);
     return ()=>setEditing(false);
-  },[changed,setEditing]);
+  },[unsaved,setEditing]);
 
   function leave() {
-    return !busy && (!changed || confirm("Discard unsaved changes to this devotional?"));
+    return !busy && (!unsaved || confirm("Discard unsaved changes to this devotional?"));
   }
   function open(next) {
+    if (plan.revision && next.id===plan.id) {
+      setBrowsing(false);
+      return;
+    }
     if (!leave()) return;
     const value = editablePlan(next);
     setStart(value);
     setPlan(value);
-    setNotice(null);
-    setSection(initialSection(value));
+    setManualSlug(false);
+    setTime(scheduleInput(value.scheduledAt));
+    setBrowsing(false);
+    setNotice(!value.revision && value.id ? {text:"Choose a title and save your copy. Linked posts were left out."} : null);
+    setSection("overview");
     setPreview("Central");
     window.scrollTo(0,0);
   }
@@ -84,8 +112,9 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy})
   function go(next) {
     setSection(next);
     setPreview(previewFor(next));
-    const form = document.getElementById("read-form");
-    if (form.getBoundingClientRect().top<0) form.scrollIntoView({block:"start"});
+    setBrowsing(false);
+    const top = formRef.current.getBoundingClientRect().top;
+    if (top<0 || top>window.innerHeight/2) formRef.current.scrollIntoView({block:"start"});
   }
   function openDay(i) { go("day-"+i); }
   function add() {
@@ -103,19 +132,19 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy})
     patch({days});
     openDay(Math.min(index,days.length-1));
   }
-  async function save(publish) {
+  async function save(operation) {
     if (disabled) return;
     setNotice(null);
-    setBusy(publish?"Publishing…":"Saving…");
+    setBusy(progress[operation]);
     try {
-      const result = await saveDevotional({plan,plans,currentId,publish,canEdit,mode},request,confirm);
+      const result = await saveDevotional({plan,plans,currentId,operation,localTime,canEdit,mode},request,confirm);
       if (!result) return;
       const next = editablePlan(result.plan);
       setCatalog({plans:[result.plan,...plans.filter(item=>item.id!==next.id)],currentId:result.currentId});
       setPlan(next);
       setStart(next);
-      setNotice({text:publish ? "Published in Central and set as the current READ devotional." :
-        "Draft saved. Public content and READ replies are unchanged."});
+      if (operation!=="draft" || !timeChanged) setTime(scheduleInput(next.scheduledAt));
+      setNotice({text:savedNotice(operation,next)});
     } catch (error) {
       if (error.section) go(error.section);
       setNotice({error:true,text:error.message || "Couldn’t save this devotional. Try again."});
@@ -123,39 +152,50 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy})
   }
   return <div className="read-editor">
     <div className="read-toolbar">
-      <button className="text all-words" disabled={!!busy} onClick={()=>{if (leave()) close();}}>← All keywords</button>
-      <select aria-label="Choose devotional" disabled={!!busy} value={plan.revision?plan.id:""}
-        onChange={e=>open(plans.find(item=>item.id===e.target.value))}>
-        {!plan.revision && <option value="" disabled>New devotional</option>}
-        {plans.map(item=><option key={item.id} value={item.id}>
-          {item.title || item.id} · {item.id===currentId?"Current · ":""}{status(item)}
-        </option>)}
-      </select>
-      {canEdit && <button className="km-action" disabled={!!busy || !plan.revision} onClick={()=>open(newPlan())}>＋ New devotional</button>}
+      <button className="text all-words" disabled={!!busy} onClick={()=>{if (leave()) close();}}>← Central Admin</button>
+      <button className="km-action" disabled={!!busy} aria-expanded={browsing} onClick={()=>setBrowsing(!browsing)}>
+        All plans ({plans.length}) {browsing?"▴":"▾"}
+      </button>
+      {canEdit && <>
+        {plan.revision>0 && <button className="km-action" disabled={!!busy || changed}
+          onClick={()=>open(duplicatePlan(plan,plans))}>Duplicate</button>}
+        <button className="km-action" disabled={!!busy || !plan.revision && !unsaved} onClick={()=>open(newPlan())}>＋ New devotional</button>
+      </>}
+    </div>
+    {browsing && <PlanBrowser {...{plans,currentId,busy,open}} selected={plan.revision ? plan.id : ""}/>}
+    <div className="read-calendar">
+      <span>Current for READ · {current ?
+        <button className="text" disabled={!!busy} onClick={()=>open(current)}>{liveTitle(current)}</button> : "None"}</span>
+      {upcoming.length>0 && <span>Next · <button className="text" disabled={!!busy} onClick={()=>open(upcoming[0])}>
+        {queuedTitle(upcoming[0])} · {scheduledTime(upcoming[0].scheduledAt)}
+      </button></span>}
     </div>
     <div className="read-heading reels-heading">
       <div>
         <h2>{plan.title || "Untitled devotional"}</h2>
-        <small>{plan.days.length}-day devotional · READ{isCurrent && " · Current for DMs"}</small>
+        <small>{plan.days.length}-day devotional</small>
       </div>
-      <span className="state">{changed?"Unsaved":status(plan)}</span>
+      <PlanStatus {...{plan,currentId}}/>
       {plan.publishedAt && <div className="read-live-link">
-        <CopyLink key={plan.id} url={planUrl(plan.id)} label={plan.title || plan.id}/>
+        <CopyLink key={plan.id} url={planUrl(plan.id)} label={liveTitle(plan)}/>
         <a className="text" href={planPath(plan.id)} target="_blank" rel="noopener noreferrer">View published plan ↗</a>
       </div>}
     </div>
     <div className="read-grid">
       <Outline {...{plan,go,section,canEdit,add}}/>
-      <section className="panel reply-fields read-form" id="read-form">
+      <section className="panel reply-fields read-form" ref={formRef}>
         {section==="posts" ? <Posts {...{plan,plans,patch,request,setChannel,disabled}}/> :
           <fieldset disabled={disabled}>
-            {section==="overview" ? <Overview key={start.id} {...{plan,patch,go,current}}/> :
+            {section==="overview" ? <Overview {...{plan,patch,go,manualSlug,setManualSlug}}/> :
+              section==="publishing" ? <Publishing {...{plan,localTime,save,canEdit}}
+                lastRelease={upcoming[upcoming.length-1]?.scheduledAt} setLocalTime={value=>{setTime(value);setNotice(null);}}/> :
               section==="reply" ? <Reply {...{plan,patch,go}}/> :
                 <DayFields key={plan.days[index].id} {...{plan,index,patch,move,remove}}/>}
           </fieldset>}
-        <button className="text read-jump" onClick={()=>document.getElementById("read-preview").scrollIntoView()}>↓ Live preview</button>
+        {section==="overview" && plan.revision>0 && <PlanStats plan={plan} request={request}/>}
+        <button className="text read-jump" onClick={()=>previewRef.current.scrollIntoView()}>↓ Live preview</button>
       </section>
-      <DevotionalPreview {...{plan,index,openDay,preview,setPreview,channel,setChannel}}/>
+      <DevotionalPreview {...{plan,index,openDay,preview,setPreview,channel,setChannel,formRef,previewRef}}/>
     </div>
     {canEdit && <footer><div className="container">
       {notice && <div className={"toast"+(notice.error?" error":"")} role={notice.error?"alert":"status"}>
@@ -163,19 +203,22 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy})
       </div>}
       <div className="bar read-bar">
         <div className="summary">
-          <strong>{busy || (changed?"Unsaved changes":status(plan))}</strong>
-          <small>{isCurrent ? "Current for READ direct messages" : "Publishing makes this plan current for READ direct messages."}</small>
+          <strong>{busy || (changed ? "Unsaved changes" : timeChanged ? "Time not scheduled" : planTitle(plan))}</strong>
+          <small>{timeChanged ? "Use Publishing to confirm the selected time." : plan.scheduledAt ?
+            "Scheduled for "+scheduledTime(plan.scheduledAt) : plan.publishedAt ?
+              "Saving a draft leaves the live version unchanged." : "Only staff can see this draft."}</small>
         </div>
-        <button className="unlink" disabled={disabled || !changed} onClick={()=>save(false)}>Save draft</button>
-        <button className="primary" disabled={disabled || isCurrent && !plan.hasDraft && !changed} onClick={()=>save(true)}>
-          {isCurrent?"Publish changes":"Publish & make current"}
-        </button>
+        <button className="text" disabled={disabled || isCurrent && !plan.hasDraft && !changed && !plan.scheduledAt}
+          onClick={()=>save("publish")}>Publish now</button>
+        {section!=="publishing" && <button className="unlink" disabled={disabled}
+          onClick={()=>go("publishing")}>{plan.scheduledAt ? "Reschedule…" : "Schedule…"}</button>}
+        <button className="primary" disabled={disabled || !changed} onClick={()=>save("draft")}>Save draft</button>
       </div>
     </div></footer>}
   </div>;
 }
 
-export function Devotionals({data,request,close,setEditing,busy,setBusy}) {
+export function Devotionals({data,request,close,setEditing,busy,setBusy,initialSection}) {
   const [catalog,setCatalog] = useState(null);
   const [error,setError] = useState("");
   const [attempt,setAttempt] = useState(0);
@@ -184,18 +227,18 @@ export function Devotionals({data,request,close,setEditing,busy,setBusy}) {
     setError("");
     request({action:"listDevotionals"}).then(result=>{
       if (!active) return;
-      if (!Array.isArray(result.plans)) throw Error("Couldn’t load the READ devotionals.");
+      if (!Array.isArray(result.plans)) throw Error("Couldn’t load the devotionals.");
       setCatalog({...result,canEdit:result.canEdit===true && data.canEdit===true});
-    }).catch(err=>{if (active) setError(err.message || "Couldn’t load the READ devotionals.");});
+    }).catch(err=>{if (active) setError(err.message || "Couldn’t load the devotionals.");});
     return ()=>{active=false;};
   },[attempt,request,data.canEdit]);
   if (!catalog || (!catalog.canEdit && !catalog.plans.length)) return <>
-    <button className="text all-words" onClick={close}>← All keywords</button>
+    <button className="text all-words" onClick={close}>← Central Admin</button>
     {error ? <p role="alert" className="notice">{error} <button className="text" onClick={()=>setAttempt(attempt+1)}>Try again</button></p> :
-      <p role="status" className="placeholder">{catalog?"No devotionals yet.":"Loading READ devotionals…"}</p>}
+      <p role="status" className="placeholder">{catalog?"No devotionals yet.":"Loading devotionals…"}</p>}
   </>;
   return <>
     {!catalog.canEdit && data.canEdit && <p className="notice">View only. You don’t have access to edit devotionals.</p>}
-    <PlanEditor {...{catalog,request,close,setEditing,busy,setBusy}} mode={data.mode}/>
+    <PlanEditor {...{catalog,request,close,setEditing,busy,setBusy,initialSection}} mode={catalog.mode ?? data.mode}/>
   </>;
 }

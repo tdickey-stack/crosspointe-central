@@ -481,6 +481,7 @@
     ],
     "rewrites": [
       {"source": "/bible{,/}", "destination": "/index.html"},
+      {"source": "/api/devotional-progress", "function": {"functionId": "centralSermonLinksApi", "region": "us-central1"}},
       {"source": "/api/devotionals", "function": {"functionId": "centralSermonLinksApi", "region": "us-central1"}},
       {"source": "/keyword-manager", "destination": "/sermon-links.html"},
       {"source": "/api/keyword-analytics", "function": {"functionId": "centralKeywordAnalytics", "region": "us-central1"}},

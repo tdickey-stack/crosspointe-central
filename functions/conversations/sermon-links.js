@@ -7,9 +7,10 @@ import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
+import {getPlanStats, recordProgress} from "./devotional-metrics.js";
 import {listDevotionals, saveDevotional} from "./devotionals.js";
 import {
-  InputError, deleteWorkflow, listWorkflows, saveWorkflow,
+  InputError, deleteWorkflow, listWorkflows, saveWorkflow, workflowMode,
 } from "./keyword-workflows.js";
 
 function permissions(user) {
@@ -202,9 +203,27 @@ export function createSermonLinksApi({
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     try {
+      if (req.path === "/api/devotional-progress") {
+        if (req.method !== "POST") throw new InputError(405, "Use POST.");
+        const allowed = ["https://central.crosspointe.tv",
+          "https://crosspointe-central.web.app", "https://crosspointe-central.firebaseapp.com"];
+        const origin = req.headers.origin;
+        if (!allowed.includes(origin) && !(env.FUNCTIONS_EMULATOR === "true" &&
+            /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin))) {
+          throw new InputError(403, "Use Central to update progress.");
+        }
+        if (!/^application\/json(?:;|$)/i.test(req.headers["content-type"])) {
+          throw new InputError(415, "Use JSON.");
+        }
+        if (req.rawBody?.length > 8192 ||
+            Number(req.headers["content-length"]) > 8192) {
+          throw new InputError(413, "Progress update too large.");
+        }
+        return res.json(await recordProgress({db, body: req.body, now}));
+      }
       if (req.path === "/api/devotionals") {
         if (req.method !== "GET") throw new InputError(405, "Use GET.");
-        return res.json(await listDevotionals(db));
+        return res.json(await listDevotionals(db, false, now));
       }
       if (req.method !== "POST") throw new InputError(405, "Use POST.");
       const token = /^Bearer (\S+)$/.exec(req.headers.authorization)?.[1];
@@ -262,7 +281,11 @@ export function createSermonLinksApi({
         return res.json({clips: clips.map(details)});
       }
       if (body?.action === "listDevotionals") {
-        return res.json({...await listDevotionals(db, true), canEdit});
+        return res.json({...await listDevotionals(db, true, now),
+          canEdit, mode: workflowMode(env)});
+      }
+      if (body?.action === "devotionalStats") {
+        return res.json(await getPlanStats({db, id: body.id, now}));
       }
       if (body?.action === "listWorkflows") {
         const [result, sermonReply] = await Promise.all([

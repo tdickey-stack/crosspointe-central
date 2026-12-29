@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
-import {createHmac} from "node:crypto";
+import {createHmac, randomUUID} from "node:crypto";
 import test from "node:test";
 import {seedPlan} from "../devotional-seed.js";
+import {
+  devotionalWorkflow, getPublishedPlan, getStatsPlan, saveDevotional,
+} from "./devotionals.js";
 import {combine} from "./keyword-analytics.js";
 import {createSermonLinksApi} from "./sermon-links.js";
 import {accounts} from "./sermon-reply.js";
@@ -45,7 +48,24 @@ function store() {
     const get = async () => ({docs: await Promise.all([...rows.keys()]
         .filter((key) => key.startsWith(name + "/"))
         .map((key) => doc(key.split("/").at(-1)).get()))});
-    return {doc, get, select: () => ({get})};
+    // Apply both top-level and nested release-only projections.
+    const select = (...fields) => ({get: async () => {
+      const {docs} = await get();
+      return {docs: docs.map((row) => ({...row, data() {
+        const data = row.data();
+        const view = {};
+        for (const path of fields) {
+          const [first, second] = path.split(".");
+          if (!second) view[first] = data[first];
+          else if (data[first]?.[second] !== undefined) {
+            view[first] ||= {};
+            view[first][second] = data[first][second];
+          }
+        }
+        return view;
+      }}))};
+    }});
+    return {doc, get, select};
   }
   function runTransaction(fn) {
     const result = queue.then(async () => {
@@ -75,8 +95,9 @@ function fixture() {
   const uid = "staff";
   const profile = "centralAdmin/root/users/" + uid;
   db.rows.set(profile, editor);
-  const state = {clips: [facebook, instagram, another], loads: 0};
-  const handler = createSermonLinksApi({db, now: () => clock,
+  const state = {clips: [facebook, instagram, another], loads: 0, time: clock};
+  const now = () => state.time;
+  const handler = createSermonLinksApi({db, now,
     verifyToken: async (token) => ({uid, approvalsGuest: token === "guest"}),
     pageToken: () => "fake",
     postCatalog: async () => {
@@ -97,6 +118,10 @@ function fixture() {
     return res.value;
   }
   return {db, state, profile, request,
+    workflow: (match = {direct: true}) => db.runTransaction((tx) =>
+      devotionalWorkflow(db, tx, match, now)),
+    change: (plan, operation, scheduledAt, status = 200) =>
+      request({action: "saveDevotional", plan, operation, scheduledAt}, status),
     save: (plan, publish, status) =>
       request({action: "saveDevotional", plan, publish}, status),
     publicList: () => request(list, 200, {method: "GET", path, headers: {}})};
@@ -221,9 +246,8 @@ test("post reservations survive draft removal and prevent competing publishes",
       assert.equal((await request(list)).plans.length, 2);
     });
 
-function webhook(db) {
+function webhook(db, time = clock + 60000) {
   const sent = [];
-  const time = clock + 60000;
   const env = {SERMON_REPLY_MODE: "live", SOCIAL_KEYWORD_REPLIES: "true",
     SOCIAL_SERMON_FALLBACK: "true", SERMON_REPLY_FROM: seedPlan.publishedAt,
     KEYWORD_ANALYTICS_FROM: seedPlan.publishedAt, KEYWORD_TRACK_LINKS: "true"};
@@ -331,4 +355,349 @@ test("READ matches only published posts, while DMs use the latest plan",
         event(instagram, "next-mid", true)]);
       assert.equal(sent.length, 1);
       await check("dm-9001", draft.plan);
+    });
+
+const iso = (ms) => new Date(ms).toISOString();
+
+test("Unashamed stays private even with stale routes", async () => {
+  const {db, request, publicList, workflow, change} = fixture();
+  const old = {...seedPlan, posts: [facebook], title: "Edited preview"};
+  db.rows.set("centralDevotionals/" + old.id, {published: old});
+  const pointer = {planId: old.id, publishedAt: old.publishedAt};
+  db.rows.set("centralDevotionalRouting/current", pointer);
+  db.rows.set("centralDevotionalRouting/facebook_" + facebook.mediaId, pointer);
+  assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+  assert.equal(await getPublishedPlan(db, old.id, () => clock), null);
+  assert.equal(await workflow(), undefined);
+  assert.equal(await workflow(facebook), undefined);
+  const {plans: [plan]} = await request(list);
+  assert.equal(plan.title, old.title);
+  assert.equal(plan.hasDraft, true);
+  assert.equal(plan.publishedAt, "");
+  assert.equal((await change(plan, "draft")).currentId, "");
+});
+
+test("schedule requires a complete plan, explicit action and future UTC time",
+    async () => {
+      const {request, change, state, publicList} = fixture();
+      const future = iso(clock + 1000);
+      for (const value of [undefined, null, true, clock + 1000, "", "soon",
+        iso(clock - 1), iso(clock), "2027-01-05T08:00",
+        "2027-02-30T12:00:00.000Z", "2027-01-05T08:00:00-06:00"]) {
+        await change(other, "schedule", value, 400);
+      }
+      for (const item of [{title: ""}, {reply: ""}, {days: []},
+        {days: [{...other.days[0], refs: []}]}]) {
+        await change({...other, ...item}, "schedule", future, 400);
+      }
+      await change(other, "publish", future, 400);
+      await change(other, "scheduled", future, 400);
+      await request({action: "saveDevotional", plan: other,
+        operation: "draft", publish: true}, 400);
+      await change(other, "cancel", undefined, 409);
+      await change(other, "unpublish", undefined, 409);
+      state.revoke = true;
+      await change({...other, posts: [facebook]}, "schedule", future, 403);
+      assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+    });
+
+test("the release boundary applies to GET, tracking, admin and signed READ",
+    async () => {
+      const {db, change, state, request, publicList} = fixture();
+      const due = clock + 60000;
+      const scheduled = await change({...other, posts: [facebook]},
+          "schedule", iso(due));
+      assert.equal(scheduled.currentId, "");
+      assert.equal(scheduled.plan.scheduledAt, iso(due));
+      assert.equal(scheduled.plan.publishedAt, "");
+      assert.equal(scheduled.plan.hasDraft, false);
+      assert.equal(scheduled.plan.updatedAt, iso(clock));
+      assert.deepEqual(scheduled.plan.scheduledPosts, [facebook]);
+      const {plan: draft} = await change({...scheduled.plan,
+        title: "Confidential", reply: "Draft", days: [], posts: []}, "draft");
+      assert.equal(draft.hasDraft, true);
+      assert.equal(draft.scheduledTitle, other.title);
+      const untouched = structuredClone(db.rows);
+      state.time = due - 1;
+      assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+      const lookup = () => getPublishedPlan(db, other.id, () => state.time);
+      assert.equal(await lookup(), null);
+      const early = webhook(db, state.time);
+      await early.run([early.event(facebook, "100", false, due),
+        early.event(facebook, "future-mid", true, due)]);
+      assert.deepEqual(early.sent, []);
+
+      state.time = due;
+      const {plans: [live], currentId} = await publicList();
+      assert.equal(currentId, other.id);
+      assert.equal(live.title, other.title);
+      assert.equal(live.publishedAt, iso(due));
+      assert.doesNotMatch(JSON.stringify(live),
+          /Confidential|sequence|posts|scheduled|revision|reply|button/i);
+      const tracked = await db.runTransaction((tx) =>
+        getPublishedPlan(db, other.id, () => state.time, tx));
+      assert.deepEqual(tracked, live);
+      const admin = await request(list);
+      assert.equal(admin.currentId, other.id);
+      const plan = admin.plans.find((item) => item.id === other.id);
+      assert.equal(plan.title, draft.title);
+      assert.equal(plan.publishedTitle, live.title);
+      assert.equal(plan.hasDraft, true);
+      assert.equal(plan.scheduledAt, "");
+      assert.equal(plan.revision, draft.revision);
+      assert.deepEqual(plan.publishedPosts, [facebook]);
+      assert.deepEqual(plan.scheduledPosts, []);
+      assert.deepEqual(db.rows, untouched);
+      await change(draft, "cancel", undefined, 409);
+      const onTime = webhook(db, state.time);
+      await onTime.run([onTime.event(facebook, "101", false, due - 1000),
+        onTime.event(facebook, "before-mid", true, due - 1),
+        onTime.event(facebook, "102"), onTime.event(facebook, "now", true)]);
+      assert.equal(onTime.sent.length, 2);
+      await onTime.check("102", other);
+      await onTime.check("dm-9001", other);
+    });
+
+test("bulk scheduling uses actual release order and preserves historical posts",
+    async () => {
+      const {change, state, publicList, request, workflow} = fixture();
+      const first = await change({...seedPlan, posts: [instagram]}, "publish");
+      const later = await change({...other, posts: [facebook]},
+          "schedule", iso(clock + 2000));
+      const sooner = await change({...other, id: "sooner", posts: [another]},
+          "schedule", iso(clock + 1000));
+      assert.equal(sooner.currentId, first.plan.id);
+      for (const [offset, plans] of [
+        [999, [first.plan]], [1000, [sooner.plan, first.plan]],
+        [2000, [later.plan, sooner.plan, first.plan]],
+      ]) {
+        state.time = clock + offset;
+        assert.deepEqual((await publicList()).plans.map((plan) => plan.id),
+            plans.map((plan) => plan.id));
+        assert.equal((await request(list)).currentId, plans[0].id);
+        assert.equal((await workflow()).planId, plans[0].id);
+        assert.equal((await workflow(instagram)).planId, first.plan.id);
+        assert.equal((await workflow(facebook))?.planId,
+            offset >= 2000 ? later.plan.id : undefined);
+        assert.equal((await workflow(another))?.planId,
+            offset >= 1000 ? sooner.plan.id : undefined);
+      }
+      const draft = await change({...first.plan, title: "Revised"}, "draft");
+      assert.equal(draft.currentId, later.plan.id);
+      assert.equal((await workflow()).planId, later.plan.id);
+      const withdrawn = await change(later.plan, "unpublish");
+      assert.equal(withdrawn.currentId, sooner.plan.id);
+      assert.equal((await workflow()).planId, sooner.plan.id);
+      assert.equal(await workflow(facebook), undefined);
+      await change(sooner.plan, "unpublish");
+      assert.equal((await workflow()).planId, first.plan.id);
+      await change(draft.plan, "unpublish");
+      assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+      assert.equal(await workflow(), undefined);
+    });
+
+test("reschedule and cancel preserve live content and the editable draft",
+    async () => {
+      const {change, state, publicList, workflow} = fixture();
+      const first = await change({...other, posts: [facebook]}, "publish");
+      const old = await change({...first.plan, title: "Old schedule",
+        posts: [instagram]}, "schedule", iso(clock + 1000));
+      const replacement = await change({...old.plan, title: "Replacement",
+        reply: "Updated"}, "schedule", iso(clock + 2000));
+      await change(old.plan, "cancel", undefined, 409);
+      state.time = clock + 1500;
+      assert.equal((await publicList()).plans[0].title, other.title);
+      assert.equal((await workflow(facebook)).message, other.reply);
+      assert.equal(await workflow(instagram), undefined);
+      const {plan: draft} = await change({...replacement.plan, posts: [],
+        title: "Latest edit"}, "draft");
+      assert.deepEqual(draft.publishedPosts, [facebook]);
+      assert.deepEqual(draft.scheduledPosts, [instagram]);
+      const {plan: cancelled} = await change(draft, "cancel");
+      assert.equal(cancelled.scheduledAt, "");
+      assert.equal(cancelled.title, draft.title);
+      assert.equal(cancelled.hasDraft, true);
+      state.time += 1000;
+      assert.equal((await workflow()).message, other.reply);
+      assert.equal((await workflow(facebook)).message, other.reply);
+      await change({...seedPlan, posts: [facebook]}, "draft", undefined, 409);
+      const next = await change({...cancelled, posts: [instagram]},
+          "schedule", iso(clock + 3000));
+      const {plan} = await change(next.plan, "unpublish");
+      assert.equal(plan.scheduledAt, "");
+      assert.equal(plan.publishedAt, "");
+      assert.equal(plan.hasDraft, true);
+      assert.equal(plan.title, draft.title);
+      state.time += 5000;
+      assert.equal(await workflow(), undefined);
+      assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+    });
+
+test("live, scheduled and draft post assignments change at the cutoff",
+    async () => {
+      const {change, state, workflow, request} = fixture();
+      const first = await change({...other, posts: [facebook]}, "publish");
+      const edited = {...first.plan, reply: "Second copy",
+        posts: [{...instagram, caption: "Forged"}]};
+      const queued = await change(edited, "schedule", iso(clock + 1000));
+      assert.deepEqual(queued.plan.posts, [instagram]);
+      const {plan} = await change({...queued.plan, posts: [another]}, "draft");
+      for (const post of [facebook, instagram, another]) {
+        await change({...seedPlan, posts: [post]}, "draft", undefined, 409);
+      }
+      assert.equal(await workflow(instagram), undefined);
+      assert.equal(await workflow(another), undefined);
+      state.time += 1000;
+      assert.equal(await workflow(facebook), undefined);
+      assert.equal(await workflow(another), undefined);
+      assert.equal((await workflow(instagram)).message, queued.plan.reply);
+      assert.equal((await workflow(instagram)).since, state.time);
+      const reassigned = await change({...seedPlan, posts: [facebook]},
+          "publish");
+      assert.equal(reassigned.currentId, seedPlan.id);
+      assert.equal((await workflow()).planId, seedPlan.id);
+      assert.equal((await request(list)).currentId, seedPlan.id);
+      state.clips = [];
+      await change({...plan, posts: [instagram]}, "draft");
+      assert.equal((await workflow(facebook)).planId, seedPlan.id);
+      assert.equal((await workflow(instagram)).planId, other.id);
+    });
+
+test("publish now supersedes a schedule without a second release", async () => {
+  const {change, workflow, publicList, state} = fixture();
+  const scheduled = await change(other, "schedule", iso(clock + 1000));
+  const now = await change({...scheduled.plan, reply: "Ready"}, "publish");
+  assert.equal(now.plan.scheduledAt, "");
+  assert.equal(now.plan.publishedAt, iso(clock));
+  await change(seedPlan, "schedule", iso(clock + 500));
+  state.time += 2000;
+  assert.equal((await workflow()).planId, seedPlan.id);
+  const {plans} = await publicList();
+  assert.deepEqual(plans.map((plan) => plan.id), [seedPlan.id, other.id]);
+  assert.equal(plans[1].publishedAt, iso(clock));
+});
+
+test("withdrawal keeps only the last public day labels available for stats",
+    async () => {
+      const {db, state, change, request, publicList} = fixture();
+      const now = () => state.time;
+      const stats = () => getStatsPlan(db, other.id, now);
+      const queued = await change(other, "schedule", iso(clock + 1));
+      assert.equal(await stats(), null);
+      const draft = await change({...queued.plan, days: [],
+        title: "Unpublished edit", lastPublished: seedPlan}, "draft");
+      state.time++;
+      const expected = {id: other.id, title: other.title,
+        publishedAt: iso(state.time),
+        days: other.days.map(({id, title}) => ({id, title}))};
+      assert.deepEqual(await stats(), expected);
+      const off = await change(draft.plan, "unpublish");
+      assert.equal(off.plan.lastPublishedAt, expected.publishedAt);
+      assert.deepEqual(db.rows.get("centralDevotionals/" + other.id)
+          .lastPublished, expected);
+      assert.equal(await getPublishedPlan(db, other.id, now), null);
+      const revised = await change({...off.plan, title: "New title",
+        days: [{...other.days[0], title: "New first day"}]}, "draft");
+      const plans = (await request(list)).plans;
+      assert.equal(plans.find((plan) => plan.id === other.id).lastPublishedAt,
+          expected.publishedAt);
+      assert.deepEqual(await stats(), expected);
+      await change(revised.plan, "schedule", iso(state.time + 1));
+      assert.deepEqual(await stats(), expected);
+      assert.deepEqual(await publicList(), {plans: [], currentId: ""});
+      state.time++;
+      const updated = await stats();
+      assert.equal(updated.publishedAt, iso(state.time));
+      assert.equal(updated.title, revised.plan.title);
+      assert.equal(updated.days.length, 1);
+      assert.equal(updated.days[0].title, "New first day");
+    });
+
+test("simultaneous releases use the last confirmed plan without clock skew",
+    async () => {
+      const {change, workflow, publicList, state} = fixture();
+      const at = iso(clock + 1000);
+      await change(other, "schedule", at);
+      const second = await change(seedPlan, "schedule", at);
+      state.time += 1000;
+      assert.equal((await workflow()).planId, seedPlan.id);
+      const result = await publicList();
+      assert.equal(result.currentId, seedPlan.id);
+      assert.deepEqual(result.plans.map((plan) => plan.publishedAt), [at, at]);
+      const off = await change(second.plan, "unpublish");
+      assert.equal(off.currentId, other.id);
+      assert.equal((await workflow()).planId, other.id);
+    });
+
+test("a too-large third copy cannot displace a release or its live version",
+    async () => {
+      const {change, state, publicList} = fixture();
+      const days = Array.from({length: 27}, (_, index) => ({
+        ...other.days[0], id: String(index), body: "x".repeat(12000),
+      }));
+      const live = await change({...other, days}, "publish");
+      const next = await change({...live.plan, title: "Scheduled"},
+          "schedule", iso(clock + 1000));
+      await change({...next.plan, title: "Rejected"}, "draft", undefined, 400);
+      assert.equal((await publicList()).plans[0].title, other.title);
+      state.time += 1000;
+      assert.equal((await publicList()).plans[0].title, next.plan.title);
+    });
+
+const local = /^127\.0\.0\.1:\d+$/.test(
+    process.env.FIRESTORE_EMULATOR_HOST || "");
+test("Firestore release projections restore the latest remaining READ plan",
+    {skip: !local}, async (t) => {
+      const {initializeApp, deleteApp} = await import("firebase-admin/app");
+      const {getFirestore} = await import("firebase-admin/firestore");
+      const projectId = "demo-releases-" + randomUUID().slice(0, 8);
+      const app = initializeApp({projectId}, randomUUID());
+      const db = getFirestore(app);
+      t.after(async () => {
+        await db.terminate();
+        await deleteApp(app);
+      });
+      const userRef = db.collection("centralAdmin/root/users").doc("staff");
+      await userRef.set(editor);
+      let time = clock;
+      const now = () => time;
+      const save = (plan, operation, scheduledAt) => saveDevotional({
+        db, body: {plan, operation, scheduledAt}, userRef, uid: "staff", now,
+        permissions: (user) => user.active,
+        loadPosts: async () => ({clips: [facebook, instagram]}),
+      });
+      const reply = (match = {direct: true}) => db.runTransaction((tx) =>
+        devotionalWorkflow(db, tx, match, now));
+      const first = await save({...other, posts: [facebook]},
+          "schedule", iso(clock + 1000));
+      const later = await save({...seedPlan, posts: [instagram]},
+          "schedule", iso(clock + 2000));
+      await save({...first.plan, days: [], posts: []}, "draft");
+      assert.equal(await reply(), undefined);
+      time += 1000;
+      assert.equal((await reply()).planId, first.plan.id);
+      time += 1000;
+      assert.equal((await reply()).planId, later.plan.id);
+      assert.equal((await reply(facebook)).planId, first.plan.id);
+      const off = await save(later.plan, "unpublish");
+      assert.equal(off.currentId, first.plan.id);
+      assert.equal((await reply()).planId, first.plan.id);
+      assert.equal(await reply(instagram), undefined);
+    });
+
+test("a stale editor cannot move or withdraw an already released schedule",
+    async () => {
+      const {change, state, request, publicList} = fixture();
+      const live = await change(other, "publish");
+      const {plan} = await change({...live.plan, title: "Just released"},
+          "schedule", iso(clock + 1000));
+      state.time += 1001;
+      for (const operation of ["schedule", "unpublish", "publish", "cancel"]) {
+        const result = await request({action: "saveDevotional", plan, operation,
+          expectedSchedule: plan.scheduledAt,
+          scheduledAt: operation === "schedule" ? iso(clock + 5000) : undefined,
+        }, 409);
+        assert.match(result.error, /went live/);
+      }
+      assert.equal((await publicList()).plans[0].title, "Just released");
     });

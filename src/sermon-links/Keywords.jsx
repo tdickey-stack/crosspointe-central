@@ -1,5 +1,4 @@
 import {Library} from "./Library.jsx";
-import {Devotionals} from "./Devotionals.jsx";
 import React, {useEffect, useState} from "react";
 import {
   actions, guideUrl, switchAction, channelNames, destination, keywordError, linkError, workflowError,
@@ -201,7 +200,6 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
   const [draft, setDraft] = useState(null);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
-  const [read, setRead] = useState(false);
   // Check the originally opened row. Typing SERMON in a new keyword never edits it.
   const sermon = start?.keyword === "SERMON";
   const changed = draft && (sermon ? draft.message.trim() !== start.message ||
@@ -209,11 +207,6 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     draft.createSms || JSON.stringify(channelSubmission(start)) !== JSON.stringify(channelSubmission(draft)));
   useEffect(()=>{ setEditing(!!changed); },[!!changed]);
   function open(w, sms = false) {
-    setRead(w?.keyword==="READ");
-    if (w?.keyword==="READ") {
-      window.scrollTo(0,0);
-      return;
-    }
     setStart(w);
     setDraft(w?.keyword==="SERMON" ? w : w && {...w,
       channels:sms && !w.revision ? [] : w.smsOnly && !sms ? Object.keys(socialChannels) : selectedChannels(w),
@@ -222,7 +215,6 @@ export function Keywords({data, navigate, request, refresh, setData, editing, se
     setError(""); setSaved("");
     window.scrollTo(0,0);
   }
-  if (read) return <Devotionals {...{data,request,setEditing,busy,setBusy}} close={()=>open(null)}/>;
   if (!draft) return <Library {...{navigate,request,data,open,refresh,saved,setSaved,setData,busy,setBusy}}/>;
   const enrollment = draft.kind === "workflow";
   const invalid = sermon && sermonIntroError(draft.message);

@@ -85,8 +85,8 @@ function CentralPreview({plan,index,openDay}) {
   </div>;
 }
 
-export function DevotionalPreview({plan,index,openDay,preview,setPreview,channel,setChannel}) {
-  return <section className="read-preview" id="read-preview" aria-label="Live preview">
+export function DevotionalPreview({plan,index,openDay,preview,setPreview,channel,setChannel,formRef,previewRef}) {
+  return <section className="read-preview" ref={previewRef} aria-label="Live preview">
     <div className="reels-heading">
       <h2>Live preview</h2>
       <div className="tabs" role="group" aria-label="Preview type">
@@ -95,6 +95,6 @@ export function DevotionalPreview({plan,index,openDay,preview,setPreview,channel
     </div>
     {preview==="DM" ? <ChannelPreview {...{plan,channel,setChannel}} openReader={()=>setPreview("Central")}/> :
       <CentralPreview {...{plan,index,openDay}}/>}
-    <button className="text read-jump" onClick={()=>document.getElementById("read-form").scrollIntoView()}>↑ Back to editor</button>
+    <button className="text read-jump" onClick={()=>formRef.current.scrollIntoView()}>↑ Back to editor</button>
   </section>;
 }

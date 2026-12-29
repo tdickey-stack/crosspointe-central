@@ -100,6 +100,7 @@ const otherPages = [
   ["wayfinder", "/admin/wayfinder"],
   ["change-requests", "/admin/change-requests"],
   ["bulletin", "/admin/bulletin"],
+  ["devotionals", "/admin/devotionals"],
 ];
 const apps = [
   "/annual-planner",
@@ -202,7 +203,7 @@ test("legacy and explicit Keyword Manager permissions govern standalone app visi
   assert.deepEqual(links(independent.apps()).map(({href}) => href), ["/keyword-manager", "/domino"]);
   assertPageLinks(
       adminLinks(independent.sidebar("overview")),
-      [...home, otherPages[1]],
+      [...home, otherPages[1], otherPages.at(-1)],
       "overview",
   );
 
@@ -249,4 +250,12 @@ test("Domino is available to all active people and both planners are independent
   assert.deepEqual(destinations({annualPlanner:"view", planner:"none"}), ["/annual-planner","/domino"]);
   assert.deepEqual(destinations({annualPlanner:"none", studio:"edit", planner:"none"}), ["/domino","/studio"]);
   assert.equal(adminNavigation({users:"view"}).search("invite").length, 0);
+});
+
+test("Devotionals is a Content page using existing keyword access", () => {
+  const navigation = adminNavigation({keywordManager:"view"});
+  const path = "/admin/devotionals";
+  assert.ok(adminLinks(navigation.sidebar("devotionals")).some(link => link.href===path && link.current==="page"));
+  assert.ok(navigation.search("bible").includes("devotionals"));
+  assert.ok(!adminNavigation({keywordManager:"none", planner:"admin"}).search("bible").includes("devotionals"));
 });

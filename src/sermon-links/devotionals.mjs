@@ -1,3 +1,5 @@
+import {Temporal} from "temporal-polyfill";
+import {scheduledTime} from "./scheduled.mjs";
 import {parsePassage} from "../../functions/scripture.js";
 import {key} from "./domain.mjs";
 
@@ -14,11 +16,70 @@ export const newDay = () => ({
 export const newPlan = () => ({
   id:"",title:"",description:"",artwork:"",days:[newDay()],posts:[],
   reply:"Here’s the devotional you requested from CrossPointe Church.",button:"Start devotional",
-  revision:0,hasDraft:false,publishedAt:"",
+  revision:0,hasDraft:false,publishedAt:"",scheduledAt:"",
 });
 
+// Copies get a new URL, new reader progress IDs and no social assignments.
+export function duplicatePlan({title,description,artwork,reply,button,days},plans) {
+  const name = ("Copy of "+(title || "devotional")).slice(0,160).trim();
+  const base = slug(name);
+  let id = base;
+  for (let i=2; plans.some(item=>item.id===id); i++) {
+    const suffix = "-"+i;
+    id = slug(base.slice(0,80-suffix.length))+suffix;
+  }
+  return {...newPlan(),id,title:name,description,artwork,reply,button,
+    days:days.map(day=>({...structuredClone(day),id:crypto.randomUUID()}))};
+}
+
+const zone = "America/Chicago";
+export const scheduleInput = iso => iso ? Temporal.Instant.from(iso).toZonedDateTimeISO(zone)
+  .toPlainDateTime().toString({smallestUnit:"minute"}) : "";
+
+// Keep the same local hour when a weekly series crosses a DST change.
+// The normal schedule validation still rejects skipped or repeated hours.
+export function followingWeek(iso) {
+  return Temporal.PlainDateTime.from(scheduleInput(iso)).add({weeks:1}).toString({smallestUnit:"minute"});
+}
+
+export function scheduleInstant(localTime,now=Date.now()) {
+  if (!localTime) invalid("publishing","Choose a date and time for the devotional.");
+  let date;
+  try {
+    date = Temporal.PlainDateTime.from(localTime).toZonedDateTime(zone,{disambiguation:"reject"});
+  } catch {
+    invalid("publishing","Choose a valid Central time. Daylight saving changes can skip or repeat an hour.");
+  }
+  if (date.epochMilliseconds<=now) invalid("publishing","Choose a future date and time.");
+  return new Date(date.epochMilliseconds).toISOString();
+}
+
+export const planTitle = plan => plan.title || plan.id || "Untitled devotional";
+export const liveTitle = plan => plan.publishedTitle || planTitle(plan);
+export const queuedTitle = plan => plan.scheduledTitle || planTitle(plan);
+export const hasDraft = plan => plan.hasDraft || (!plan.scheduledAt && !plan.publishedAt);
+
+export function browsePlans(plans,filter="All",query="") {
+  const search = query.trim().toLowerCase();
+  const group = plan => plan.scheduledAt ? "Scheduled" : hasDraft(plan) ? "Draft" : "Live";
+  const order = ["Scheduled","Draft","Live"];
+  return plans.filter(plan=>{
+    const include = filter==="Draft" ? hasDraft(plan) : filter==="Live" ? plan.publishedAt :
+      filter==="Scheduled" ? plan.scheduledAt : true;
+    return include && [plan.title,planUrl(plan.id),plan.publishedTitle,plan.scheduledTitle]
+      .some(part=>part?.toLowerCase().includes(search));
+  }).sort((a,b)=>{
+    if (filter==="All" && group(a)!==group(b)) return order.indexOf(group(a))-order.indexOf(group(b));
+    const category = filter==="All" ? group(a) : filter;
+    const sortDate = category==="Scheduled" ? a.scheduledAt.localeCompare(b.scheduledAt) :
+      category==="Live" ? b.publishedAt.localeCompare(a.publishedAt) :
+      (b.updatedAt || "").localeCompare(a.updatedAt || "");
+    return sortDate || planTitle(a).localeCompare(planTitle(b));
+  });
+}
+
 export function editablePlan(plan) {
-  return {...plan, days:plan.days.map(day=>({...day,
+  return {...plan, days:(plan.days.length ? plan.days : [newDay()]).map(day=>({...day,
     refs:day.refs.map(ref=>parsePassage(ref)?.label || ref),
   }))};
 }
@@ -45,20 +106,21 @@ export function validArtwork(value) {
 
 const livePosts = plan => plan.publishedPosts ?? (plan.publishedAt ? plan.posts : []);
 
-// The server reserves both draft and published assignments. Removing a post
-// from a draft leaves its live assignment intact until the plan is published.
+// A saved draft cannot release a live or scheduled assignment.
 export function postRows(plans,plan,clips) {
   const selected = new Set(plan.posts.map(key));
   const used = new Map();
   for (const other of plans) {
-    if (other.id!==plan.id) for (const post of [...livePosts(other),...other.posts]) used.set(key(post),other);
+    if (other.id!==plan.id) for (const post of [...livePosts(other),...(other.scheduledPosts || []),...other.posts]) used.set(key(post),other);
   }
   const saved = plans.find(item=>item.id===plan.id);
   const live = saved ? livePosts(saved) : [];
+  const upcoming = saved?.scheduledPosts || [];
   const linked = new Set(live.map(key));
-  const known = new Map([...live,...(saved?.posts || []),...clips,...plan.posts].map(post=>[key(post),post]));
+  const scheduled = new Set(upcoming.map(key));
+  const known = new Map([...live,...upcoming,...(saved?.posts || []),...clips,...plan.posts].map(post=>[key(post),post]));
   return [...known].map(([id,post])=>({
-    post,owner:used.get(id),selected:selected.has(id),live:linked.has(id),
+    post,owner:used.get(id),selected:selected.has(id),live:linked.has(id),scheduled:scheduled.has(id),
   }));
 }
 
@@ -79,10 +141,10 @@ export function planSubmission(plan,plans,publish) {
   const saved = plans.find(item=>item.id===id);
   if (!revision && saved) invalid("overview","This plan URL is taken. Choose another one.");
   if (revision && saved?.revision!==revision) invalid("overview","Reopen this plan to check the latest revision.");
-  if (publish && !plan.title.trim()) invalid("overview","Name your devotional before publishing.");
+  if (publish && !plan.title.trim()) invalid("overview","Name your devotional before scheduling or publishing.");
   const artwork = plan.artwork.trim();
   if (artwork && !validArtwork(artwork)) invalid("overview","Use an HTTPS image URL for the cover.");
-  if (publish && !plan.days.length) invalid("overview","Add a day before publishing.");
+  if (publish && !plan.days.length) invalid("overview","Add a day before scheduling or publishing.");
   const days = plan.days.map((day,i)=>{
     const error = message=>invalid("day-"+i,"Day "+(i+1)+" · "+message);
     if (publish && !day.title.trim()) error("Enter a day title.");
@@ -105,7 +167,7 @@ export function planSubmission(plan,plans,publish) {
     return {...day,refs,links};
   });
   const reply = plan.reply.trim();
-  if (publish && !reply) invalid("reply","Write a READ reply before publishing.");
+  if (publish && !reply) invalid("reply","Write a READ reply before scheduling or publishing.");
   if (reply.length>240 || !plainText(reply.replace(/\n/g," "))) {
     invalid("reply","Use up to 240 characters of plain text without links. Central adds the devotional link.");
   }
@@ -124,29 +186,61 @@ export function planSubmission(plan,plans,publish) {
     days,reply,button,posts:plan.posts};
 }
 
-export async function saveDevotional({plan,plans,currentId,publish,canEdit,mode},request,ask) {
-  if (canEdit!==true) throw Error("View only.");
-  const submission = planSubmission(plan,plans,publish);
-  if (publish) {
-    const current = plans.find(item=>item.id===currentId);
-    const unlinked = postRows(plans,plan,[]).filter(row=>row.live && !row.selected).length;
-    const prompt = [
-      "Publish “"+submission.title+"” in Central now?",
-      "This will be the current devotional for READ direct messages"+
-        (current && current.id!==plan.id ? ", replacing “"+(current.title || current.id)+"”" : "")+".",
-      (submission.posts.length===1 ? "1 linked post" : submission.posts.length+" linked posts")+
-        " will use this plan. Other plans keep their linked posts.",
-      unlinked && "This removes the READ reply from "+unlinked+(unlinked===1?" previously linked post.":" previously linked posts."),
-      mode==="test" ? "Social replies are in test mode." : mode!=="live" && "Social replies are off.",
-    ].filter(Boolean);
-    if (!ask(prompt.join("\n\n"))) return null;
+function confirmAction({plan,plans,currentId,operation,mode},scheduledAt) {
+  const title = "“"+planTitle(plan)+"”";
+  if (operation==="cancel") {
+    return [
+      "Cancel the scheduled publication of “"+queuedTitle(plan)+"” on "+scheduledTime(plan.scheduledAt)+"?",
+      "Your edits will be saved as a draft. Any live version and its READ replies will stay unchanged.",
+    ].join("\n\n");
   }
-  const result = await request({action:"saveDevotional",plan:submission,publish});
+  if (operation==="unpublish") {
+    return [
+      "Unpublish “"+liveTitle(plan)+"” now?",
+      "Readers will lose access to this link and linked posts will stop sending this devotional. Your edits will be saved as a draft.",
+      plan.scheduledAt && "This also cancels the scheduled publication on "+scheduledTime(plan.scheduledAt)+".",
+      currentId===plan.id && "READ direct messages will use the most recent remaining live plan. Without a live plan, READ won’t reply.",
+    ].filter(Boolean).join("\n\n");
+  }
+  const current = plans.find(item=>item.id===currentId);
+  const unlinked = postRows(plans,plan,[]).filter(row=>row.live && !row.selected).length;
+  return [
+    scheduledAt ? "Schedule "+title+" for "+scheduledTime(scheduledAt)+"?" : "Publish "+title+" in Central now?",
+    plan.scheduledAt && "This replaces the scheduled version set for "+scheduledTime(plan.scheduledAt)+".",
+    (scheduledAt ? "At publication this will become" : "This will be")+" the current devotional for READ direct messages"+
+      (!scheduledAt && current && current.id!==plan.id ? ", replacing “"+liveTitle(current)+"”" : "")+".",
+    (plan.posts.length===1 ? "1 linked post" : plan.posts.length+" linked posts")+
+      " will use this plan. Other plans keep their linked posts.",
+    unlinked && "Publication removes the READ reply from "+unlinked+(unlinked===1?" previously linked post.":" previously linked posts."),
+    mode==="test" ? "Social replies are in test mode." : mode!=="live" && "Social replies are off.",
+  ].filter(Boolean).join("\n\n");
+}
+
+export async function saveDevotional(options,request,ask) {
+  const {plan,plans,operation="draft",canEdit,localTime} = options;
+  if (canEdit!==true) throw Error("View only.");
+  if (!["draft","schedule","publish","cancel","unpublish"].includes(operation) ||
+      (operation==="cancel" && !plan.scheduledAt) || (operation==="unpublish" && !plan.publishedAt)) {
+    invalid("publishing","Reopen the plan to check its publishing status.");
+  }
+  const submission = planSubmission(plan,plans,operation==="publish" || operation==="schedule");
+  const body = {action:"saveDevotional",operation,plan:submission};
+  if (operation!=="draft") body.expectedSchedule = plan.scheduledAt || "";
+  if (operation==="schedule") body.scheduledAt = scheduleInstant(localTime);
+  if (operation!=="draft" && !ask(confirmAction(options,body.scheduledAt))) return null;
+  const result = await request(body);
   const saved = result?.plan;
+  // The scheduled edition may have gone live while the editor was open.
+  const wentLive = operation==="draft" && plan.scheduledAt && saved?.publishedAt===plan.scheduledAt;
+  const expectedSchedule = operation==="draft" && !wentLive ? plan.scheduledAt : body.scheduledAt;
+  const expectedLive = operation==="unpublish" ? "" : wentLive ? plan.scheduledAt : plan.publishedAt;
   if (saved?.id!==submission.id || saved.revision!==plan.revision+1 ||
       !Array.isArray(saved.days) || !Array.isArray(saved.posts) || typeof result.currentId!=="string" ||
-      saved.hasDraft!==!publish || (publish && (!saved.publishedAt || result.currentId!==saved.id))) {
-    throw Error("Central couldn’t confirm the save. Reopen READ to check the latest version.");
+      saved.hasDraft!==["draft","cancel","unpublish"].includes(operation) ||
+      (saved.scheduledAt || "")!==(expectedSchedule || "") ||
+      (operation==="publish" ? !Number.isFinite(Date.parse(saved.publishedAt)) || result.currentId!==saved.id :
+        (saved.publishedAt || "")!==(expectedLive || "")) || (!saved.publishedAt && result.currentId===saved.id)) {
+    throw Error("Central couldn’t confirm the save. Reopen Devotionals to check the latest version.");
   }
   return result;
 }

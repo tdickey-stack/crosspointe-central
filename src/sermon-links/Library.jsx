@@ -171,7 +171,11 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
               {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
               {!isSermon && !isRead && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
               <div className="km-buttons">
-                {isRead ? <button className="km-action" onClick={()=>open({keyword:word})}>{data.canEdit?"Manage devotionals":"View devotionals"}</button> : isSermon ? <>
+                {isRead ? data.canOpenAdmin===false ? <small>Staff manage READ replies and plans in Central Admin.</small> : <>
+                  <a className="km-action" href="/admin/devotionals">Open in Central Admin</a>
+                  <a className="text" href="/admin/devotionals?section=reply">READ reply</a>
+                  <a className="text" href="/admin/devotionals?section=posts">Linked posts</a>
+                </> : isSermon ? <>
                   {replyAvailable && <button className="km-action" onClick={()=>open({...data.sermonReply,keyword:word})}>
                     {data.canEdit===true?"Edit SERMON reply":"View SERMON reply"}</button>}
                   <button className="km-action" onClick={()=>navigate("sermons")}>Manage sermon links</button>

@@ -3,11 +3,35 @@
 .read-brand,.read-post,.read-post label,.read-post small,.read-live-link,.read-ref {display:flex;align-items:center;gap:10px}
 .read-toolbar {margin:20px 0;flex-wrap:wrap}
 .read-toolbar .all-words {margin:0 auto 0 0}
-.read-toolbar select,.read-mobile select {
+.read-toolbar .km-action[aria-expanded=true] {background:#474a51}
+.read-status,.read-calendar,.read-schedule-actions {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.read-calendar {gap:7px 24px;color:var(--muted);font-size:13px;border-block:1px solid var(--line);padding:11px 0}
+.read-calendar .text {text-align:left;color:#e1e2e5;overflow-wrap:anywhere;max-width:100%}
+.read-calendar .text:hover {color:var(--soft)}
+.read-library {padding:14px;border:1px solid #3e4047;border-radius:13px;background:var(--surface);margin-bottom:16px}
+.read-library .field {width:min(300px,100%)}
+.read-plan-list {max-height:43dvh;overflow:auto;scrollbar-width:thin;margin-top:10px}
+.read-plan-list>button {
+  display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:12px 10px;
+  text-align:left;border-top:1px solid var(--line);overflow-wrap:anywhere
+}
+.read-plan-list>button[aria-current=true] {background:#302422}
+.read-plan-list>button:hover {background:#292b30}
+.read-plan-list>button:focus-visible {outline-offset:-2px}
+.read-plan-list small {display:block;margin-top:3px}
+.read-plan-list .read-status {justify-content:flex-end}
+.read-plan-list .hint {padding:10px;margin:0}
+.read-status .state {font-weight:600;font-size:11px}
+.read-status .on {background:#19392f}
+.read-status .read-scheduled {color:#b9d5ff;background:#243346}
+.read-schedule-actions {gap:15px;margin-top:15px}
+.read-form input[type=datetime-local] {min-width:0;max-width:100%}
+.read-info .text,.read-next-week {display:block;text-align:left;padding-block:8px;margin-top:3px}
+.read-mobile select {
   min-width:0;width:min(320px,100%);text-overflow:ellipsis;font:inherit;
   background:var(--surface);color:inherit;border:1px solid #42444c;border-radius:9px;padding:10px 12px
 }
-.read-toolbar select:focus-visible,.read-mobile select:focus-visible,.read-card article:focus-visible {
+.read-mobile select:focus-visible,.read-card article:focus-visible {
   outline:2px solid #ff897e;outline-offset:2px
 }
 .read-heading {justify-content:flex-start;gap:12px;margin:20px 0 24px}
@@ -122,6 +146,9 @@
 .read-preview .hint {margin:14px 10px 0;text-align:center}
 .read-editor footer {z-index:5}
 .read-bar .summary small {white-space:normal}
+.read-bar .summary strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.read-bar .text {padding:12px 0;white-space:nowrap;color:#e1e2e5}
+.read-bar .text:hover {color:white}
 @media(max-width:1100px) {
   .read-grid {grid-template-columns:180px minmax(0,1fr) 307px;gap:15px}
   .read-nav button {gap:8px;padding-inline:8px}
@@ -141,17 +168,29 @@
   .read-preview {position:static;width:min(100%,400px);margin:10px auto 0}
   .read-editor .read-jump {display:block;margin:16px auto 0;padding:8px 12px}
   .read-toolbar {gap:10px}
-  .read-toolbar select {width:100%;order:1}
+  .read-library .tabs,.read-library .field {width:100%}
+  .read-library .tabs button {flex:auto;padding-inline:5px;font-size:12px}
+  .read-plan-list>button {display:grid;gap:8px}
+  .read-plan-list .read-status {justify-content:flex-start}
+  .read-calendar {display:grid}
   .read-heading {margin:14px 0 18px}
   .read-live-link {margin:0;gap:14px}
   .read-tools .read-tool {height:40px;width:40px}
-  .read-mobile select,.read-toolbar select {font-size:16px}
+  .read-mobile select {font-size:16px}
   .read-bar {flex-wrap:wrap;gap:9px;padding:11px 0}
   .read-bar .summary {width:100%}
   .read-bar .primary,.read-bar .unlink {font-size:13px;padding:11px;white-space:normal}
   .read-bar .primary {flex:1}
 }
+@media(max-width:560px) {
+  .read-toolbar {display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .read-toolbar .km-action {font-size:12px;padding-inline:5px}
+}
 @media(max-width:380px) {
-  .read-toolbar .km-action {font-size:12px;padding-inline:8px}
+  .read-bar {gap:6px}
+  .read-bar .text {font-size:12px}
+  .read-library {padding:8px}
+  .read-library .tabs button {font-size:11px}
+  .read-form input[type=datetime-local] {padding-inline:5px;font-size:15px}
   .read-bar .primary,.read-bar .unlink {font-size:12px;padding-inline:8px}
 }

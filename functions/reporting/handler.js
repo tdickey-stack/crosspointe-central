@@ -4,6 +4,7 @@ import {applyStaffPageAccess_} from "../team-permissions.js";
 import {listWorkflowOptions, readWorkflowOption} from "./workflow-source.js";
 import {creativeTrackerSources} from "./creative-sources.js";
 import {ReportingError, createReportingStore} from "./store.js";
+import {canConnectTikTok, createTikTokConnection} from "./tiktok-connection.js";
 
 const viewLevels = ["view", "propose", "edit", "approve", "admin"];
 const editLevels = ["edit", "approve", "admin"];
@@ -79,7 +80,8 @@ function requireAccess(access, permission) {
   return access;
 }
 
-export function createReportingHandler({firestore, auth, fetchWorkflowPage}) {
+export function createReportingHandler({firestore, auth, fetchWorkflowPage,
+  env = process.env, tiktokOptions = {}}) {
   const store = createReportingStore(firestore);
 
   return async (request, response) => {
@@ -102,6 +104,7 @@ export function createReportingHandler({firestore, auth, fetchWorkflowPage}) {
       if (request.method === "GET") {
         const year = request.query && request.query.year;
         const report = await store.list(year, access);
+        if (canConnectTikTok(access, actor, env)) report.tiktokAdmin = true;
         if (access.scoreboardView) {
           report.creativeSources = creativeTrackerSources(
               process.env.REPORTING_CREATIVE_SHEET_ID,
@@ -115,7 +118,23 @@ export function createReportingHandler({firestore, auth, fetchWorkflowPage}) {
       const getTransactionAccess = (permission) => async (transaction) =>
         requireAccess(getAccess(await transaction.get(profile), actor),
             permission);
-      if (body.action === "boardCreate" || body.action === "boardLayout") {
+      if (body.action === "tiktok") {
+        if (!canConnectTikTok(access, actor, env) ||
+            request.headers.origin !== "https://central.crosspointe.tv") {
+          throw new ReportingError(403, "reporting-access-required",
+              "TikTok connection access is required.");
+        }
+        try {
+          const connection = createTikTokConnection({firestore, env,
+            ...tiktokOptions});
+          response.status(200).json(await connection.admin(actor, body));
+        } catch (err) {
+          if (err instanceof ReportingError) throw err;
+          throw new ReportingError(503, "reporting-tiktok",
+              "TikTok connection is temporarily unavailable.");
+        }
+      } else if (body.action === "boardCreate" ||
+          body.action === "boardLayout") {
         const board = await store.writeBoard(body, actor,
             getTransactionAccess("view"));
         response.status(200).json({board});

@@ -2321,12 +2321,15 @@ export const centralReportingCreativeSync = onSchedule({
   region: "us-central1", timeoutSeconds: 300, maxInstances: 1, concurrency: 1,
 }, async (event) => {
   const results = await syncCreativeReporting({
-    store: createReportingStore(firestore), now: new Date(event.scheduleTime),
+    firestore, store: createReportingStore(firestore), now: new Date(event.scheduleTime),
   });
   if (results.mode === "verification") {
     logInfo("Central Reporting Creative verification", results);
     if (results.readStatus === "failed") throw new Error("Creative verification source read failed.");
   } else if (Object.keys(results).length) {
+    if (results.tiktok?.mode === "check") {
+      logInfo("Central Reporting TikTok comparison", results.tiktok);
+    }
     console.info("Central Reporting Creative sync", results);
   }
 });

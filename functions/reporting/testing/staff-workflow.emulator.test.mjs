@@ -109,4 +109,45 @@ test('a staff report and both placement choices survive independent signed-in re
   await db.doc('centralAdmin/root/users/' + uid).update({'pageAccess.scoreboard': 'view'});
   const denied = await request(editor, {action: 'features', metricId, expectedRevision: ministryOnly.revision, ministry: false, church: false});
   assert.equal(denied.code, 403);
+
+  await t.test('TikTok grant is server-only even for the designated Reporting admin', async () => {
+    await db.doc('centralAdmin/root/users/' + uid).update({'pageAccess.reporting': 'admin'});
+    const env = {REPORTING_TIKTOK_ADMIN_UID: uid};
+    const authorizationUrl = 'https://www.tiktok.com/v2/auth/authorize/?' + new URLSearchParams({
+      response_type: 'code', client_key: 'demo', scope: 'user.insights',
+      redirect_uri: 'https://central.crosspointe.tv/scoreboard/tiktok/',
+    });
+    const api = createReportingHandler({firestore: db, auth, env, tiktokOptions: {
+      readSecret: async () => JSON.stringify({authorizationUrl, clientId: '123',
+        clientSecret: 'fake-secret', grantKey: Buffer.alloc(32, 4).toString('base64')}),
+      fetchImpl: async () => Response.json({code: 0, data: {
+        open_id: 'church', token_type: 'Bearer', scope: 'user.insights',
+        access_token: 'fake-access', refresh_token: 'fake-refresh',
+        expires_in: 86400, refresh_token_expires_in: 31536000,
+      }}),
+    }});
+    async function action(operation, extra) {
+      const response = {set() {}, status(code) { this.code = code; return this; }, json(data) { this.data = data; }};
+      await api({method: 'POST', headers: {authorization: 'Bearer ' + editor,
+        origin: 'https://central.crosspointe.tv'}, body: {action: 'tiktok', operation, ...extra}}, response);
+      assert.equal(response.code, 200);
+      return response.data;
+    }
+    const {state} = await action('start');
+    assert.equal((await action('finish', {state, code: 'sample'})).accountId, 'church');
+    const path = 'centralReportingIntegrations/tiktok';
+    const record = (await db.doc(path).get()).data();
+    assert.ok(record.sealed);
+    assert.doesNotMatch(JSON.stringify(record), /fake-|sample/);
+    const endpoint = 'http://' + process.env.FIRESTORE_EMULATOR_HOST +
+      '/v1/projects/demo-central-reporting/databases/(default)/documents/' + path;
+    for (const method of ['GET', 'PATCH']) {
+      const result = await fetch(endpoint, {method,
+        headers: {authorization: 'Bearer ' + editor, 'content-type': 'application/json'},
+        ...(method === 'PATCH' && {body: JSON.stringify({fields: {}})})});
+      assert.equal(result.status, 403);
+    }
+    assert.equal((await action('disconnect')).connected, false);
+    assert.equal((await db.doc(path).get()).get('sealed'), undefined);
+  });
 });

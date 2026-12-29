@@ -1,5 +1,6 @@
 import {currentReportingDate} from "./calendar.js";
 import {CREATIVE_COLUMN_METRICS} from "./creative-model.js";
+import {collectCreativeTikTok} from "./creative-tiktok.js";
 import {ClearstreamReadError,
   syncCreativeClearstreamReporting} from "./creative-clearstream.js";
 import {collectCreativeFacebook,
@@ -25,7 +26,24 @@ function readFailure(source, reason) {
   return `Could not read or validate ${source}.`;
 }
 
-export async function verifyCreativeSources({month, env, now,
+export function compareTikTok(snapshot, tracker, unavailable = false) {
+  const comparison = ["AD", "AE", "AF", "AG", "AI", "AJ"].map((col) => {
+    const metric = CREATIVE_COLUMN_METRICS[col];
+    const value = tracker[metric] ?? null;
+    const tiktok = snapshot?.values[metric] ?? null;
+    const failed = unavailable || snapshot?.failedMetrics?.includes(metric);
+    const status = failed ? "source unavailable" : tiktok === null ?
+      "provider pending" : comparisonStatus(value, tiktok, true);
+    return {metric, tracker: value, tiktok, status};
+  });
+  const states = new Set(comparison.map((row) => row.status));
+  const status = states.has("source unavailable") ? "source unavailable" :
+    states.has("provider pending") ? "pending" :
+    states.size === 1 && states.has("match") ? "matched" : "needs review";
+  return {status, comparison};
+}
+
+export async function verifyCreativeSources({month, env, now, withTikTok,
   getAccessToken, readSecret, fetchImpl = fetch}) {
   if (typeof month !== "string" ||
       !/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month) ||
@@ -119,7 +137,16 @@ export async function verifyCreativeSources({month, env, now,
     capture(source)(snapshot);
     return snapshot;
   }
-  const [sheet, ga4, clear, yt, fb, ig] = await Promise.allSettled([
+  const accountId = env.REPORTING_TIKTOK_ACCOUNT_ID?.trim();
+  async function readTikTok() {
+    if (!accountId || !withTikTok) return;
+    const snapshot = await withTikTok((accessToken) =>
+      collectCreativeTikTok({date: monthEnd, now, accountId, accessToken,
+        fetchImpl}));
+    if (!snapshot) throw new Error("TikTok is disconnected.");
+    return snapshot;
+  }
+  const [sheet, ga4, clear, yt, fb, ig, tt] = await Promise.allSettled([
     syncCreativeSheet({spreadsheetId, now: sheetNow, fetchImpl,
       getAccessToken: () => getAccessToken("spreadsheets.readonly"),
       saveSnapshot: capture("sheet")}),
@@ -129,10 +156,11 @@ export async function verifyCreativeSources({month, env, now,
       saveSnapshot: capture("ga4")}),
     readClearstream(), readYouTube(),
     readMeta("facebook", pageId), readMeta("instagram", instagramId),
+    readTikTok(),
   ]);
   // A denied property can reject the combined report before its peer replies.
   await Promise.allSettled(pending);
-  const readComplete = [sheet, ga4, clear, yt, fb, ig]
+  const readComplete = [sheet, ga4, clear, yt, fb, ig, tt]
       .every(({status, value}) =>
         status === "fulfilled" && !value?.failedMetrics?.length);
   const comparison = ["B", "C", "D", "AB", "AC"].map((column) => {
@@ -218,13 +246,20 @@ export async function verifyCreativeSources({month, env, now,
     ["P", "O", "Q"] : ["P", "O"];
   const instagram = readSecret && instagramId ?
     metaResult("instagram", ig, igColumns) : null;
+  const tiktok = accountId && withTikTok ? compareTikTok(tt.value,
+      snapshots.sheet,
+      tt.status === "rejected" || sheet.status === "rejected") : null;
+  if (tiktok && tt.status === "rejected") {
+    tiktok.error = readFailure("TikTok", tt.reason);
+  }
   const matched = comparison.every((row) => row.status === "match") &&
+    (!tiktok || tiktok.status === "matched") &&
     ["match", "disabled"].includes(clearstream.status) &&
     ["matched", "disabled"].includes(youtube.status) &&
     (!facebook || facebook.status === "matched") &&
     (!instagram || instagram.status === "matched");
 
-  let readStatus = [youtube, facebook, instagram]
+  let readStatus = [youtube, facebook, instagram, tiktok]
       .some((source) => source?.status === "pending") ?
     "pending" : "complete";
   if (!readComplete) readStatus = "failed";
@@ -238,5 +273,6 @@ export async function verifyCreativeSources({month, env, now,
       {error: readFailure("GA4", ga4.reason)} :
       {observationsForMonth: comparison.length})},
     comparison, ...(readSecret ? {clearstream, youtube} : {}),
-    ...(facebook ? {facebook} : {}), ...(instagram ? {instagram} : {})};
+    ...(facebook ? {facebook} : {}), ...(instagram ? {instagram} : {}),
+    ...(tiktok ? {tiktok} : {})};
 }

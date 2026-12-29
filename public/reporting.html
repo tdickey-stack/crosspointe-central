@@ -2,6 +2,13 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <script>
+    if (/^\/scoreboard\/tiktok\/?$/.test(location.pathname)) {
+      window.centralTikTokReturn = new URLSearchParams(location.search);
+      history.replaceState(null, '', '/scoreboard');
+    }
+  </script>
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#27272a">
   <meta name="robots" content="noindex,nofollow">

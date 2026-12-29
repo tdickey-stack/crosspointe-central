@@ -283,10 +283,40 @@ test('demotion follows the next start date, keeps notes, and respects an explici
   assert.equal(find(assigned, 'starting-pointe-cycle-2').parentId, 'missions-month');
 });
 
+test('deleting Identify moves its whole group to Camps and keeps supporting schedule rows', () => {
+  const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  const removed = changeEntry(promoted, find(promoted, 'identify'), { remove: true });
+  assert.deepEqual(
+    removed.entries,
+    SEED.entries.filter((e) => e.id !== 'identify'),
+  );
+  assert.deepEqual(
+    removed.schedule,
+    SEED.schedule.filter((row) => row.entryId !== 'identify'),
+  );
+  assert.equal(find(promoted, 'owac-conference').parentId, 'identify');
+});
+
+test('deletion moves admin dates too, respects overrides and never silently drops the final group', () => {
+  const first = find(SEED, 'foundations-cycle-1');
+  const removed = changeEntry(SEED, first, { remove: true });
+  assert.equal(find(removed, 'find-leaders-cycle-1').parentId, 'bids-for-kids');
+  const alternate = changeEntry(SEED, first, { remove: true, moveTo: 'easter' });
+  assert.equal(find(alternate, 'find-leaders-cycle-1').parentId, 'easter');
+  const last = find(SEED, 'christmas');
+  assert.throws(() => changeEntry(SEED, last, { remove: true }), /Assign every key/);
+  const reassigned = changeEntry(SEED, last, { remove: true, moveTo: 'missions-month' });
+  assert.equal(find(reassigned, 'starting-pointe-cycle-2').parentId, 'missions-month');
+  const only = entry('only', 'domino', '2027-06-01');
+  const calendar = changeEntry(blank(2027), only);
+  assert.deepEqual(changeEntry(calendar, only, { remove: true }), blank(2027));
+  const withChild = changeEntry(calendar, entry('key', 'key', '2027-04-01', 'only'));
+  assert.throws(() => changeEntry(withChild, only, { remove: true }), /Assign every key/);
+});
+
 test('demotion or removal never orphans key dates or notes', () => {
   const item = find(SEED, 'missions-month');
-  assert.throws(() => changeEntry(SEED, item, { remove: true }), /Assign every key/);
-  const removed = changeEntry(SEED, item, { remove: true, moveTo: 'christmas' });
+  const removed = changeEntry(SEED, item, { remove: true });
   assert.equal(find(removed, 'missions-fundraisers-note').parentId, 'christmas');
   assert.ok(!removed.schedule.some((r) => r.entryId === item.id));
   const demoted = changeEntry(SEED, { ...item, kind: 'key', parentId: 'christmas' });

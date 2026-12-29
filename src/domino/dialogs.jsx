@@ -9,7 +9,7 @@ import {
   changeEntry,
   keysForNewDomino,
   rescheduleMoves,
-  demotionParent,
+  nextDominoId,
   sorted,
 } from './domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
@@ -68,7 +68,9 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
     if (demote) return { ...initial, kind: 'key' };
     return initial;
   });
-  const [moveTo, setMove] = useState('');
+  const [moveTo, setMove] = useState(() =>
+    initial.kind === 'domino' ? nextDominoId(calendar, initial) : '',
+  );
   const [error, setError] = useState('');
   const [parentOverride, setParentOverride] = useState('');
   const existing = (planning ? calendar.schedule : calendar.entries).find((e) => e.id === initial.id);
@@ -87,8 +89,9 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
   const moves = rescheduleMoves(calendar, edited, parentOverride);
   const keyMove = moves.find((move) => move.entry.id === edited.id);
   const parentId =
-    parentOverride || keyMove?.to.id || value.parentId || (demoting ? demotionParent(calendar, value) : '');
+    parentOverride || keyMove?.to.id || value.parentId || (demoting ? nextDominoId(calendar, value) : '');
   const target = parents.find((d) => d.id === parentId);
+  const removalTarget = parents.find((d) => d.id === (isDomino ? moveTo : parentId));
   const moving = moves.length
     ? moves.map((m) => m.entry)
     : demoting
@@ -119,21 +122,25 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
         next = changeEntry(calendar, remove ? initial : entry, {
           remove,
           parentOverride,
-          moveTo: isDomino ? moveTo : parentId,
+          moveTo: removalTarget?.id,
         });
       }
       validateCalendar(next, calendar.year);
-      if (
-        remove &&
-        !confirm(
-          'Remove “' +
-            initial.title +
-            '”' +
-            (linked ? ' and its linked schedule row' : '') +
-            ' from the draft?',
-        )
-      )
-        return;
+      if (remove) {
+        const linkedRow = linked ? ' and its linked schedule row' : '';
+        const transfer =
+          children && removalTarget
+            ? '\n\n' +
+              children +
+              (children === 1 ? ' supporting item' : ' supporting items') +
+              ' will move to “' +
+              removalTarget.title +
+              '” (' +
+              removalTarget.start +
+              ').'
+            : '';
+        if (!confirm('Remove “' + initial.title + '”' + linkedRow + ' from the draft?' + transfer)) return;
+      }
       apply(next);
     } catch (e) {
       setError(e.message);
@@ -295,10 +302,12 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
           <label>
             If deleting, move {children} supporting {children === 1 ? 'item' : 'items'} to
             <select value={moveTo} onChange={(e) => setMove(e.target.value)}>
-              <option value="">Choose a Domino date</option>
+              <option disabled value="">
+                Choose a Domino date
+              </option>
               {parents.map((e) => (
                 <option key={e.id} value={e.id}>
-                  {e.title}
+                  {e.title} · {e.start}
                 </option>
               ))}
             </select>
@@ -316,7 +325,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
             <button
               type="button"
               className="danger"
-              disabled={!!(children && !(isDomino ? moveTo : parentId))}
+              disabled={children > 0 && !removalTarget}
               onClick={() => finish(true)}
             >
               Remove

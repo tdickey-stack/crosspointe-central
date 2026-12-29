@@ -83,19 +83,17 @@ export function rescheduleMoves(calendar, item, parentOverride = '') {
   return moves;
 }
 
-// Demotion follows the current order, even after a saved draft has been reopened.
-// Leave the final Domino unassigned until the editor chooses a destination.
-export function demotionParent(calendar, item) {
-  if (!['key', 'admin'].includes(item.kind) || !item.start) return '';
-  const original = calendar.entries.find((e) => e.id === item.id);
-  if (original?.kind !== 'domino') return '';
+// Both deletion and demotion follow the calendar order. For the last
+// Domino, the editor must choose where any supporting entries go.
+export function nextDominoId(calendar, item) {
+  if (!item.start) return '';
   return dominoes(calendar).find((d) => d.id !== item.id && d.start > item.start)?.id || '';
 }
 
 export function changeEntry(calendar, item, { remove = false, moveTo = '', parentOverride = '' } = {}) {
   const previous = calendar.entries.find((e) => e.id === item.id);
   if (!remove && !item.parentId && previous?.kind === 'domino' && ['key', 'admin'].includes(item.kind)) {
-    const parentId = demotionParent(calendar, item);
+    const parentId = nextDominoId(calendar, item);
     if (!parentId) throw new Error('Choose a Domino date to receive this entry and its supporting items.');
     item = { ...item, parentId };
   }
@@ -104,7 +102,8 @@ export function changeEntry(calendar, item, { remove = false, moveTo = '', paren
     for (const key of keysForNewDomino(calendar, item)) moving.set(key.id, item.id);
     for (const { entry, to } of rescheduleMoves(calendar, item, parentOverride)) moving.set(entry.id, to.id);
   }
-  const destination = item.kind === 'domino' ? moveTo : item.parentId;
+  const destination =
+    remove && previous?.kind === 'domino' ? moveTo || nextDominoId(calendar, previous) : item.parentId;
   const entries = calendar.entries
     .filter((e) => !remove || e.id !== item.id)
     .map((e) => {

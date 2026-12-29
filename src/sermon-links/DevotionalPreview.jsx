@@ -78,7 +78,7 @@ function CentralPreview({plan,index,openDay}) {
           <CopyLink key={passage.code} url={passageUrl(passage.code)} label={passage.label}/>
         </div>;
       })}
-      <p>{day.body}</p>
+      {day.body?.trim() && <p>{day.body}</p>}
       {day.reflect && <><h4>Reflect</h4><p>{day.reflect}</p></>}
       {day.respond && <><h4>Respond</h4><p>{day.respond}</p></>}
       {day.links.map(({label,url},i)=>secureUrl(url) && <a key={i} href={url} target="_blank" rel="noopener noreferrer">{label || url} ↗</a>)}

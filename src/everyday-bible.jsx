@@ -227,7 +227,7 @@ function Plan({plan, plans, number, go, reader}) {
               <span><Icon name="book" /></span><strong>{ref.label}</strong><Icon name="right" />
             </RouteLink>)}
         </section>
-        <div className="dv-copy"><Text value={day.body} /></div>
+        {day.body?.trim() && <div className="dv-copy"><Text value={day.body} /></div>}
         <section className="dv-reflect"><h3 className="dv-label">Reflect</h3><Text value={day.reflect}/></section>
         <section className="dv-respond"><h3 className="dv-label">Respond</h3><Text value={day.respond}/></section>
         {day.links?.map(({label,url},i) => <a className="dv-extra" key={i} href={url}

@@ -15,6 +15,7 @@ const sample = {
   REPORTING_FACEBOOK_PAGE_ID: "104",
   REPORTING_INSTAGRAM_ACCOUNT_ID: "105",
   REPORTING_INSTAGRAM_TIME_ZONE: "Etc/UTC",
+  REPORTING_INSTAGRAM_LOGIN: "facebook",
   REPORTING_CLEARSTREAM_ACCOUNT_ID: "106",
   REPORTING_CLEARSTREAM_TIME_ZONE: "America/New_York",
 };
@@ -30,7 +31,7 @@ async function envFixture(t, initial) {
   return envFile;
 }
 
-test("copies only the ten allowed settings from the exact function and preserves explicit release values", async (t) => {
+test("copies only allowed settings from the exact function and preserves explicit release values", async (t) => {
   const original = '\uFEFFexport REPORTING_FACEBOOK_PAGE_ID=\r\nREPORTING_GA4_WEBSITE_PROPERTY_ID="111"\r\n' +
     '# untouched\r\nMULTILINE="first line\r\nREPORTING_CREATIVE_SHEET_ID=inside-a-quote"';
   const envFile = await envFixture(t, original);
@@ -43,7 +44,7 @@ test("copies only the ten allowed settings from the exact function and preserves
       REPORTING_CLEARSTREAM_API_KEY: privateValue, REPORTING_INSTAGRAM_ACCESS_TOKEN: privateValue,
       REPORTING_FACEBOOK_PAGE_ACCESS_TOKEN: privateValue, NON_REPORTING_CONFIG: privateValue});
   }};
-  assert.deepEqual(await prepareCreativeRelease({envFile, auth}), {firstDeploy: false, added: 8});
+  assert.deepEqual(await prepareCreativeRelease({envFile, auth}), {firstDeploy: false, added: 9});
   const saved = await readFile(envFile, "utf8");
   assert.ok(saved.startsWith(original + "\r\n"));
   assert.equal(saved.replaceAll("\r\n", "").includes("\n"), false);
@@ -75,6 +76,7 @@ test("rejects invalid inherited settings before writing any additions and allows
     ["REPORTING_GA4_CENTRAL_PROPERTY_ID", "123#comment"],
     ["REPORTING_YOUTUBE_CHANNEL_ID", "channel name"], ["REPORTING_YOUTUBE_CLIENT_ID", "123.example.net"],
     ["REPORTING_INSTAGRAM_TIME_ZONE", "Imaginary/Place"], ["REPORTING_CLEARSTREAM_ACCOUNT_ID", 5],
+    ["REPORTING_INSTAGRAM_LOGIN", "another.example"],
   ]) {
     const auth = {request: async () => metadata({...sample, [key]: value})};
     await assert.rejects(prepareCreativeRelease({envFile, auth}), {message: "Invalid deployed setting for " + key + "."});

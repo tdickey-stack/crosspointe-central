@@ -4,7 +4,7 @@ import {CopyLink,DevotionalPreview} from "./DevotionalPreview.jsx";
 import {PlanBrowser,PlanStatus,Publishing} from "./DevotionalPublishing.jsx";
 import {PlanStats} from "./PlanStats.jsx";
 import {browsePlans,duplicatePlan,editablePlan,liveTitle,maxDays,moveDay,newDay,newPlan,
-  planPath,planTitle,planUrl,queuedTitle,saveDevotional,scheduleInput} from "./devotionals.mjs";
+  nextPosition,nextReading,planPath,planTitle,planUrl,queuedTitle,saveDevotional,scheduleInput,seriesPosition} from "./devotionals.mjs";
 import {scheduledTime} from "./scheduled.mjs";
 
 function Outline({plan,go,section,canEdit,add}) {
@@ -77,6 +77,7 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
   const unsaved = changed || timeChanged;
   const isCurrent = !!plan.revision && currentId===plan.id;
   const disabled = !canEdit || !!busy;
+  const following = canEdit && plan.revision && !unsaved ? nextPosition(plan,plans) : null;
   useEffect(()=>{
     setEditing(unsaved);
     return ()=>setEditing(false);
@@ -85,7 +86,7 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
   function leave() {
     return !busy && (!unsaved || confirm("Discard unsaved changes to this devotional?"));
   }
-  function open(next) {
+  function open(next,fromSeries=false) {
     if (plan.revision && next.id===plan.id) {
       setBrowsing(false);
       return;
@@ -97,7 +98,9 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
     setManualSlug(false);
     setTime(scheduleInput(value.scheduledAt));
     setBrowsing(false);
-    setNotice(!value.revision && value.id ? {text:"Choose a title and save your copy. Linked posts were left out."} : null);
+    setNotice(!value.revision && value.id ? {text:fromSeries ?
+      "Started "+seriesPosition(value)+" with "+value.days.length+" blank days. Save a draft to keep it." :
+      "Copy created. Review the title and order before saving. Linked posts were left out."} : null);
     setSection("overview");
     setPreview("Central");
     window.scrollTo(0,0);
@@ -110,6 +113,7 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
     if ("button" in delta) setChannel("facebook");
   }
   function go(next) {
+    if (busy) return;
     setSection(next);
     setPreview(previewFor(next));
     setBrowsing(false);
@@ -173,7 +177,7 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
     <div className="read-heading reels-heading">
       <div>
         <h2>{plan.title || "Untitled devotional"}</h2>
-        <small>{plan.days.length}-day devotional</small>
+        <small>{[seriesPosition(plan),plan.subtitle,plan.days.length+"-day devotional"].filter(Boolean).join(" · ")}</small>
       </div>
       <PlanStatus {...{plan,currentId}}/>
       {plan.publishedAt && <div className="read-live-link">
@@ -186,7 +190,8 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
       <section className="panel reply-fields read-form" ref={formRef}>
         {section==="posts" ? <Posts {...{plan,plans,patch,request,setChannel,disabled}}/> :
           <fieldset disabled={disabled}>
-            {section==="overview" ? <Overview {...{plan,patch,go,manualSlug,setManualSlug}}/> :
+            {section==="overview" ? <Overview {...{plan,plans,patch,go,manualSlug,setManualSlug,request,setBusy,disabled,following}}
+              createNext={()=>open(nextReading(plan,plans,following),true)}/> :
               section==="publishing" ? <Publishing {...{plan,localTime,save,canEdit}}
                 lastRelease={upcoming[upcoming.length-1]?.scheduledAt} setLocalTime={value=>{setTime(value);setNotice(null);}}/> :
               section==="reply" ? <Reply {...{plan,patch,go}}/> :

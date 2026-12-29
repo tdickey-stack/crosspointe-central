@@ -2497,6 +2497,9 @@ export const centralSermonLinksApi = onRequest({
   secrets: [sermonPageToken, nextStepsClearstreamKey,
     youtubeClient, youtubeRefresh],
 }, createSermonLinksApi({
+  uploadArtwork: ({uid, dataUrl}) => uploadCentralArtwork({
+    admin, actor: {uid}, section: "devotionals", dataUrl,
+  }),
   uploads: sermonUploads,
   listAutomations: automatedWorkflows.list,
   latest: latestSermon,

@@ -1,8 +1,10 @@
+import {seriesKey, seriesPosition} from "../devotional-navigation.mjs";
 import {Temporal} from "temporal-polyfill";
 import {scheduledTime} from "./scheduled.mjs";
 import {parsePassage} from "../../functions/scripture.js";
 import {key} from "./domain.mjs";
 
+export {seriesPosition};
 export const maxDays = 90;
 export const maxPosts = 50;
 export const planPath = id => "/bible?devotional=" + encodeURIComponent(id);
@@ -14,22 +16,77 @@ export const newDay = () => ({
   id:crypto.randomUUID(),title:"",refs:[],body:"",reflect:"",respond:"",links:[],
 });
 export const newPlan = () => ({
-  id:"",title:"",description:"",artwork:"",days:[newDay()],posts:[],
+  id:"",title:"",subtitle:"",week:null,part:null,description:"",artwork:"",days:[newDay()],posts:[],
   reply:"Here’s the devotional you requested from CrossPointe Church.",button:"Start devotional",
   revision:0,hasDraft:false,publishedAt:"",scheduledAt:"",
 });
 
-// Copies get a new URL, new reader progress IDs and no social assignments.
-export function duplicatePlan({title,description,artwork,reply,button,days},plans) {
-  const name = ("Copy of "+(title || "devotional")).slice(0,160).trim();
-  const base = slug(name);
-  let id = base;
-  for (let i=2; plans.some(item=>item.id===id); i++) {
-    const suffix = "-"+i;
-    id = slug(base.slice(0,80-suffix.length))+suffix;
+// New links distinguish repeated titles. Once saved the plan ID stays fixed.
+export function suggestedId(plan, plans) {
+  const title = slug(plan.title);
+  if (!title) return "";
+  const position = slug(seriesPosition(plan));
+  const tail = position ? "-"+position : plan.subtitle ? "-"+slug(plan.subtitle) : "";
+  const buildId = suffix => {
+    const ending = (position ? tail : "")+suffix;
+    const stem = position ? title : title+tail;
+    return slug(stem.slice(0,80-ending.length))+ending;
+  };
+  const taken = new Set(plans.map(item=>item.id));
+  let id = buildId("");
+  for (let i=2; taken.has(id); i++) {
+    id = buildId("-"+i);
   }
-  return {...newPlan(),id,title:name,description,artwork,reply,button,
+  return id;
+}
+
+const edition = (plan,kind) => plan[kind+"Title"] ?
+  {title:plan[kind+"Title"],...plan[kind+"Series"]} : null;
+function positions(plans, plan) {
+  const key = seriesKey(plan);
+  return new Set(plans.flatMap(item=>[item,edition(item,"published"),edition(item,"scheduled")])
+    .filter(item=>item && seriesKey(item)===key).map(seriesPosition));
+}
+
+export function positionTaken(plans, plan) {
+  return !!seriesPosition(plan) && positions(plans.filter(p=>p.id!==plan.id),plan).has(seriesPosition(plan));
+}
+
+// Weekly series use two parts. Leave week empty for continuous numbering.
+export function nextPosition(plan,plans) {
+  if (!seriesPosition(plan) || !seriesKey(plan)) return null;
+  const occupied = positions(plans,plan);
+  let {week,part} = plan;
+  do {
+    if (!part) week++;
+    else if (week && part>=2) {week++;part=1;}
+    else part++;
+    if (week>999 || part>999) return null;
+  } while (occupied.has(seriesPosition({week,part})));
+  return {week,part};
+}
+
+// Only carry reusable presentation over. Each part has its own days,
+// replies, linked posts, release date, progress and URL.
+export function nextReading(plan,plans,position) {
+  const distance = position.part ? position.part-plan.part : position.week-plan.week;
+  const count = plan.days.length;
+  const days = count===3 || count===4 ? (distance%2 ? 7-count : count) :
+    position.part ? (position.part%2 ? 3 : 4) : count;
+  const next = {...newPlan(),...position,title:plan.title,artwork:plan.artwork,
+    subtitle:position.week && position.week===plan.week ? (plan.subtitle || "") : "",
+    days:Array.from({length:days},newDay)};
+  return {...next,id:suggestedId(next,plans)};
+}
+
+// Duplication keeps the written content but creates fresh progress IDs.
+export function duplicatePlan(plan,plans) {
+  const {title,description,artwork,reply,button,days,subtitle=""} = plan;
+  const position = nextPosition(plan,plans);
+  const name = position ? title : ("Copy of "+(title || "devotional")).slice(0,160).trim();
+  const copy = {...newPlan(),...position,title:name,subtitle,description,artwork,reply,button,
     days:days.map(day=>({...structuredClone(day),id:crypto.randomUUID()}))};
+  return {...copy,id:suggestedId(copy,plans)};
 }
 
 const zone = "America/Chicago";
@@ -54,21 +111,27 @@ export function scheduleInstant(localTime,now=Date.now()) {
   return new Date(date.epochMilliseconds).toISOString();
 }
 
-export const planTitle = plan => plan.title || plan.id || "Untitled devotional";
-export const liveTitle = plan => plan.publishedTitle || planTitle(plan);
-export const queuedTitle = plan => plan.scheduledTitle || planTitle(plan);
+export const planTitle = plan => [plan.title || plan.id || "Untitled devotional",
+  seriesPosition(plan),plan.subtitle].filter(Boolean).join(" · ");
+export const liveTitle = plan => planTitle(edition(plan,"published") || plan);
+export const queuedTitle = plan => planTitle(edition(plan,"scheduled") || plan);
 export const hasDraft = plan => plan.hasDraft || (!plan.scheduledAt && !plan.publishedAt);
 
-export function browsePlans(plans,filter="All",query="") {
+export function browsePlans(plans,filter="All",query="",bySeries=false) {
   const search = query.trim().toLowerCase();
   const group = plan => plan.scheduledAt ? "Scheduled" : hasDraft(plan) ? "Draft" : "Live";
   const order = ["Scheduled","Draft","Live"];
   return plans.filter(plan=>{
     const include = filter==="Draft" ? hasDraft(plan) : filter==="Live" ? plan.publishedAt :
       filter==="Scheduled" ? plan.scheduledAt : true;
-    return include && [plan.title,planUrl(plan.id),plan.publishedTitle,plan.scheduledTitle]
+    return include && [planTitle(plan),planUrl(plan.id),liveTitle(plan),queuedTitle(plan)]
       .some(part=>part?.toLowerCase().includes(search));
   }).sort((a,b)=>{
+    if (bySeries) {
+      const diff = seriesKey(a).localeCompare(seriesKey(b)) ||
+        (a.week || 0)-(b.week || 0) || (a.part || 0)-(b.part || 0);
+      if (diff) return diff;
+    }
     if (filter==="All" && group(a)!==group(b)) return order.indexOf(group(a))-order.indexOf(group(b));
     const category = filter==="All" ? group(a) : filter;
     const sortDate = category==="Scheduled" ? a.scheduledAt.localeCompare(b.scheduledAt) :
@@ -79,7 +142,7 @@ export function browsePlans(plans,filter="All",query="") {
 }
 
 export function editablePlan(plan) {
-  return {...plan, days:(plan.days.length ? plan.days : [newDay()]).map(day=>({...day,
+  return {subtitle:"",week:null,part:null,...plan, days:(plan.days.length ? plan.days : [newDay()]).map(day=>({...day,
     refs:day.refs.map(ref=>parsePassage(ref)?.label || ref),
   }))};
 }
@@ -142,8 +205,13 @@ export function planSubmission(plan,plans,publish) {
   if (!revision && saved) invalid("overview","This plan URL is taken. Choose another one.");
   if (revision && saved?.revision!==revision) invalid("overview","Reopen this plan to check the latest revision.");
   if (publish && !plan.title.trim()) invalid("overview","Name your devotional before scheduling or publishing.");
+  const subtitle = (plan.subtitle ?? "").trim();
+  if (subtitle.length>100 || /[\n\r\t]/.test(subtitle)) invalid("overview","Use a one-line subtitle of up to 100 characters.");
+  for (const n of [plan.week,plan.part]) {
+    if (n!=null && (!Number.isInteger(n) || n<1 || n>999)) invalid("overview","Enter a whole week or part number from 1 to 999.");
+  }
   const artwork = plan.artwork.trim();
-  if (artwork && !validArtwork(artwork)) invalid("overview","Use an HTTPS image URL for the cover.");
+  if (artwork && !validArtwork(artwork)) invalid("overview","Choose a new cover or remove the current one.");
   if (publish && !plan.days.length) invalid("overview","Add a day before scheduling or publishing.");
   const days = plan.days.map((day,i)=>{
     const error = message=>invalid("day-"+i,"Day "+(i+1)+" · "+message);
@@ -182,7 +250,8 @@ export function planSubmission(plan,plans,publish) {
   if (postRows(plans,plan,[]).some(row=>row.selected && row.owner)) {
     invalid("posts","A selected post is assigned to another plan. Uncheck it before saving.");
   }
-  return {id,revision,title:plan.title.trim(),description:plan.description.trim(),artwork,
+  return {id,revision,title:plan.title.trim(),subtitle,week:plan.week ?? null,part:plan.part ?? null,
+    description:plan.description.trim(),artwork,
     days,reply,button,posts:plan.posts};
 }
 

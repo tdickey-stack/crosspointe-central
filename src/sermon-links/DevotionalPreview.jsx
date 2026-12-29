@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {parsePassage} from "../../functions/scripture.js";
 import {socialExample} from "../../functions/conversations/social-link.js";
-import {passageUrl, planUrl, secureUrl, validArtwork} from "./devotionals.mjs";
+import {passageUrl, planUrl, secureUrl, seriesPosition, validArtwork} from "./devotionals.mjs";
 
 export function CopyLink({url,label}) {
   const [copied,setCopied] = useState(false);
@@ -59,8 +59,9 @@ function CentralPreview({plan,index,openDay}) {
       {validArtwork(plan.artwork) && <img key={plan.artwork} src={plan.artwork} alt="" referrerPolicy="no-referrer"
         onError={event=>{event.currentTarget.hidden=true;}}/>}
       <div>
-        <b>{plan.days.length}-day devotional</b>
+        <b>{[seriesPosition(plan),plan.days.length+"-day devotional"].filter(Boolean).join(" · ")}</b>
         <strong>{plan.title || "Your devotional"}</strong>
+        {plan.subtitle && <span className="read-subtitle">{plan.subtitle}</span>}
         <p>{plan.description}</p>
       </div>
     </div>

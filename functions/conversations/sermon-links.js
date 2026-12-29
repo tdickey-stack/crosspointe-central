@@ -186,7 +186,7 @@ async function save({db, body, uid, userRef, env, reels, verify, now,
 export function createSermonLinksApi({
   db, verifyToken, pageToken, env = process.env,
   catalog = loadReels, postCatalog = loadPosts, videos = pickerVideos,
-  upcomingCatalog = loadUpcomingReels,
+  upcomingCatalog = loadUpcomingReels, uploadArtwork,
   verify: check = verifyVideo, latest, listAutomations, uploads, now = Date.now,
 }) {
   const verify = async (id) => {
@@ -296,6 +296,17 @@ export function createSermonLinksApi({
       }
       if (!canEdit) {
         throw new InputError(403, "You need Keyword Manager edit access.");
+      }
+      if (body?.action === "uploadDevotionalArtwork") {
+        try {
+          const {imageUrl} = await uploadArtwork({uid, dataUrl: body.dataUrl});
+          return res.json({imageUrl});
+        } catch (error) {
+          if (error?.code === "invalid-payload") {
+            throw new InputError(400, error.message);
+          }
+          throw new InputError(503, "Couldn’t store the cover. Try again.");
+        }
       }
       if (body?.action === "saveDevotional") {
         return res.json(await saveDevotional({

@@ -5,7 +5,7 @@ import {ScriptureReader, PassageReader, PassageTranslation,
   mountYouVersionReader as mountStudy} from "./youversion-reader.jsx";
 import {parsePassage} from "../functions/scripture.js";
 import {libraryURL, planURL, passageURL, readBibleRoute, readProgress,
-  saveProgress} from "./devotional-navigation.mjs";
+  saveProgress, seriesKey, seriesPosition} from "./devotional-navigation.mjs";
 import "./everyday-bible.css";
 
 const paths = {
@@ -39,7 +39,8 @@ function Share({href, title}) {
     }
   }
   return <div className="dv-share">
-    <button type="button" className="dv-text" onClick={share} aria-live="polite">
+    <button type="button" className="dv-text" onClick={share} aria-live="polite"
+      aria-label={message || "Share " + title}>
       <Icon name="share" />{message || "Share"}
     </button>
     {fallback && <input type="text" aria-label="Copy link" readOnly value={fallback}
@@ -64,13 +65,35 @@ function invite(plan) {
   return {label: complete ? "Read again" : (last >= 0 || done.length) ? "Continue" : "Start reading",
     href: planURL(plan.id, resume + 1), done};
 }
+function readingName(plan) {
+  return [plan.title, seriesPosition(plan), plan.subtitle].filter(Boolean).join(" · ");
+}
+function groupKey(plan) {
+  return seriesPosition(plan) ? "series:" + seriesKey(plan) : plan.id;
+}
+function readingOrder(a, b) {
+  return (a.week || 0) - (b.week || 0) || (a.part || 0) - (b.part || 0);
+}
+function readingGroups(plans) {
+  // Keep the catalog's release order between groups. Only numbered readings belong together.
+  const groups = new Map();
+  for (const plan of plans) {
+    const key = groupKey(plan);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(plan);
+  }
+  for (const group of groups.values()) group.sort(readingOrder);
+  return groups;
+}
 function Cover({plan, go, feature = false}) {
   const {label, href, done} = invite(plan);
+  const position = seriesPosition(plan) || (feature && "This week");
   return <div className={"dv-cover" + (plan.title.length > 13 ? " dv-long" : "")}>
     <Art plan={plan} />
     <div className="dv-cover-copy">
-      <span className="dv-kicker">{feature ? "This week · " : ""}{plan.days.length}-day devotional</span>
+      <span className="dv-kicker">{position && position + " · "}{plan.days.length}-day devotional</span>
       <h2>{plan.title}</h2>
+      {plan.subtitle && <strong className="dv-subtitle">{plan.subtitle}</strong>}
       {plan.description && <p>{plan.description}</p>}
       {feature && <RouteLink go={go} href={href} className="dv-start">
         {label}<Icon name="arrow" />
@@ -81,29 +104,58 @@ function Cover({plan, go, feature = false}) {
 }
 function Feature({plan, go}) {
   const {label, href} = invite(plan);
+  const position = seriesPosition(plan);
   return <RouteLink go={go} href={href} className="dv-feature">
     <span className="dv-thumb"><Art plan={plan} /></span>
-    <span className="dv-feature-name"><small>This week’s devotional</small><strong>{plan.title}</strong></span>
+    <span className="dv-feature-name">
+      <small>{position ? position + " · " + plan.days.length + "-day devotional" : "This week’s devotional"}</small>
+      <strong>{plan.title}</strong>
+      {plan.subtitle && <span className="dv-subtitle">{plan.subtitle}</span>}
+    </span>
     <span className="dv-feature-cta">{label}<Icon name="right" /></span>
   </RouteLink>;
 }
+function PlanRow({plan, go, grouped, current}) {
+  const {label, href, done} = invite(plan);
+  const position = seriesPosition(plan);
+  return <RouteLink className="dv-old" href={href} go={go}>
+    {!grouped && <span className="dv-thumb"><Art plan={plan} /></span>}
+    <span className="dv-row-name">
+      {!grouped && <strong>{plan.title}</strong>}
+      {position && <span className="dv-position">
+        {grouped && <span className="dv-sr">{plan.title} · </span>}{position}
+        {current && <span className="dv-current">Current</span>}
+      </span>}
+      {plan.subtitle && <span className="dv-subtitle">{plan.subtitle}</span>}
+      <small>{new Date(plan.publishedAt).toLocaleDateString("en-US", {
+        month:"short",day:"numeric",year:"numeric",timeZone:"America/Chicago",
+      })} · {done.length} of {plan.days.length} days complete</small>
+    </span>
+    <span className="dv-feature-cta">{label}<Icon name="right" /></span>
+  </RouteLink>;
+}
+function Series({plans, go, currentId}) {
+  return <div className="dv-series">
+    {plans.map(plan => <PlanRow key={plan.id} plan={plan} go={go} grouped current={plan.id === currentId}/>)}
+  </div>;
+}
 function Library({catalog, go}) {
+  const groups = readingGroups(catalog.plans);
+  const current = groups.get(groupKey(catalog.current));
+  groups.delete(groupKey(catalog.current));
   return <>
     <Cover plan={catalog.current} go={go} feature />
-    {catalog.plans.length > 1 && <section className="dv-archive">
+    {current.length > 1 && <section className="dv-archive">
+      <h2>In this series</h2>
+      <Series plans={current} go={go} currentId={catalog.current.id} />
+    </section>}
+    {groups.size > 0 && <section className="dv-archive">
       <h2>Previous devotionals</h2>
-      {catalog.plans.filter(p => p.id !== catalog.current.id).map(plan => {
-        const {label, href, done} = invite(plan);
-        return <RouteLink className="dv-old" href={href} go={go} key={plan.id}>
-          <span className="dv-thumb"><Art plan={plan} /></span>
-          <span><strong>{plan.title}</strong>
-            <small>{new Date(plan.publishedAt).toLocaleDateString("en-US", {
-              month:"short",day:"numeric",year:"numeric",timeZone:"America/Chicago",
-            })} · {done.length} of {plan.days.length} days complete</small>
-          </span>
-          <span className="dv-feature-cta">{label}<Icon name="right" /></span>
-        </RouteLink>;
-      })}
+      {Array.from(groups, ([key, plans]) => plans.length > 1 ?
+        <section key={key}>
+          <h3>{plans[0].title}</h3>
+          <Series plans={plans} go={go} />
+        </section> : <PlanRow key={key} plan={plans[0]} go={go} />)}
     </section>}
   </>;
 }
@@ -111,12 +163,13 @@ function Library({catalog, go}) {
 function Text({value}) {
   return value.split(/\n\s*\n/).map((paragraph,i) => <p key={i}>{paragraph}</p>);
 }
-function Plan({plan, number, go, reader}) {
+function Plan({plan, plans, number, go, reader}) {
   const [done, setDone] = useState(() => readProgress(plan).done);
   const index = number - 1;
   const day = plan.days[index];
   const marked = done.includes(day.id);
   const complete = done.length === plan.days.length;
+  const following = complete && readingGroups(plans).get(groupKey(plan)).find(p => readingOrder(p, plan) > 0);
   const nextIndex = plan.days.findIndex((item, i) => i > index && !done.includes(item.id));
   const next = nextIndex < 0 ? plan.days.findIndex(d => !done.includes(d.id)) : nextIndex;
   const dayList = useRef(null);
@@ -146,7 +199,7 @@ function Plan({plan, number, go, reader}) {
       <RouteLink href={libraryURL} className="dv-text" go={go}><Icon name="back" />All devotionals</RouteLink>
       <button type="button" className="dv-text dv-size" aria-label="Larger text" aria-pressed={large}
         onClick={() => setLarge(!large)}>Aa</button>
-      <Share href={planURL(plan.id)} title={plan.title} />
+      <Share href={planURL(plan.id)} title={readingName(plan)} />
     </div>
     <Cover plan={plan} go={go} />
     <div className="dv-layout">
@@ -194,9 +247,14 @@ function Plan({plan, number, go, reader}) {
           </button>}
         </div>
         {complete && <div className="dv-complete" role="status">
-          <strong>You finished {plan.title}!</strong>
+          <strong>You finished {readingName(plan)}!</strong>
           <p>What’s one thing you want to keep doing this week?</p>
-          <RouteLink href={libraryURL} className="dv-text" go={go}>Explore devotionals <Icon name="arrow" /></RouteLink>
+          {following ?
+            <RouteLink href={invite(following).href} className="dv-text" go={go}>
+              Next in this series · {[seriesPosition(following), following.subtitle].filter(Boolean).join(" · ")}
+              <Icon name="arrow" />
+            </RouteLink> :
+            <RouteLink href={libraryURL} className="dv-text" go={go}>Explore devotionals <Icon name="arrow" /></RouteLink>}
         </div>}
         <small className="dv-foot">Progress is saved on this device. Central counts starts and completed days without your name.</small>
       </article>
@@ -324,7 +382,7 @@ export function EverydayBible({initialCatalog = null, ...props}) {
       </div>}
       {screen === "library" && catalog && (catalog.current ? <Library catalog={catalog} go={go} /> :
         <div className="dv-paper" role="status">No devotionals are available yet. <RouteLink go={go} href="/bible" className="dv-text">Open the Bible</RouteLink></div>)}
-      {isPlan && plan && !missing && <Plan key={plan.id} {...{go,plan,reader}} number={day} />}
+      {isPlan && plan && !missing && <Plan key={plan.id} {...{go,plan,reader}} plans={catalog.plans} number={day} />}
     </div>
   </div>;
 }

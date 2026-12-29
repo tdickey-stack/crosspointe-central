@@ -103,6 +103,23 @@ test("converts JPEG, PNG and WebP to bounded, oriented WebP", async () => {
   assert.equal(new Set(writes.map(({path}) => path)).size, fixtures.length);
 });
 
+test("stores full-size devotional covers separately from other artwork",
+    async () => {
+      const {admin, writes} = stubStorage();
+      const {imageUrl} = await uploadCentralArtwork({
+        admin, actor: ACTOR, section: "devotionals",
+        dataUrl: dataUrl(await image(2056, 765).png().toBuffer()),
+      });
+      assert.equal(writes.length, 1);
+      const {width, height, format} = await sharp(writes[0].bytes).metadata();
+      assert.deepEqual([width, height, format], [2056, 765, "webp"]);
+      assert.match(writes[0].path, /^central-artwork\/devotionals\//);
+      assert.ok(isCentralArtworkUrl(imageUrl, "devotionals", BUCKET));
+      for (const section of ["thisSunday", "hubSettings"]) {
+        assert.equal(isCentralArtworkUrl(imageUrl, section, BUCKET), false);
+      }
+    });
+
 test("rejects malformed and oversize uploads", async () => {
   const {admin, writes} = stubStorage();
   const png = await image(12, 8).png().toBuffer();

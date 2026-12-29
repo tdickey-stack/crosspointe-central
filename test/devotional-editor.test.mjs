@@ -32,7 +32,7 @@ function component(name,react=React,imports={}) {
   new Function("module","require",code)(module,id=>modules[id]);
   return module.exports;
 }
-const fields = component("DevotionalFields");
+const fields = component("DevotionalFields",React,{"./DevotionalArtwork.jsx":component("DevotionalArtwork")});
 const preview = component("DevotionalPreview");
 const publishing = component("DevotionalPublishing");
 const {PlanEditor} = component("Devotionals",React,{"./DevotionalFields.jsx":fields,"./DevotionalPreview.jsx":preview,
@@ -352,4 +352,86 @@ test("participation uses all starts as denominator and distinguishes zero from n
   const empty = render(CompletionSummary,{stats:{started:0,participating:0,completed:0,days:[]}});
   assert.match(empty,/No starts/);
   assert.doesNotMatch(empty,/NaN|Infinity|%/);
+});
+
+test("series ordering separates a repeated title from the theme, day count and reading order",()=>{
+  const plan = {...current,week:1,part:1,subtitle:"A costly choice"};
+  const second = {...plan,part:2,id:"unashamed-week-1-part-2"};
+  const later = {...plan,week:12,id:"unashamed-week-12-part-1"};
+  const week2 = {...plan,week:2,id:"unashamed-week-2-part-1"};
+  const plans = [later,second,week2,plan];
+  assert.deepEqual(editor.browsePlans(plans,"All","",true).map(p=>p.id),
+    [plan.id,second.id,week2.id,later.id]);
+  assert.equal(editor.browsePlans(plans,"All","WEEK 1 · PART 2").length,1);
+  assert.equal(editor.browsePlans(plans,"All","COSTLY").length,4);
+  const html = render(PlanEditor,{catalog:{plans,currentId:plan.id,canEdit:true}});
+  assert.match(html,/Week 1 · Part 1 · A costly choice/);
+  assert.match(html,/Subtitle.*Week.*Part.*Plan URL slug/s);
+  assert.match(html,/Start Week 2 · Part 2 with blank days/);
+  assert.match(html,/Replace image/);
+  assert.match(html,/2056 × 765 px/);
+  assert.doesNotMatch(html,/Cover image URL/);
+  assert.match(html,/Week 1 · Part 1 · 3-day devotional.*Unashamed.*A costly choice/s);
+  const draft = {...plan,subtitle:"Revised",publishedTitle:"Unashamed",publishedSeries:{week:1,part:2,subtitle:"Original"}};
+  assert.equal(editor.liveTitle(draft),"Unashamed · Week 1 · Part 2 · Original");
+  assert.equal(editor.planTitle(draft),"Unashamed · Week 1 · Part 1 · Revised");
+});
+
+test("next reading alternates 3 and 4 blank days with separate progress and post links",()=>{
+  const plan = {...current, week:1,part:1,subtitle:"A costly choice"};
+  const next = editor.nextReading(plan,[plan],editor.nextPosition(plan,[plan]));
+  assert.equal(next.title,"Unashamed");
+  assert.equal(next.artwork,current.artwork);
+  assert.equal(next.subtitle,plan.subtitle);
+  assert.equal(next.id,"unashamed-week-1-part-2");
+  assert.equal(next.days.length,4);
+  assert.ok(next.days.every(day=>!day.title && !day.refs.length && !plan.days.some(d=>d.id===day.id)));
+  assert.equal(new Set(next.days.map(day=>day.id)).size,4);
+  assert.deepEqual(next.posts,[]);
+  assert.equal(next.revision,0);
+  assert.equal(next.publishedAt,"");
+  assert.equal(next.scheduledAt,"");
+  const week = editor.nextReading(next,[plan,next],editor.nextPosition(next,[plan,next]));
+  assert.equal(week.days.length,3);
+  assert.equal(week.subtitle,"");
+  assert.equal(week.id,"unashamed-week-2-part-1");
+  assert.equal(editor.duplicatePlan(plan,[plan,next]).id,week.id);
+  assert.equal(editor.suggestedId({...week,title:"L".repeat(160)},[]).length,80);
+  assert.equal(editor.suggestedId(next,[next]),"unashamed-week-1-part-2-2");
+  assert.ok(editor.positionTaken([plan],{...plan,title:" UNASHAMED ",id:"another"}));
+  assert.ok(!editor.positionTaken([plan],plan));
+});
+
+test("continuous parts, simple subtitles and standalone titles do not require week numbers",()=>{
+  const plan = {...next,title:"Unashamed",part:9,subtitle:"Courage"};
+  assert.equal(editor.seriesPosition(editor.nextPosition(plan,[])),"Part 10");
+  assert.equal(editor.suggestedId(plan,[]),"unashamed-part-9");
+  assert.equal(editor.suggestedId({...plan,part:null},[]),"unashamed-courage");
+  const payload = planSubmission(plan,[current],true);
+  assert.equal(payload.week,null);
+  assert.equal(payload.part,9);
+  assert.equal(payload.subtitle,"Courage");
+  assert.equal(payload.id,plan.id);
+  for (const bad of [{week:0},{part:-2},{part:1.2},{week:1000},{subtitle:"x".repeat(101)}]) {
+    assert.throws(()=>planSubmission({...plan,...bad},[current],false),error=>error.section==="overview");
+  }
+  assert.equal(editor.nextPosition({...plan,part:999},[]),null);
+});
+
+test("suggested order accounts for queued editions and skips a filled slot without reversing the cadence",()=>{
+  const plan = {...current,part:1,week:1,scheduledTitle:current.title,scheduledSeries:{week:1,part:2}};
+  assert.deepEqual(editor.nextPosition(plan,[plan]),{week:2,part:1});
+  assert.ok(!editor.positionTaken([plan],plan));
+  assert.ok(editor.positionTaken([{...plan,part:null}],{...plan,id:"other",part:null}));
+  const numbered = {...current,part:1,week:null};
+  const later = {...numbered,id:"two",part:2};
+  const position = editor.nextPosition(numbered,[numbered,later]);
+  assert.equal(position.part,3);
+  assert.equal(editor.nextReading(numbered,[numbered,later],position).days.length,3);
+  const long = {...plan,title:"a".repeat(100)};
+  const firstId = editor.suggestedId(long,[]);
+  const copyId = editor.suggestedId(long,[{id:firstId}]);
+  assert.equal(copyId.length,80);
+  assert.match(copyId,/-week-1-part-1-2$/);
+  assert.notEqual(copyId,editor.suggestedId({...long,part:2},[]));
 });

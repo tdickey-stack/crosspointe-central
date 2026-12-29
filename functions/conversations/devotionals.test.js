@@ -701,3 +701,57 @@ test("a stale editor cannot move or withdraw an already released schedule",
       }
       assert.equal((await publicList()).plans[0].title, "Just released");
     });
+
+test("weekly series metadata follows each exact publication snapshot",
+    async () => {
+      const {change, state, publicList, workflow} = fixture();
+      const plan = {...other, title: "Unashamed", subtitle: "Speak up",
+        week: 1, part: 1, posts: [facebook]};
+      const first = await change(plan, "publish");
+      const cover = "https://firebasestorage.googleapis.com/v0/b/example/o/" +
+        "central-artwork%2Fdevotionals%2Fexample.webp?alt=media&token=test";
+      const second = await change({...plan, part: 2, id: "unashamed-week-1-2",
+        artwork: cover, posts: [instagram]}, "schedule", iso(clock + 2000));
+      const draft = await change({...second.plan, subtitle: "Private edit",
+        week: 2, part: 1, artwork: ""}, "draft");
+      assert.deepEqual(draft.plan.scheduledSeries,
+          {week: 1, part: 2, subtitle: "Speak up"});
+      assert.equal(draft.plan.week, 2);
+      const before = await publicList();
+      assert.equal(before.plans.length, 1);
+      assert.equal(before.plans[0].subtitle, "Speak up");
+      assert.equal(before.plans[0].week, 1);
+      assert.equal(before.plans[0].part, 1);
+      assert.equal((await workflow()).planId, first.plan.id);
+      state.time += 2000;
+      const after = await publicList();
+      assert.deepEqual(after.plans.map((p) => p.part), [2, 1]);
+      assert.equal(after.plans[0].artwork, cover);
+      assert.doesNotMatch(JSON.stringify(after),
+          /Private edit|scheduledSeries/);
+      assert.equal((await workflow()).planId, second.plan.id);
+      assert.equal((await workflow(facebook)).planId, first.plan.id);
+      assert.equal((await workflow(instagram)).planId, second.plan.id);
+    });
+
+test("ordering is optional and rejects malformed numbers or subtitles",
+    async () => {
+      const {change, publicList} = fixture();
+      for (const key of ["week", "part"]) {
+        for (const value of [0, 1.2, 1000, -1, "1", true, {}]) {
+          await change({...other, [key]: value}, "draft", undefined, 400);
+        }
+      }
+      for (const subtitle of ["x".repeat(101), "a\nb", 4]) {
+        await change({...other, subtitle}, "draft", undefined, 400);
+      }
+      const solo = await change({...other, part: 12, subtitle: "  Bold  "},
+          "publish");
+      assert.equal(solo.plan.subtitle, "Bold");
+      assert.equal(solo.plan.part, 12);
+      assert.equal("week" in solo.plan, false);
+      await change({...solo.plan, subtitle: "", part: null}, "publish");
+      const [published] = (await publicList()).plans;
+      assert.equal("part" in published, false);
+      assert.equal("subtitle" in published, false);
+    });

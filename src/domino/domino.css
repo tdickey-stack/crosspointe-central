@@ -292,7 +292,13 @@ article {
   font-size: 10px;
   margin-bottom: 1px;
 }
-.goal button,
+.date-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin: 6px 0 0 -6px;
+}
+
 .keys > button,
 .add {
   margin: 6px auto 0 -6px;

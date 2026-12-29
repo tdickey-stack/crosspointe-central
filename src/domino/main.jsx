@@ -12,6 +12,7 @@ const icons = {
   undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',
   pen: 'M14 5l5 5M4 20l4-1L21 6a2 2 0 0 0-3-3L5 16z',
   print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
+  down: 'M12 4v16m-7-7 7 7 7-7',
   up: 'M12 20V4m-7 7 7-7 7 7',
   plus: 'M12 5v14M5 12h14',
 };
@@ -116,10 +117,23 @@ function Calendar({ calendar, today, edit, open }) {
               <h2>{d.title}</h2>
               {d.notes && <p>{d.notes}</p>}
               {edit && (
-                <button className="link" onClick={() => entry(d)} aria-label={'Edit ' + d.title}>
-                  <Icon name="pen" />
-                  Edit date
-                </button>
+                <div className="date-actions">
+                  <button className="link" onClick={() => entry(d)} aria-label={'Edit ' + d.title}>
+                    <Icon name="pen" />
+                    Edit date
+                  </button>
+                  {dates.length > 1 && (
+                    <button
+                      className="link"
+                      onClick={() => open({ initial: d, demote: true })}
+                      aria-label={'Demote ' + d.title + ' to key date'}
+                      title="Demote to key date"
+                    >
+                      <Icon name="down" />
+                      Demote
+                    </button>
+                  )}
+                </div>
               )}
             </div>
             <div className="keys">

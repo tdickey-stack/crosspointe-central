@@ -45,8 +45,22 @@ export function promotionKeys(calendar, item) {
   );
 }
 
+// Demotion follows the current order, even after a saved draft has been reopened.
+// Leave the final Domino unassigned until the editor chooses a destination.
+export function demotionParent(calendar, item) {
+  if (!['key', 'admin'].includes(item.kind) || !item.start) return '';
+  const original = calendar.entries.find((e) => e.id === item.id);
+  if (original?.kind !== 'domino') return '';
+  return dominoes(calendar).find((d) => d.id !== item.id && d.start > item.start)?.id || '';
+}
+
 export function changeEntry(calendar, item, { remove = false, moveTo = '' } = {}) {
   const previous = calendar.entries.find((e) => e.id === item.id);
+  if (!remove && !item.parentId && previous?.kind === 'domino' && ['key', 'admin'].includes(item.kind)) {
+    const parentId = demotionParent(calendar, item);
+    if (!parentId) throw new Error('Choose a Domino date to receive this entry and its supporting items.');
+    item = { ...item, parentId };
+  }
   const moving = new Set(remove ? [] : promotionKeys(calendar, item).map((e) => e.id));
   const destination = item.kind === 'domino' ? moveTo : item.parentId;
   const entries = calendar.entries

@@ -104,6 +104,28 @@ test('first and consecutive promotions use the nearest previous Domino as their 
   assert.equal(find(second, 'early').parentId, 'first');
 });
 
+test('demoting Identify after reopening a draft restores the entire Camps group and its schedule', () => {
+  const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  const reopened = JSON.parse(JSON.stringify(promoted));
+  const demoted = changeEntry(reopened, { ...find(reopened, 'identify'), kind: 'key' });
+  assert.deepEqual(demoted, SEED);
+  assert.deepEqual(reopened, promoted);
+});
+
+test('demotion follows the next start date, keeps notes, and respects an explicit group', () => {
+  const missions = find(SEED, 'missions-month');
+  const moved = changeEntry(SEED, { ...missions, kind: 'admin' });
+  assert.equal(find(moved, missions.id).parentId, 'christmas');
+  assert.equal(find(moved, 'missions-fundraisers-note').parentId, 'christmas');
+  const manual = changeEntry(SEED, { ...missions, kind: 'key', parentId: 'camps' });
+  assert.equal(find(manual, missions.id).parentId, 'camps');
+  assert.equal(find(manual, 'missions-fundraisers-note').parentId, 'camps');
+  const christmas = { ...find(SEED, 'christmas'), kind: 'key' };
+  assert.throws(() => changeEntry(SEED, christmas), /Choose a Domino/);
+  const assigned = changeEntry(SEED, { ...christmas, parentId: 'missions-month' });
+  assert.equal(find(assigned, 'starting-pointe-cycle-2').parentId, 'missions-month');
+});
+
 test('demotion or removal never orphans key dates or notes', () => {
   const item = find(SEED, 'missions-month');
   assert.throws(() => changeEntry(SEED, item, { remove: true }), /Assign every key/);

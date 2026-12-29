@@ -8,6 +8,8 @@ import {
   fromAnnual,
   changeEntry,
   promotionKeys,
+  demotionParent,
+  sorted,
 } from './domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 
@@ -59,18 +61,26 @@ function Range({ value, set, year, domino = false }) {
   );
 }
 
-export function EditDialog({ calendar, initial, promote, planning, close, apply }) {
-  const [value, update] = useState(promote ? { ...initial, kind: 'domino', parentId: '' } : initial);
+export function EditDialog({ calendar, initial, promote, demote, planning, close, apply }) {
+  const [value, update] = useState(() => {
+    if (promote) return { ...initial, kind: 'domino', parentId: '' };
+    if (demote) return { ...initial, kind: 'key' };
+    return initial;
+  });
   const [moveTo, setMove] = useState('');
   const [error, setError] = useState('');
   const set = (patch) => update({ ...value, ...patch });
   const existing = (planning ? calendar.schedule : calendar.entries).find((e) => e.id === initial.id);
   const parents = dominoes(calendar).filter((e) => e.id !== value.id);
-  const children = !planning && calendar.entries.filter((e) => e.parentId === value.id).length;
+  const supporting = planning ? [] : calendar.entries.filter((e) => e.parentId === value.id);
+  const children = supporting.length;
   const linkedEntry = planning && calendar.entries.find((e) => e.id === initial.entryId);
   const linked = !planning && calendar.schedule.some((row) => row.entryId === value.id);
   const isDomino = value.kind === 'domino';
-  const moving = promotionKeys(calendar, value);
+  const demoting = initial.kind === 'domino' && ['key', 'admin'].includes(value.kind);
+  const parentId = value.parentId || (demoting ? demotionParent(calendar, value) : '');
+  const target = parents.find((d) => d.id === parentId);
+  const moving = demoting ? sorted([...supporting, value]) : promotionKeys(calendar, value);
   function finish(remove) {
     setError('');
     try {
@@ -90,12 +100,12 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
           ...value,
           title: value.title.trim(),
           notes: value.notes.trim(),
-          parentId: isDomino ? '' : value.parentId,
+          parentId: isDomino ? '' : parentId,
           ...(value.kind === 'note' ? { start: '', end: '' } : {}),
         };
         next = changeEntry(calendar, remove ? initial : entry, {
           remove,
-          moveTo: isDomino ? moveTo : value.parentId,
+          moveTo: isDomino ? moveTo : parentId,
         });
       }
       validateCalendar(next, calendar.year);
@@ -118,9 +128,11 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
   return (
     <Dialog
       title={
-        promote
-          ? 'Promote to Domino date'
-          : (existing ? 'Edit ' : 'Add ') + (planning ? 'planning item' : 'calendar entry')
+        demote
+          ? 'Demote to key date'
+          : promote
+            ? 'Promote to Domino date'
+            : (existing ? 'Edit ' : 'Add ') + (planning ? 'planning item' : 'calendar entry')
       }
       close={close}
     >
@@ -130,55 +142,65 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
           finish(false);
         }}
       >
-        {planning ? (
-          <label>
-            Event
-            <input
-              required
-              maxLength="200"
-              value={value.event}
-              onChange={(e) => set({ event: e.target.value })}
-            />
-          </label>
-        ) : (
-          <label>
-            Entry type
-            <select value={value.kind} onChange={(e) => set({ kind: e.target.value })}>
-              <option value="domino">Domino date</option>
-              <option value="key" disabled={!parents.length}>
-                Key date
-              </option>
-              <option value="admin" disabled={!parents.length}>
-                Admin key date
-              </option>
-              <option value="note" disabled={!parents.length || linked}>
-                Admin note
-              </option>
-            </select>
-          </label>
-        )}
-        <label>
-          {planning ? 'Scheduled item' : 'Title'}
-          <input
-            required
-            maxLength="200"
-            value={value.title}
-            onChange={(e) => set({ title: e.target.value })}
-          />
-        </label>
-        {value.kind !== 'note' && (
-          <Range
-            value={value}
-            set={set}
-            year={calendar.year}
-            domino={isDomino || linkedEntry?.kind === 'domino'}
-          />
+        {!demote && (
+          <>
+            {planning ? (
+              <label>
+                Event
+                <input
+                  required
+                  maxLength="200"
+                  value={value.event}
+                  onChange={(e) => set({ event: e.target.value })}
+                />
+              </label>
+            ) : (
+              <label>
+                Entry type
+                <select value={value.kind} onChange={(e) => set({ kind: e.target.value })}>
+                  <option value="domino">Domino date</option>
+                  <option value="key" disabled={!parents.length}>
+                    Key date
+                  </option>
+                  <option value="admin" disabled={!parents.length}>
+                    Admin key date
+                  </option>
+                  <option value="note" disabled={!parents.length || linked}>
+                    Admin note
+                  </option>
+                </select>
+              </label>
+            )}
+            <label>
+              {planning ? 'Scheduled item' : 'Title'}
+              <input
+                required
+                maxLength="200"
+                value={value.title}
+                onChange={(e) => set({ title: e.target.value })}
+              />
+            </label>
+            {value.kind !== 'note' && (
+              <Range
+                value={value}
+                set={set}
+                year={calendar.year}
+                domino={isDomino || linkedEntry?.kind === 'domino'}
+              />
+            )}
+          </>
         )}
         {!planning && !isDomino && (
           <label>
-            {children ? 'Move this entry and its supporting items to' : 'Group under'}
-            <select required value={value.parentId} onChange={(e) => set({ parentId: e.target.value })}>
-              <option value="">Choose a Domino date</option>
+            {demote
+              ? 'Move “' + initial.title + '” to'
+              : children
+                ? 'Move this entry and its supporting items to'
+                : 'Group under'}
+            <select required value={parentId} onChange={(e) => set({ parentId: e.target.value })}>
+              <option disabled value="">
+                Choose a Domino date
+              </option>
               {parents.map((e) => (
                 <option key={e.id} value={e.id}>
                   {e.title} · {e.start}
@@ -187,7 +209,8 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
             </select>
           </label>
         )}
-        {!planning && (
+        {demoting && !parentId && <p>There’s no later Domino date. Choose where to move this group.</p>}
+        {!planning && !demote && (
           <label>
             Notes <small>Optional</small>
             <textarea
@@ -201,19 +224,33 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
         {moving.length > 0 && (
           <section className="moving" aria-live="polite">
             <strong>
-              {moving.length} key {moving.length === 1 ? 'date' : 'dates'} will move under{' '}
-              {value.title.trim() || 'this Domino'}
+              {demoting ? (
+                target ? (
+                  'Moving to ' + target.title
+                ) : (
+                  'Moving together'
+                )
+              ) : (
+                <>
+                  {moving.length} key {moving.length === 1 ? 'date' : 'dates'} will move under{' '}
+                  {value.title.trim() || 'this Domino'}
+                </>
+              )}
             </strong>
             <ul>
               {moving.map((entry) => (
                 <li key={entry.id}>
-                  <time dateTime={entry.start}>
-                    {new Date(entry.start).toLocaleDateString('en-US', {
-                      timeZone: 'UTC',
-                      month: 'short',
-                      day: 'numeric',
-                    })}
-                  </time>
+                  {entry.start ? (
+                    <time dateTime={entry.start}>
+                      {new Date(entry.start).toLocaleDateString('en-US', {
+                        timeZone: 'UTC',
+                        month: 'short',
+                        day: 'numeric',
+                      })}
+                    </time>
+                  ) : (
+                    <span>{entry.kind === 'note' ? 'Note' : 'Date'}</span>
+                  )}
                   <span>{entry.title}</span>
                 </li>
               ))}
@@ -226,7 +263,7 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
             row leaves the calendar entry in place.
           </p>
         )}
-        {linked && (
+        {linked && !demote && (
           <p>The linked schedule date will move with this entry. Check other planning dates separately.</p>
         )}
         {isDomino && children > 0 && parents.length > 0 && (
@@ -250,11 +287,11 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
         )}
         {error && <p role="alert">{error}</p>}
         <div className="actions">
-          {existing && !promote && (
+          {existing && !promote && !demote && (
             <button
               type="button"
               className="danger"
-              disabled={!!(children && !(isDomino ? moveTo : value.parentId))}
+              disabled={!!(children && !(isDomino ? moveTo : parentId))}
               onClick={() => finish(true)}
             >
               Remove
@@ -263,7 +300,9 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
           <button type="button" onClick={close}>
             Cancel
           </button>
-          <button className="primary">{promote && isDomino ? 'Promote date' : 'Apply changes'}</button>
+          <button className="primary">
+            {demote ? 'Demote date' : promote && isDomino ? 'Promote date' : 'Apply changes'}
+          </button>
         </div>
       </form>
     </Dialog>

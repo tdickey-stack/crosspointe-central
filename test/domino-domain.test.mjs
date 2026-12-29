@@ -104,6 +104,72 @@ test('first and consecutive promotions use the nearest previous Domino as their 
   assert.equal(find(second, 'early').parentId, 'first');
 });
 
+test('moving Identify earlier and later adjusts its supporting dates and linked schedule', () => {
+  const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  const original = structuredClone(promoted);
+  const earlier = changeEntry(promoted, { ...find(promoted, 'identify'), start: '2027-04-12' });
+  assert.equal(find(earlier, 'starting-pointe-cycle-1').parentId, 'identify');
+  assert.equal(find(earlier, 'beth-moore-simulcast').parentId, 'identify');
+  assert.equal(find(earlier, 'owac-conference').parentId, 'camps');
+  const later = changeEntry(earlier, { ...find(earlier, 'identify'), start: '2027-05-18' });
+  for (const id of ['owac-conference', 'commissioning-sunday'])
+    assert.equal(find(later, id).parentId, 'identify');
+  assert.equal(find(later, 'summer-jam-summer-games').parentId, 'camps');
+  for (const item of promoted.entries.filter((e) => e.id !== 'identify')) {
+    assert.deepEqual({ ...find(later, item.id), parentId: item.parentId }, item);
+  }
+  for (const row of promoted.schedule) {
+    const updated = later.schedule.find((r) => r.id === row.id);
+    assert.deepEqual(updated, row.entryId === 'identify' ? { ...row, start: '2027-05-18' } : row);
+  }
+  assert.deepEqual(promoted, original);
+  const metadata = changeEntry(promoted, {
+    ...find(promoted, 'identify'),
+    title: 'New title',
+    end: '2027-04-24',
+  });
+  for (const item of promoted.entries.filter((e) => e.id !== 'identify'))
+    assert.deepEqual(find(metadata, item.id), item);
+});
+
+test('moving a Domino across another adjusts affected groups and preserves manual assignments and notes', () => {
+  const calendar = {
+    year: 2027,
+    schedule: [],
+    entries: [
+      entry('previous', 'domino', '2027-03-01'),
+      entry('moving', 'domino', '2027-04-20'),
+      entry('middle', 'domino', '2027-05-10'),
+      entry('next', 'domino', '2027-07-01'),
+      entry('early', 'key', '2027-04-10', 'moving'),
+      entry('manual', 'key', '2027-04-12', 'next'),
+      entry('between', 'key', '2027-05-01', 'middle'),
+      entry('admin', 'admin', '2027-05-20', 'next'),
+      entry('note', 'note', '', 'moving'),
+    ],
+  };
+  const moved = changeEntry(calendar, { ...find(calendar, 'moving'), start: '2027-06-01' });
+  assert.equal(find(moved, 'early').parentId, 'middle');
+  assert.equal(find(moved, 'between').parentId, 'middle');
+  assert.equal(find(moved, 'admin').parentId, 'moving');
+  assert.equal(find(moved, 'manual').parentId, 'next');
+  assert.equal(find(moved, 'note').parentId, 'moving');
+  const restored = changeEntry(moved, { ...find(moved, 'moving'), start: '2027-04-20' });
+  for (const id of ['early', 'between', 'admin', 'manual', 'note']) {
+    assert.equal(find(restored, id).parentId, find(calendar, id).parentId, id);
+  }
+});
+
+test('same-day keys stay put until the Domino moves past them, and the final group stays intact', () => {
+  const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  const sameDay = changeEntry(promoted, { ...find(promoted, 'identify'), start: '2027-05-16' });
+  assert.equal(find(sameDay, 'commissioning-sunday').parentId, 'camps');
+  const passed = changeEntry(sameDay, { ...find(sameDay, 'identify'), start: '2027-05-17' });
+  assert.equal(find(passed, 'commissioning-sunday').parentId, 'identify');
+  const last = changeEntry(SEED, { ...find(SEED, 'christmas'), start: '2027-11-06' });
+  assert.equal(find(last, 'starting-pointe-cycle-2').parentId, 'christmas');
+});
+
 test('demoting Identify after reopening a draft restores the entire Camps group and its schedule', () => {
   const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
   const reopened = JSON.parse(JSON.stringify(promoted));

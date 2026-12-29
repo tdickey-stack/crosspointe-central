@@ -45,6 +45,35 @@ export function promotionKeys(calendar, item) {
   );
 }
 
+function groupForDate(parents, start) {
+  return parents.find((d) => d.start >= start) || parents.at(-1);
+}
+
+// Compare the two timelines, not just the span swept by the moved date.
+// Crossing another Domino can also change which group owns earlier keys.
+export function rescheduleMoves(calendar, item) {
+  if (item.kind !== 'domino' || !item.start) return [];
+  const before = dominoes(calendar);
+  const original = before.find((d) => d.id === item.id);
+  if (!original || original.start === item.start) return [];
+  const after = sorted(
+    calendar.entries.filter((e) => e.kind === 'domino').map((d) => (d.id === item.id ? item : d)),
+  );
+  const parents = new Map(before.map((d) => [d.id, d]));
+  const moves = [];
+  for (const entry of sorted(calendar.entries)) {
+    if (!['key', 'admin'].includes(entry.kind) || entry.start === item.start) continue;
+    const to = groupForDate(after, entry.start);
+    if (entry.parentId === to.id) continue;
+    // A different existing parent means someone grouped this key manually.
+    // A key tied with the old start may now lead up to the moved Domino.
+    const wasTied = entry.start === original.start && to.id === item.id;
+    if (!wasTied && groupForDate(before, entry.start).id !== entry.parentId) continue;
+    moves.push({ entry, from: parents.get(entry.parentId), to });
+  }
+  return moves;
+}
+
 // Demotion follows the current order, even after a saved draft has been reopened.
 // Leave the final Domino unassigned until the editor chooses a destination.
 export function demotionParent(calendar, item) {
@@ -61,13 +90,17 @@ export function changeEntry(calendar, item, { remove = false, moveTo = '' } = {}
     if (!parentId) throw new Error('Choose a Domino date to receive this entry and its supporting items.');
     item = { ...item, parentId };
   }
-  const moving = new Set(remove ? [] : promotionKeys(calendar, item).map((e) => e.id));
+  const moving = new Map();
+  if (!remove) {
+    for (const key of promotionKeys(calendar, item)) moving.set(key.id, item.id);
+    for (const { entry, to } of rescheduleMoves(calendar, item)) moving.set(entry.id, to.id);
+  }
   const destination = item.kind === 'domino' ? moveTo : item.parentId;
   const entries = calendar.entries
     .filter((e) => !remove || e.id !== item.id)
     .map((e) => {
       if (e.id === item.id) return item;
-      if (moving.has(e.id)) return { ...e, parentId: item.id };
+      if (moving.has(e.id)) return { ...e, parentId: moving.get(e.id) };
       if (e.parentId === item.id && (remove || item.kind !== 'domino')) {
         return { ...e, parentId: destination };
       }
@@ -177,8 +210,7 @@ export function fromAnnual(year, choices, includeSchedule) {
   const parents = dominoes(calendar);
   if (!parents.length) throw new Error('Choose at least one Domino date.');
   for (const item of calendar.entries) {
-    if (item.kind === 'key')
-      item.parentId = (parents.find((d) => d.start >= item.start) || parents.at(-1)).id;
+    if (item.kind === 'key') item.parentId = groupForDate(parents, item.start).id;
   }
   validateCalendar(calendar, year);
   return calendar;

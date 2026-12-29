@@ -8,6 +8,7 @@ import {
   fromAnnual,
   changeEntry,
   promotionKeys,
+  rescheduleMoves,
   demotionParent,
   sorted,
 } from './domain.js';
@@ -80,7 +81,13 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
   const demoting = initial.kind === 'domino' && ['key', 'admin'].includes(value.kind);
   const parentId = value.parentId || (demoting ? demotionParent(calendar, value) : '');
   const target = parents.find((d) => d.id === parentId);
-  const moving = demoting ? sorted([...supporting, value]) : promotionKeys(calendar, value);
+  const edited = linkedEntry ? { ...linkedEntry, start: value.start, end: value.end } : value;
+  const moves = rescheduleMoves(calendar, edited);
+  const moving = moves.length
+    ? moves.map((m) => m.entry)
+    : demoting
+      ? sorted([...supporting, value])
+      : promotionKeys(calendar, value);
   function finish(remove) {
     setError('');
     try {
@@ -93,7 +100,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
         }
         next = { ...calendar, schedule };
         if (linkedEntry && !remove) {
-          next = changeEntry(next, { ...linkedEntry, start: value.start, end: value.end });
+          next = changeEntry(next, edited);
         }
       } else {
         const entry = {
@@ -224,7 +231,11 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
         {moving.length > 0 && (
           <section className="moving" aria-live="polite">
             <strong>
-              {demoting ? (
+              {moves.length ? (
+                <>
+                  {moves.length} key {moves.length === 1 ? 'date changes groups' : 'dates change groups'}
+                </>
+              ) : demoting ? (
                 target ? (
                   'Moving to ' + target.title
                 ) : (
@@ -238,7 +249,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
               )}
             </strong>
             <ul>
-              {moving.map((entry) => (
+              {moving.map((entry, index) => (
                 <li key={entry.id}>
                   {entry.start ? (
                     <time dateTime={entry.start}>
@@ -251,7 +262,14 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
                   ) : (
                     <span>{entry.kind === 'note' ? 'Note' : 'Date'}</span>
                   )}
-                  <span>{entry.title}</span>
+                  <span>
+                    {entry.title}
+                    {moves.length > 0 && (
+                      <small>
+                        {moves[index].from.title} → {moves[index].to.title.trim() || 'This Domino'}
+                      </small>
+                    )}
+                  </span>
                 </li>
               ))}
             </ul>

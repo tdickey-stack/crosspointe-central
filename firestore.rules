@@ -1896,7 +1896,16 @@ service cloud.firestore {
     }
 
     match /centralAdmin/root/public/{documentId} {
-      allow read: if isActiveAdminUser();
+      // Keep the sign-in policy in sync with CENTRAL_ALLOWED_ADMIN_EMAILS
+      // and CENTRAL_ALLOWED_ADMIN_EMAIL_DOMAINS in functions/index.js.
+      function canReadBulletin() {
+        let email = request.auth.token.get('email', '').lower();
+        let access = currentUser().data.get('pageAccess', {});
+        return (email.matches('^[^@]+@crosspointe[.]tv$') || email == 'tylerdickey17@gmail.com') &&
+          hasAnySectionAccess(access.get('bulletin', access.get('settings', 'none')));
+      }
+      allow read: if isActiveAdminUser() &&
+        (documentId != 'bulletinMode' || canReadBulletin());
       allow write: if false;
     }
 
@@ -2207,7 +2216,9 @@ service cloud.firestore {
     function annualAccess(editing) {
       let user = get(userDocPath()).data;
       let access = user.pageAccess;
-      let permission = access.get('planner', access.get('studio', access.get('settings', 'none')));
+      // Older profiles share the planner grant. An explicit Annual choice always wins.
+      let permission = access.get('annualPlanner',
+        access.get('planner', access.get('studio', access.get('settings', 'none'))));
       return request.auth != null && user.active == true &&
         (editing ? permission in ['propose', 'edit', 'approve', 'admin'] : permission in ['view', 'propose', 'edit', 'approve', 'admin']);
     }

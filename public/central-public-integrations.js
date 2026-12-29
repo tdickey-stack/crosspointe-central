@@ -48,6 +48,7 @@
       return normalizePermission_(pageAccess[key]);
     }
     if (key === "studio") return normalizePermission_(pageAccess.settings);
+    if (key === "annualPlanner" || key === "keywordManager") return permissionFor_(pageAccess, "planner");
     if (key === "planner") {
       if (Object.prototype.hasOwnProperty.call(pageAccess, "studio")) {
         return normalizePermission_(pageAccess.studio);
@@ -68,14 +69,12 @@
 
   function getWorkspaceDestinations_(user, userRecord) {
     var pageAccess = userRecord && userRecord.pageAccess;
-    if (!userRecord || userRecord.active !== true || !pageAccess ||
-      typeof pageAccess !== "object" ||
-      !Object.keys(pageAccess).some(function(key) {
-        return normalizePermission_(pageAccess[key]) !== "none";
-      })) return [];
+    if (!userRecord || userRecord.active !== true) return [];
 
     var destinations = [];
-    if (canOpenAdmin_(user)) {
+    if (canOpenAdmin_(user) && pageAccess && Object.keys(pageAccess).some(function(key) {
+      return normalizePermission_(pageAccess[key]) !== "none";
+    })) {
       destinations.push({href: "/admin", label: "Admin"});
     }
     if (permissionFor_(pageAccess, "studio") !== "none") {
@@ -83,11 +82,17 @@
     }
     if (permissionFor_(pageAccess, "planner") !== "none") {
       destinations.push({href: "/planner", label: "Planner"});
+    }
+    if (permissionFor_(pageAccess, "annualPlanner") !== "none") {
       destinations.push({href: "/annual-planner", label: "Annual Planner"});
+    }
+    if (permissionFor_(pageAccess, "keywordManager") !== "none") {
+      destinations.push({href: "/keyword-manager", label: "Keyword Manager"});
     }
     if (permissionFor_(pageAccess, "approvals") !== "none") {
       destinations.push({href: "/approvals", label: "Approvals"});
     }
+    destinations.push({href: "/domino", label: "Domino Calendar"});
     return destinations;
   }
 

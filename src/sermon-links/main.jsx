@@ -352,7 +352,7 @@ function Editor({user, profile}) {
   const shown = new Set(visible.flat().map(key));
   const hidden = picked.filter(c => !shown.has(key(c))).length;
   return <>
-    <CentralHeader profile={profile} editing={editing}/>
+    <CentralHeader profile={profile} user={user} editing={editing}/>
     <main className="container">
       <div className="title"><h1>Keyword Manager</h1></div>
       <div className="subnav">
@@ -455,7 +455,7 @@ function Workspace({user}) {
   // Drop cached editor data and reload when the user's permission changes.
   if (!error && access !== "none") return <Editor key={access} user={user} profile={profile}/>;
   return <>
-    <CentralHeader profile={profile}/>
+    <CentralHeader profile={profile} user={user}/>
     <main className="container placeholder">
       <h1>Keyword Manager</h1>
       {error ? <><p role="alert">Central couldn’t check your access.</p>

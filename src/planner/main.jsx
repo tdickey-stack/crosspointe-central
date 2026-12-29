@@ -1,6 +1,7 @@
 import "temporal-polyfill/global";
 import React, {useEffect, useMemo, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
+import {canOpenCentralAdmin, workspacePermission} from "../shared/workspace-access.mjs";
 import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import FullCalendar from "@fullcalendar/react";
 import dayGridPlugin from "@fullcalendar/react/daygrid";
@@ -59,7 +60,6 @@ import "./planner.css";
 import "./timeline.css";
 
 const EDIT_PERMISSIONS = new Set(["propose", "edit", "approve", "admin"]);
-const APPROVALS_PERMISSIONS = new Set(["view", "propose", "edit", "approve", "admin"]);
 const VIEW_STORAGE_KEY = "central-promotion-planner-calendar-view";
 const THEME_STORAGE_KEY = "central-promotion-planner-theme";
 const MOBILE_WEEK_CALENDAR_QUERY = "(max-width: 840px)";
@@ -204,15 +204,6 @@ function contentSeriesDetails(plays) {
   };
 }
 
-function getPlannerPermission(userData) {
-  const pageAccess = userData?.pageAccess && typeof userData.pageAccess === "object"
-    ? userData.pageAccess
-    : {};
-  return String(pageAccess.planner || pageAccess.studio || pageAccess.settings || "none")
-    .trim()
-    .toLowerCase();
-}
-
 function isLocalFirebaseHost() {
   return ["127.0.0.1", "localhost", "::1", "[::1]"].includes(window.location.hostname);
 }
@@ -300,7 +291,7 @@ function usePlannerAuth() {
           try {
             const snapshot = await firestore.doc(`centralAdmin/root/users/${user.uid}`).get();
             const userData = snapshot.exists ? snapshot.data() : null;
-            const permission = getPlannerPermission(userData);
+            const permission = workspacePermission(userData?.pageAccess, "planner");
             const authorized = userData?.active === true && permission !== "none";
             setState({
               status: authorized ? "ready" : "unauthorized",
@@ -493,7 +484,8 @@ function AppHeader({authState, activeView, onMenu, theme, toggleTheme}) {
   );
 }
 
-function Sidebar({activeView, setActiveView, open, close, pendingRequestCount, canOpenApprovals}) {
+function Sidebar({activeView, setActiveView, open, close, pendingRequestCount, authState}) {
+  const pageAccess = authState.userData?.pageAccess;
   return (
     <>
       {open && <button className="planner-sidebar-scrim" onClick={close} aria-label="Close navigation" />}
@@ -517,20 +509,29 @@ function Sidebar({activeView, setActiveView, open, close, pendingRequestCount, c
         <div className="planner-sidebar-footer">
           <span className="planner-sidebar-label">Central tools</span>
           <nav className="planner-tool-links" aria-label="Central tools">
-            <a href="/admin" className="planner-tool-link">
-              <span aria-hidden="true"><PlannerGearIcon /></span>Admin
-            </a>
-            <a href="/annual-planner" className="planner-tool-link">
-              <span aria-hidden="true">▦</span>Annual Planner
-            </a>
-            <a href="/studio" className="planner-tool-link">
-              <span aria-hidden="true">✦</span>Studio
-            </a>
-            {canOpenApprovals && (
+            {canOpenCentralAdmin(authState.user, authState.userData) && (
+              <a href="/admin" className="planner-tool-link">
+                <span aria-hidden="true"><PlannerGearIcon /></span>Admin
+              </a>
+            )}
+            {workspacePermission(pageAccess, "annualPlanner") !== "none" && (
+              <a href="/annual-planner" className="planner-tool-link">
+                <span aria-hidden="true">▦</span>Annual Planner
+              </a>
+            )}
+            {workspacePermission(pageAccess, "studio") !== "none" && (
+              <a href="/studio" className="planner-tool-link">
+                <span aria-hidden="true">✦</span>Studio
+              </a>
+            )}
+            {workspacePermission(pageAccess, "approvals") !== "none" && (
               <a href="/approvals" className="planner-tool-link">
                 <span aria-hidden="true">✓</span>Approvals
               </a>
             )}
+            <a href="/domino" className="planner-tool-link">
+              <span aria-hidden="true">▦</span>Domino Calendar
+            </a>
           </nav>
           <a href="/" className="planner-central-link">← Back to Central</a>
         </div>
@@ -2859,7 +2860,7 @@ function PlannerApp({authState, theme, toggleTheme}) {
       <AppHeader authState={authState} activeView={activeView} theme={theme} toggleTheme={toggleTheme} onMenu={() => setMobileNav(true)} />
       <Sidebar activeView={activeView} setActiveView={setActiveView} open={mobileNav} close={() => setMobileNav(false)}
         pendingRequestCount={(workspace.promotionRequests || []).filter((request) => request.status === "pending-review").length}
-        canOpenApprovals={APPROVALS_PERMISSIONS.has(String(authState.userData?.pageAccess?.approvals ?? "").trim().toLowerCase())} />
+        authState={authState} />
       <main className="planner-main">
         {!workspace.isSeeded && (
           <div className="planner-seed-banner">

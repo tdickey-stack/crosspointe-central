@@ -208,8 +208,7 @@ function renderCentralAppNavigation_(user, userRecord) {
   var existingNavigationEl = document.getElementById("central-app-navigation");
   var pageAccess = userRecord && userRecord.pageAccess;
 
-  if (!isActiveCentralAdminNavigationUser_(userRecord) ||
-    !hasAnyCentralNavigationPermission_(pageAccess)) {
+  if (!isActiveCentralAdminNavigationUser_(userRecord)) {
     centralAppNavigationOpen = false;
     if (existingNavigationEl) {
       existingNavigationEl.remove();
@@ -218,7 +217,7 @@ function renderCentralAppNavigation_(user, userRecord) {
   }
 
   var destinations = [];
-  if (canOpenCentralAdmin_(user)) {
+  if (canOpenCentralAdmin_(user) && hasAnyCentralNavigationPermission_(pageAccess)) {
     destinations.push({href: "/admin", label: "Admin"});
   }
   if (getCentralNavigationPermission_(pageAccess, "studio") !== "none") {
@@ -226,6 +225,8 @@ function renderCentralAppNavigation_(user, userRecord) {
   }
   if (getCentralNavigationPermission_(pageAccess, "planner") !== "none") {
     destinations.push({href: "/planner", label: "Planner"});
+  }
+  if (getCentralNavigationPermission_(pageAccess, "annualPlanner") !== "none") {
     destinations.push({href: "/annual-planner", label: "Annual Planner"});
   }
   if (getCentralNavigationPermission_(pageAccess, "keywordManager") !== "none") {
@@ -235,13 +236,7 @@ function renderCentralAppNavigation_(user, userRecord) {
     destinations.push({href: "/approvals", label: "Approvals"});
   }
 
-  if (!destinations.length) {
-    centralAppNavigationOpen = false;
-    if (existingNavigationEl) {
-      existingNavigationEl.remove();
-    }
-    return;
-  }
+  destinations.push({href: "/domino", label: "Domino Calendar"});
 
   var navigationEl = existingNavigationEl || document.createElement("nav");
   navigationEl.id = "central-app-navigation";
@@ -316,7 +311,7 @@ function getCentralNavigationPermission_(pageAccess, pageAccessKey) {
     return normalizeCentralNavigationPermission_(pageAccess.settings);
   }
 
-  if (pageAccessKey === "keywordManager") {
+  if (pageAccessKey === "keywordManager" || pageAccessKey === "annualPlanner") {
     return getCentralNavigationPermission_(pageAccess, "planner");
   }
 

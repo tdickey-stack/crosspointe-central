@@ -1,3 +1,4 @@
+import * as teamPermissions from "../functions/team-permissions.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -27,6 +28,7 @@ function sourceBetween(source, startMarker, endMarker) {
 
 function loadManagedAdminAccess() {
   const dependencies = {
+    ...teamPermissions,
     canPublishPreviewWithPermission_,
     createAdminUserManagementError_,
     getKeywordManagerPageAccess_,
@@ -51,12 +53,12 @@ function loadManagedAdminAccess() {
 }
 
 test("Super User bootstrap includes Promotion Planner admin access", () => {
-  assert.equal(buildFirstAdminPageAccess_().planner, "admin");
+  for (const key of ["planner","annualPlanner","pushNotifications","smsKeywords"]) assert.equal(buildFirstAdminPageAccess_()[key], "admin");
 });
 
 test("admin permission UI and privileged backend manage Planner explicitly", () => {
-  assert.match(adminSource, /\{key: "planner", label: "Promotion Planner"\}/);
-  assert.match(adminSource, /keys: \["studio", "planner", "keywordManager", "approvals"\]/);
+  assert.match(adminSource, /route: "\/planner",\s*pageAccessKey: "planner"/);
+  assert.match(adminSource, /route: "\/annual-planner",\s*pageAccessKey: "annualPlanner"/);
   assert.match(backendSource, /\{key: "planner", label: "Promotion Planner"\}/);
   assert.match(backendSource, /if \(key === "planner"\)/);
 });
@@ -101,41 +103,21 @@ test("Team & Permissions shows both active users and pending invites their effec
     normalize({id: "test", data: () => ({pageAccess: {studio: "approve"}})}).pageAccess
   ))) {
     assert.equal(pageAccess.keywordManager, "approve");
-    assert.equal(summary(pageAccess).find((entry) => entry.key === "keywordManager").permissionLabel, "Edit & Publish");
+    assert.equal(summary(pageAccess).find((entry) => entry.key === "keywordManager").permissionLabel, "Editor");
   }
-  assert.equal(summary({settings: "propose"}).find((entry) => entry.key === "keywordManager").permissionLabel, "View Only");
+  assert.equal(summary({settings: "propose"}).find((entry) => entry.key === "keywordManager").permissionLabel, "Viewer");
   assert.equal(summary({keywordManager: "none", planner: "admin"}).some((entry) => entry.key === "keywordManager"), false);
 });
 
-test("Customize access updates the indicator and saves a keyword-only draft", () => {
-  const status = {classList:{toggle(key,value) { status[key] = value; }}};
-  const app = {querySelector:() => status, querySelectorAll:() => []};
-  // Exercise the actual Admin closure without starting Firebase or sending mail.
-  const api = new Function("app", "window", adminSource.replace("if (!isAdminRoute_()) {", `
-    appEl = app;
-    window.team = {
-      state: adminState, sync: syncAdminUserPermissionPresetState_,
-      payload: buildAdminUserPayload_, preset: createAdminUserPresetPageAccess_,
-      render: () => renderAdminUserPermissionGroup_(ADMIN_USER_PERMISSION_GROUPS.find(
-        group => group.keys.includes("keywordManager"))),
-    };
-    return;
-    if (!isAdminRoute_()) {
-  `) + "\nreturn window.team;")(app, {location:new URL("https://example.org/admin/settings/team")});
-  api.state.adminUsersEditorOpen = true;
-  api.sync();
-  assert.equal(status.textContent, "Choose access");
-  api.state.adminUsersDraft.pageAccess.keywordManager = "edit";
-  api.sync();
-  assert.equal(status.textContent, "Custom access");
-  assert.equal(status["is-live"], true);
-  const active = Object.entries(api.payload().pageAccess).filter(([, value]) => value !== "none");
-  assert.deepEqual(active, [["keywordManager","edit"]]);
-  for (const [preset, level] of [["viewer","view"],["contributor","view"],["publisher","edit"],["administrator","edit"]]) {
-    api.state.adminUsersDraft.pageAccess = api.preset(preset);
-    api.sync();
-    assert.ok(status.hidden);
-    const html = api.render().split('data-admin-field="admin-user.pageAccess.keywordManager"')[1].split("</select>")[0];
-    assert.ok(html.includes('value="' + level + '" selected'));
+test("permission saves keep the two planners and keywords independent", () => {
+  const {normalize,user,invite} = loadManagedAdminAccess();
+  assert.equal(normalize({planner:"edit"}).annualPlanner, "none");
+  assert.equal(normalize({planner:"edit"}, {planner:"view"}).annualPlanner, "view");
+  assert.equal(normalize({planner:"edit"}, {annualPlanner:"none"}).annualPlanner, "none");
+  assert.equal(normalize({planner:"none",annualPlanner:"edit"}).annualPlanner, "edit");
+  for (const convert of [user,invite]) {
+    const doc = access => ({id:"fixture",data:()=>({pageAccess:access})});
+    assert.equal(convert(doc({planner:"edit"})).pageAccess.annualPlanner, "edit");
+    assert.equal(convert(doc({planner:"edit",annualPlanner:"none"})).pageAccess.annualPlanner, "none");
   }
 });

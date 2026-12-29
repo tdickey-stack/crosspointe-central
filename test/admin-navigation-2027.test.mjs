@@ -104,6 +104,7 @@ const otherPages = [
 const apps = [
   "/annual-planner",
   "/approvals",
+  "/domino",
   "/embeds",
   "/keyword-manager",
   "/planner",
@@ -173,7 +174,7 @@ test("limited access omits restricted pages and keeps reachable settings and con
   assertPageLinks(links(navigation.tabs("settings-rooms")), settingsTabs, "settings-rooms");
   assert.deepEqual(links(navigation.tabs("quick-links")), []);
   assert.deepEqual(links(navigation.tabs("serve-needs")), []);
-  assert.equal(navigation.apps(), "");
+  assert.deepEqual(links(navigation.apps()).map(({href}) => href), ["/domino"]);
 
   const roomsOnly = adminNavigation({roomRules: "view"});
   assertPageLinks(
@@ -194,11 +195,11 @@ test("legacy and explicit Keyword Manager permissions govern standalone app visi
   const legacy = adminNavigation({settings: "view"});
   assert.deepEqual(
       links(legacy.apps()).map(({href}) => href).sort(),
-      ["/annual-planner", "/embeds", "/keyword-manager", "/planner", "/studio"],
+      ["/annual-planner", "/domino", "/embeds", "/keyword-manager", "/planner", "/studio"],
   );
 
   const independent = adminNavigation({planner: "none", keywordManager: "view"});
-  assert.deepEqual(links(independent.apps()).map(({href}) => href), ["/keyword-manager"]);
+  assert.deepEqual(links(independent.apps()).map(({href}) => href), ["/keyword-manager", "/domino"]);
   assertPageLinks(
       adminLinks(independent.sidebar("overview")),
       [...home, otherPages[1]],
@@ -208,7 +209,7 @@ test("legacy and explicit Keyword Manager permissions govern standalone app visi
   const revoked = adminNavigation({planner: "edit", keywordManager: "none"});
   assert.deepEqual(
       links(revoked.apps()).map(({href}) => href).sort(),
-      ["/annual-planner", "/planner"],
+      ["/annual-planner", "/domino", "/planner"],
   );
   const inactive = adminNavigation(allGrants, false);
   assert.equal(inactive.apps(), "");
@@ -238,4 +239,14 @@ test("browser shortcuts retain order and never restore revoked or standalone des
   const restricted = adminNavigation({events: "edit", users: "none", studio: "edit"});
   assert.deepEqual([...restricted.shortcuts(saved)], ["events"]);
   assert.deepEqual([...adminNavigation(allGrants, false).shortcuts(saved)], []);
+});
+
+test("Domino is available to all active people and both planners are independent", () => {
+  const destinations = grants => links(adminNavigation(grants).apps()).map(link => link.href).sort();
+  assert.deepEqual(destinations({}), ["/domino"]);
+  assert.deepEqual([...adminNavigation({}).search("domino")], ["domino"]);
+  assert.deepEqual(destinations({planner:"edit", annualPlanner:"none", keywordManager:"none"}), ["/domino","/planner"]);
+  assert.deepEqual(destinations({annualPlanner:"view", planner:"none"}), ["/annual-planner","/domino"]);
+  assert.deepEqual(destinations({annualPlanner:"none", studio:"edit", planner:"none"}), ["/domino","/studio"]);
+  assert.equal(adminNavigation({users:"view"}).search("invite").length, 0);
 });

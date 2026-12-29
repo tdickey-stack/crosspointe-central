@@ -45,7 +45,7 @@ export function keysForNewDomino(calendar, item) {
   );
 }
 
-function groupForDate(parents, start) {
+export function groupForDate(parents, start) {
   return parents.find((d) => d.start >= start) || parents.at(-1);
 }
 
@@ -92,6 +92,11 @@ export function nextDominoId(calendar, item) {
 
 export function changeEntry(calendar, item, { remove = false, moveTo = '', parentOverride = '' } = {}) {
   const previous = calendar.entries.find((e) => e.id === item.id);
+  if (!remove && !previous && ['key', 'admin'].includes(item.kind)) {
+    const parentId = parentOverride || groupForDate(dominoes(calendar), item.start)?.id;
+    if (!parentId) throw new Error('Add a Domino date before adding key dates.');
+    item = { ...item, parentId };
+  }
   if (!remove && !item.parentId && previous?.kind === 'domino' && ['key', 'admin'].includes(item.kind)) {
     const parentId = nextDominoId(calendar, item);
     if (!parentId) throw new Error('Choose a Domino date to receive this entry and its supporting items.');

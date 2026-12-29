@@ -7,6 +7,8 @@ import {
   dominoes,
   fromAnnual,
   changeEntry,
+  groupForDate,
+  newEntry,
   keysForNewDomino,
   rescheduleMoves,
   nextDominoId,
@@ -19,6 +21,7 @@ export function Dialog({ title, close, children }) {
   useEffect(() => {
     const node = ref.current;
     node.showModal();
+    node.querySelector('[data-focus]')?.focus();
     return () => node.close();
   }, []);
   return (
@@ -34,11 +37,15 @@ export function Dialog({ title, close, children }) {
   );
 }
 
+function weekday(date) {
+  return new Date(date).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+}
+
 function Range({ value, set, year, domino = false }) {
   return (
     <div className="range">
       <label>
-        Start date
+        Start date {value.start && <small aria-hidden="true">{weekday(value.start)}</small>}
         <input
           required
           type="date"
@@ -49,7 +56,7 @@ function Range({ value, set, year, domino = false }) {
         />
       </label>
       <label>
-        End date <small>Optional</small>
+        End date <small aria-hidden={!!value.end}>{value.end ? weekday(value.end) : 'Optional'}</small>
         <input
           type="date"
           min={value.start || year - 1 + '-01-01'}
@@ -62,7 +69,7 @@ function Range({ value, set, year, domino = false }) {
   );
 }
 
-export function EditDialog({ calendar, initial, promote, demote, planning, close, apply }) {
+export function EditDialog({ calendar, initial, promote, demote, planning, added, close, apply }) {
   const [value, update] = useState(() => {
     if (promote) return { ...initial, kind: 'domino', parentId: '' };
     if (demote) return { ...initial, kind: 'key' };
@@ -75,7 +82,9 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
   const [parentOverride, setParentOverride] = useState('');
   const existing = (planning ? calendar.schedule : calendar.entries).find((e) => e.id === initial.id);
   const set = (patch) => {
-    if (patch.start !== undefined && ['key', 'admin'].includes(existing?.kind)) setParentOverride('');
+    const changesGroupRule =
+      patch.kind && [value.kind, patch.kind].some((kind) => kind === 'note' || kind === 'domino');
+    if (patch.start !== undefined || changesGroupRule) setParentOverride('');
     update({ ...value, ...patch });
   };
   const parents = dominoes(calendar).filter((e) => e.id !== value.id);
@@ -88,8 +97,14 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
   const edited = linkedEntry ? { ...linkedEntry, start: value.start, end: value.end } : value;
   const moves = rescheduleMoves(calendar, edited, parentOverride);
   const keyMove = moves.find((move) => move.entry.id === edited.id);
+  const newKey = !existing && !planning && ['key', 'admin'].includes(value.kind);
+  const suggestion = newKey && value.start ? groupForDate(parents, value.start) : null;
   const parentId =
-    parentOverride || keyMove?.to.id || value.parentId || (demoting ? nextDominoId(calendar, value) : '');
+    parentOverride ||
+    keyMove?.to.id ||
+    suggestion?.id ||
+    (newKey ? '' : value.parentId) ||
+    (demoting ? nextDominoId(calendar, value) : '');
   const target = parents.find((d) => d.id === parentId);
   const removalTarget = parents.find((d) => d.id === (isDomino ? moveTo : parentId));
   const moving = moves.length
@@ -97,7 +112,17 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
     : demoting
       ? sorted([...supporting, value])
       : keysForNewDomino(calendar, value);
-  function finish(remove) {
+  const duplicate =
+    !planning &&
+    value.kind !== 'note' &&
+    value.start &&
+    calendar.entries.some(
+      (entry) =>
+        entry.id !== value.id &&
+        entry.start === value.start &&
+        entry.title.trim().toLowerCase() === value.title.trim().toLowerCase(),
+    );
+  function finish(remove, another = false) {
     setError('');
     try {
       let next;
@@ -141,7 +166,15 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
             : '';
         if (!confirm('Remove “' + initial.title + '”' + linkedRow + ' from the draft?' + transfer)) return;
       }
-      apply(next);
+      apply(
+        next,
+        another
+          ? {
+              initial: newEntry(value.kind),
+              added: 'Added “' + value.title.trim() + '” under ' + target.title + '.',
+            }
+          : null,
+      );
     } catch (e) {
       setError(e.message);
     }
@@ -163,6 +196,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
           finish(false);
         }}
       >
+        {added && <p role="status">{added}</p>}
         {!demote && (
           <>
             {planning ? (
@@ -197,6 +231,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
               <input
                 required
                 maxLength="200"
+                data-focus={!existing && !planning ? '' : undefined}
                 value={value.title}
                 onChange={(e) => set({ title: e.target.value })}
               />
@@ -218,9 +253,14 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
               : children
                 ? 'Move this entry and its supporting items to'
                 : 'Group under'}
-            <select required value={parentId} onChange={(e) => setParentOverride(e.target.value)}>
+            <select
+              required
+              disabled={newKey && !value.start}
+              value={parentId}
+              onChange={(e) => setParentOverride(e.target.value)}
+            >
               <option disabled value="">
-                Choose a Domino date
+                {newKey ? 'Set the date above first' : 'Choose a Domino date'}
               </option>
               {parents.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -229,6 +269,24 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
               ))}
             </select>
           </label>
+        )}
+        {suggestion && (
+          <div className="group-hint" role="status">
+            {parentId !== suggestion.id ? (
+              <button type="button" className="link" onClick={() => setParentOverride('')}>
+                Use suggested group · {suggestion.title}
+              </button>
+            ) : value.start > suggestion.start ? (
+              'This date falls after the final Domino, so it goes under ' + suggestion.title + '.'
+            ) : (
+              'Selected by start date. You can choose another group.'
+            )}
+          </div>
+        )}
+        {duplicate && (
+          <p className="duplicate" role="status">
+            An entry with this title and start date already exists. Check before adding a duplicate.
+          </p>
         )}
         {demoting && !parentId && <p>There’s no later Domino date. Choose where to move this group.</p>}
         {!planning && !demote && (
@@ -334,6 +392,16 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
           <button type="button" onClick={close}>
             Cancel
           </button>
+          {newKey && (
+            <button
+              type="button"
+              onClick={(e) => {
+                if (e.currentTarget.form.reportValidity()) finish(false, true);
+              }}
+            >
+              Add another
+            </button>
+          )}
           <button className="primary">
             {demote ? 'Demote date' : promote && isDomino ? 'Promote date' : 'Apply changes'}
           </button>

@@ -10,6 +10,7 @@ import './domino.css';
 
 const icons = {
   undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',
+  redo: 'M15 4l6 6-6 6M21 10H10a6 6 0 0 0 0 12',
   pen: 'M14 5l5 5M4 20l4-1L21 6a2 2 0 0 0-3-3L5 16z',
   print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
   down: 'M12 4v16m-7-7 7 7 7-7',
@@ -262,6 +263,7 @@ function App({ session }) {
   });
   const [draft, setDraft] = useState(() => (records[year].published ? null : records[year].draft));
   const [undoStack, setUndoStack] = useState([]);
+  const [redoStack, setRedoStack] = useState([]);
   const [dialog, open] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -273,46 +275,54 @@ function App({ session }) {
   // Edits are immutable. Restoring the saved object also clears the unsaved warning.
   const dirty = !!draft && draft !== (record?.draft || record?.published);
   const close = () => open(null);
-  const apply = (next) => {
-    close();
+  const clearHistory = () => {
+    setUndoStack([]);
+    setRedoStack([]);
+  };
+  const apply = (next, followup = null) => {
+    open(followup);
     if (draft) {
       if (JSON.stringify(draft) === JSON.stringify(next)) return;
       setUndoStack((stack) => [...stack.slice(-49), draft]);
     } else {
       setUndoStack([]);
     }
+    setRedoStack([]);
     setDraft(next);
     setError('');
     setMessage('');
   };
-  const undo = useCallback(() => {
-    if (busy || dialog || !undoStack.length) return;
-    setDraft(undoStack.at(-1));
-    setUndoStack(undoStack.slice(0, -1));
-    setError('');
-    setMessage('');
-  }, [busy, dialog, undoStack]);
+  const travel = useCallback(
+    (redo) => {
+      const stack = redo ? redoStack : undoStack;
+      if (!draft || busy || dialog || !stack.length) return;
+      setDraft(stack.at(-1));
+      if (redo) {
+        setRedoStack(stack.slice(0, -1));
+        setUndoStack([...undoStack, draft]);
+      } else {
+        setUndoStack(stack.slice(0, -1));
+        setRedoStack([...redoStack, draft]);
+      }
+      setError('');
+      setMessage('');
+    },
+    [draft, busy, dialog, undoStack, redoStack],
+  );
 
   useEffect(() => {
-    if (!draft || busy || dialog || !undoStack.length) return;
+    if (!draft || busy || dialog) return;
     const onKey = (e) => {
-      if (
-        e.defaultPrevented ||
-        e.isComposing ||
-        e.repeat ||
-        e.altKey ||
-        e.shiftKey ||
-        !(e.metaKey || e.ctrlKey) ||
-        e.key.toLowerCase() !== 'z'
-      )
-        return;
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.altKey || !(e.metaKey || e.ctrlKey)) return;
       if (e.target.closest?.('input, textarea, [contenteditable]')) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && !(e.ctrlKey && key === 'y' && !e.shiftKey)) return;
       e.preventDefault();
-      undo();
+      travel(e.shiftKey || key === 'y');
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [draft, busy, dialog, undoStack, undo]);
+  }, [draft, busy, dialog, travel]);
 
   useEffect(() => {
     const refresh = () => setToday(dateKey());
@@ -337,7 +347,7 @@ function App({ session }) {
     const next = records[target];
     select(target);
     setDraft(editing || !next.published ? next.draft || next.published : null);
-    setUndoStack([]);
+    clearHistory();
     setError('');
     setMessage('');
     showYearInUrl(target);
@@ -358,7 +368,7 @@ function App({ session }) {
       const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
       setRecords(next);
       setDraft(updated.draft);
-      if (action !== 'save') setUndoStack([]);
+      if (action !== 'save') clearHistory();
       const target = next[year].published || next[year].draft ? year : defaultYear(next);
       select(target);
       showYearInUrl(target);
@@ -386,7 +396,7 @@ function App({ session }) {
     )
       return;
     if (record?.draft) return save('discard');
-    setUndoStack([]);
+    clearHistory();
     setDraft(null);
     setError('');
     setMessage('');
@@ -458,21 +468,31 @@ function App({ session }) {
       </div>
       {draft && (
         <div className="bar">
-          <div>
+          <div className="bar-status">
             <b>Draft</b>{' '}
             <span role="status">
               {dirty ? 'Unsaved changes' : record?.draft ? 'Saved' : 'Editing ' + year}
             </span>
           </div>
           <button
-            className="undo"
+            aria-label="Undo"
             title="Undo last edit (⌘Z or Ctrl+Z)"
             aria-keyshortcuts="Meta+Z Control+Z"
             disabled={busy || !undoStack.length}
-            onClick={undo}
+            onClick={() => travel(false)}
           >
             <Icon name="undo" />
-            Undo
+            <span>Undo</span>
+          </button>
+          <button
+            aria-label="Redo"
+            title="Redo last edit (⇧⌘Z or Ctrl+Y)"
+            aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
+            disabled={busy || !redoStack.length}
+            onClick={() => travel(true)}
+          >
+            <Icon name="redo" />
+            <span>Redo</span>
           </button>
           <button
             className="link"
@@ -481,22 +501,40 @@ function App({ session }) {
           >
             Exit
           </button>
-          <button disabled={busy} onClick={() => open({ initial: newEntry('domino') })}>
-            <Icon name="plus" />
-            Domino date
-          </button>
-          <button disabled={busy || (!dirty && !!record?.draft)} onClick={() => save('save')}>
-            {busy ? 'Working…' : 'Save draft'}
-          </button>
-          {canPublish && (
+          <div className="bar-actions">
             <button
-              disabled={busy || !dominoes(draft).length}
-              className="primary"
-              onClick={() => open('publish')}
+              aria-label="Domino date"
+              disabled={busy}
+              onClick={() => open({ initial: newEntry('domino') })}
             >
-              Publish
+              <Icon name="plus" />
+              <span>
+                Domino<span className="date-word"> date</span>
+              </span>
             </button>
-          )}
+            <button
+              aria-label="Add key date"
+              disabled={busy || !dominoes(draft).length}
+              onClick={() => open({ initial: newEntry('key') })}
+            >
+              <Icon name="plus" />
+              <span>
+                Key<span className="date-word"> date</span>
+              </span>
+            </button>
+            <button disabled={busy || (!dirty && !!record?.draft)} onClick={() => save('save')}>
+              {busy ? 'Working…' : 'Save draft'}
+            </button>
+            {canPublish && (
+              <button
+                disabled={busy || !dominoes(draft).length}
+                className="primary"
+                onClick={() => open('publish')}
+              >
+                Publish
+              </button>
+            )}
+          </div>
           {!canPublish && <small>An editor can publish this draft.</small>}
         </div>
       )}
@@ -523,7 +561,9 @@ function App({ session }) {
           }}
         />
       )}
-      {dialog?.initial && <EditDialog {...dialog} calendar={calendar} close={close} apply={apply} />}
+      {dialog?.initial && (
+        <EditDialog key={dialog.initial.id} {...dialog} calendar={calendar} close={close} apply={apply} />
+      )}
       {dialog === 'publish' && (
         <Dialog title={'Publish ' + year + ' calendar?'} close={close}>
           <p>

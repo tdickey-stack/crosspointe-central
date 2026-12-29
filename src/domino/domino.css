@@ -332,13 +332,17 @@ article {
   border-radius: 10px;
   margin-bottom: 16px;
 }
-.bar > div {
+.bar-actions {
+  display: flex;
+  gap: inherit;
+}
+.bar-status {
   margin-right: auto;
 }
 .bar b {
   color: #8d362c;
 }
-.bar span {
+.bar-status span {
   font-size: 13px;
   color: var(--sub);
   margin-left: 5px;
@@ -451,6 +455,24 @@ label textarea {
 textarea {
   resize: vertical;
 }
+.group-hint {
+  margin-top: -10px;
+  font-size: 13px;
+  color: var(--sub);
+}
+.group-hint button.link {
+  color: var(--red);
+  font-size: inherit;
+  padding: 0;
+}
+dialog form {
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+dialog .duplicate {
+  background: #fff4d8;
+  color: #714715;
+}
 .moving {
   background: #f6f5f1;
   border-radius: 8px;
@@ -520,6 +542,12 @@ textarea {
 .choices select {
   width: 120px;
   flex: none;
+}
+@media (max-width: 960px) {
+  .bar-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
 }
 @media (max-width: 900px) {
   main {
@@ -642,15 +670,16 @@ textarea {
     padding: 7px;
     justify-content: space-between;
   }
-  .bar > div {
-    width: calc(100% - 135px);
+  .bar > button span {
+    display: none;
   }
-  .bar span {
+  .bar-status span {
     display: block;
     margin-left: 0;
   }
-  .bar .link {
-    margin-left: 0;
+  .bar-actions button {
+    flex: auto;
+    gap: 3px;
   }
   .actions {
     flex-wrap: wrap;
@@ -687,12 +716,31 @@ textarea {
     width: 38px;
   }
 }
+@media (max-width: 420px) {
+  .bar-actions button {
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .bar-actions svg {
+    width: 14px;
+  }
+  .bar-actions .date-word {
+    display: none;
+  }
+  .actions button {
+    padding-inline: 6px;
+    font-size: 12px;
+  }
+}
 @media (max-width: 380px) {
   .range {
     grid-template-columns: 1fr;
   }
   .controls button svg {
     display: none;
+  }
+  .bar-actions {
+    gap: 3px;
   }
   .bar button {
     font-size: 12px;

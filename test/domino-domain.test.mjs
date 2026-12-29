@@ -53,6 +53,41 @@ const entry = (id, kind, start, parentId = '') => ({
   parentId,
 });
 
+test('new key and admin dates choose the next Domino by start unless explicitly overridden', () => {
+  const calendar = {
+    year: 2027,
+    schedule: [],
+    entries: [entry('first', 'domino', '2027-03-01'), entry('last', 'domino', '2027-06-01')],
+  };
+  const original = structuredClone(calendar);
+  const cases = [
+    ['before', 'key', '2027-02-01', 'last', 'first'],
+    ['same', 'admin', '2027-03-01', 'last', 'first'],
+    ['between', 'key', '2027-04-01', 'first', 'last'],
+    ['after', 'admin', '2027-07-01', 'first', 'last'],
+  ];
+  for (const [id, kind, start, supplied, expected] of cases) {
+    const item = { ...entry(id, kind, start, supplied), end: kind === 'key' ? '2027-08-01' : '' };
+    const added = changeEntry(calendar, item);
+    assert.deepEqual(find(added, id), { ...item, parentId: expected });
+  }
+  const manual = entry('manual', 'key', '2027-04-01', 'last');
+  assert.equal(find(changeEntry(calendar, manual, { parentOverride: 'first' }), manual.id).parentId, 'first');
+  const admin = entry('manual-admin', 'admin', '2027-04-01', 'last');
+  assert.equal(find(changeEntry(calendar, admin, { parentOverride: 'first' }), admin.id).parentId, 'first');
+  const note = entry('note', 'note', '', 'first');
+  assert.deepEqual(find(changeEntry(calendar, note), note.id), note);
+  assert.deepEqual(calendar, original);
+});
+
+test('adding a dated entry without any Domino does not create an orphan', () => {
+  const calendar = blank(2027);
+  for (const kind of ['key', 'admin']) {
+    assert.throws(() => changeEntry(calendar, entry(kind, kind, '2027-04-01', '')));
+  }
+  assert.deepEqual(calendar, blank(2027));
+});
+
 test('adding a Domino previews and moves only the keys between the two starts', () => {
   const item = entry('spring', 'domino', '2027-04-23');
   const expected = ['starting-pointe-cycle-1', 'beth-moore-simulcast', 'owac-conference'];

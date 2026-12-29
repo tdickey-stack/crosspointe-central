@@ -1,3 +1,4 @@
+import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import {canOpenCentralAdmin, workspacePermission} from "../shared/workspace-access.mjs";
 
 // These are Central's staff routes. Each destination still enforces its own
@@ -22,6 +23,7 @@ const groups = [
     ["Status Banner", "/admin/status-banner", "statusBanner"],
     ["Sunday", "/admin/sunday", "thisSunday"],
     ["Events", "/admin/events", "events"],
+    ["Devotionals", "/admin/devotionals", "keywordManager"],
     ["Print Mode", "/admin/bulletin", "bulletin"],
     ["Serve Needs", "/admin/serve-needs", "serveNeeds"],
     ["Resources", "/admin/resources", "resources"],
@@ -60,6 +62,7 @@ export function centralNavigation(profile, user) {
       return canOpenCentralAdmin(user, profile);
     }
     if (!key || key === "scoreboard" && profile.accountType === "staff") return true;
+    if (key === "keywordManager") return canOpenCentralAdmin(user, profile) && getKeywordManagerPageAccess_(pages) !== "none";
     const permission = level(pages, key);
     if (key === "users" || key === "wayfinder") return permission === "admin";
     return ["view","propose","edit","approve","admin"].includes(permission);

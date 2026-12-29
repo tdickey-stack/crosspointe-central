@@ -70,7 +70,7 @@ export function switchAction(w,kind) {
 export function keywordError(word, existing) {
   if (!/^[A-Z][A-Z0-9_]{1,23}$/.test(word)) return "Use 2–24 letters, numbers or underscores. Start with a letter.";
   if (word === "SERMON") return "Open SERMON in All keywords to edit the reply or manage sermon links.";
-  if (word === "READ") return "Open READ in All keywords to manage devotionals and linked posts.";
+  if (word === "READ") return "Open Devotionals in Central Admin to manage READ replies and linked posts.";
   if (existing.some(w => w.keyword === word)) return "Open the saved keyword to edit it.";
   return "";
 }

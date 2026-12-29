@@ -6,6 +6,17 @@ import {build} from "esbuild";
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(currentDir, "..");
+await build({
+  entryPoints: [path.join(projectRoot, "src", "sermon-links", "admin-devotionals.jsx")],
+  outfile: path.join(projectRoot, "public", "admin-devotionals.js"),
+  bundle: true,
+  format: "esm",
+  jsx: "automatic",
+  minify: true,
+  target: ["es2020"],
+  loader: {".css": "text"},
+});
+
 const outputFile = path.join(projectRoot, "public", "sermon-links.js");
 
 await build({

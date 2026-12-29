@@ -1,3 +1,4 @@
+import {trackPlanDays, trackPlanStart} from "./devotional-metrics.mjs";
 import React, {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {ScriptureReader, PassageReader, PassageTranslation,
@@ -181,7 +182,11 @@ function Plan({plan, number, go, reader}) {
         <div className="dv-end">
           <button type="button" className={marked ? "dv-secondary" : "dv-dark"}
             title={marked ? "Undo completion" : undefined} aria-pressed={marked}
-            onClick={() => setDone(marked ? done.filter(id => id !== day.id) : [...done,day.id])}>
+            onClick={() => {
+              const updated = marked ? done.filter(id => id !== day.id) : [...done, day.id];
+              setDone(updated);
+              trackPlanDays(plan, updated);
+            }}>
             <Icon name="check"/>{marked ? "Day " + number + " complete" : "Mark day complete"}
           </button>
           {marked && !complete && <button type="button" className="dv-next" onClick={() => select(next+1)}>
@@ -193,7 +198,7 @@ function Plan({plan, number, go, reader}) {
           <p>What’s one thing you want to keep doing this week?</p>
           <RouteLink href={libraryURL} className="dv-text" go={go}>Explore devotionals <Icon name="arrow" /></RouteLink>
         </div>}
-        <small className="dv-foot">Progress is saved on this device.</small>
+        <small className="dv-foot">Progress is saved on this device. Central counts starts and completed days without your name.</small>
       </article>
     </div>
   </div>;
@@ -216,6 +221,9 @@ export function EverydayBible({initialCatalog = null, ...props}) {
   const [pendingScroll, setPendingScroll] = useState(null);
   const pageRoot = useRef(null);
   const {id, screen, passage} = route;
+  useEffect(() => {
+    if (id && route.day && passage) trackPlanStart(id, route.day, passage.code);
+  }, [id, route.day, passage?.code]);
   const reader = {appKey: props.appKey, theme: props.theme};
   const plan = id && catalog?.plans.find(p => p.id === id);
   const isPlan = screen === "plan";

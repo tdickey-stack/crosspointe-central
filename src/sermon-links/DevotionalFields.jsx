@@ -5,6 +5,7 @@ import {socialChannels} from "./workflows.mjs";
 import {maxPosts,planUrl,postRows,secureUrl,slug} from "./devotionals.mjs";
 
 const icons = {
+  publishing:"M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h4m-4 3h7",
   overview:"M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   reply:"M4 4h16v13H10l-6 4V4zM8 9h8m-8 4h5",
   posts:"M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2",
@@ -23,24 +24,19 @@ function Field({label,value,change,rows,...props}) {
   return <label>{label}<Control value={value} rows={rows} onChange={e=>change(e.target.value)} {...props}/></label>;
 }
 
-export function Overview({plan,patch,go,current}) {
-  const [manual,setManual] = useState(!!plan.id);
+export function Overview({plan,patch,go,manualSlug,setManualSlug}) {
   return <>
     <h2>Overview</h2>
     <Field label="Devotional title" maxLength={160} value={plan.title}
-      change={title=>patch(!plan.revision && !manual ? {title,id:slug(title)} : {title})}/>
+      change={title=>patch(!plan.revision && !manualSlug ? {title,id:slug(title)} : {title})}/>
     <Field label="Introduction" rows={3} maxLength={2000} value={plan.description} change={description=>patch({description})}/>
     <Field label="Plan URL slug" maxLength={80} readOnly={!!plan.revision} spellCheck={false}
-      placeholder="your-plan" value={plan.id} change={id=>{setManual(true);patch({id:id.toLowerCase()});}}/>
+      placeholder="your-plan" value={plan.id} change={id=>{setManualSlug(true);patch({id:id.toLowerCase()});}}/>
     <small>{planUrl(plan.id)}<br/>{plan.revision ? "The URL stays the same when you edit this plan." :
       "Use lowercase letters, numbers and hyphens. The URL is permanent after the first save."}</small>
     <Field label="Cover image URL (optional)" value={plan.artwork} change={artwork=>patch({artwork})}
       maxLength={2048} type="text" inputMode="url" placeholder="https://…"/>
-    <div className="read-info">
-      <strong>READ direct messages</strong>
-      <p>{current ? "“"+(current.title || current.id)+"” is current." : "No plan is current."} Publishing makes this devotional current. Saving a draft leaves replies unchanged.</p>
-    </div>
-    <button className="km-action" onClick={()=>go("reply")}>Compose READ reply</button>
+    <button className="km-action" onClick={()=>go("day-0")}>Edit Day 1 →</button>
   </>;
 }
 
@@ -151,12 +147,12 @@ export function Posts({plan,plans,patch,request,setChannel,disabled}) {
     </div>
     <p className="hint">A new READ comment on a selected post or Reel gets this devotional, even after a newer plan comes out. Unlinked posts get no READ reply.</p>
     <input type="search" aria-label="Search posts" placeholder="Search Facebook and Instagram" value={query} onChange={e=>setQuery(e.target.value)}/>
-    <small>{plan.posts.length} of {maxPosts} selected · Publishing applies these links.</small>
+    <small>{plan.posts.length} of {maxPosts} selected · Saving a draft leaves live and scheduled links unchanged.</small>
     {feed===null && <p className="hint" role="status">Loading recent posts…</p>}
     {feed===false && <p className="notice" role="alert">Couldn’t refresh recent posts. Saved selections are still available.</p>}
     {feed && !rows.length && <p className="hint">{query?"No matching posts.":"No recent posts found."}</p>}
     <div className="read-posts">
-      {rows.map(({post,selected,owner,live})=>{
+      {rows.map(({post,selected,owner,live,scheduled})=>{
         const date = postDate(post.publishedAt);
         return <div className="read-post" key={key(post)} data-selected={selected}>
           <label>
@@ -169,7 +165,9 @@ export function Posts({plan,plans,patch,request,setChannel,disabled}) {
               <small><i className={post.platform} aria-hidden="true"/>{socialChannels[post.platform]}{date && " · "+date}</small>
               <strong>{post.caption || post.mediaId}</strong>
               {owner && <small>Assigned to {owner.title || owner.id}</small>}
-              {live && <small className={selected?"":"notice"}>{selected?"Linked now":"Will unlink on publish"}</small>}
+              {live && <small>Linked now</small>}
+              {scheduled && <small>Linked in the scheduled version</small>}
+              {(live || scheduled) && !selected && <small className="notice">Excluded from this draft</small>}
             </span>
           </label>
           {secureUrl(post.url) && <a href={post.url} target="_blank" rel="noopener noreferrer"

@@ -2,13 +2,14 @@ import React, {useCallback, useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {caption, groupClips, key, sermonChoices, sermonLinkVideoId, watch} from "./domain.mjs";
 import {Analytics} from "./Analytics.jsx";
+import {canOpenCentralAdmin} from "../shared/workspace-access.mjs";
 import {Keywords} from "./Keywords.jsx";
 import {ScheduledLinks} from "./ScheduledLinks.jsx";
 import {scheduledTime} from "./scheduled.mjs";
 import {CentralHeader} from "./CentralHeader.jsx";
 import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import "./style.css";
-import "./devotionals.css";
+import {request} from "./request.mjs";
 
 const icons = {
   check: "M5 12l4 4L19 6",
@@ -39,23 +40,6 @@ function Preview({url, label}) {
   if (!url) return null;
   return <a className="preview" href={url} aria-label={"Open " + label} title={"Open " + label}
     target="_blank" rel="noopener noreferrer"><Icon name="open"/></a>;
-}
-
-async function request(user, body) {
-  const token = await user.getIdToken();
-  const path = ["analytics","catalog"].includes(body.action) ? "/api/keyword-analytics" :
-    ["createSms","reviewSmsDelete","deleteSms"].includes(body.action) ? "/api/keyword-setup" : "/api/sermon-links";
-  const response = await fetch(path, {
-    method:"POST", headers:{Authorization:"Bearer " + token, "Content-Type":"application/json"},
-    body:JSON.stringify(body),
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result) {
-    throw Object.assign(new Error(result?.error || "Central couldn’t load the links. Try again."), {
-      status:response.status, code:result?.status,
-    });
-  }
-  return result;
 }
 
 function LatestSermon({data}) {
@@ -197,7 +181,7 @@ function Editor({user, profile}) {
         request(user,{action:"listWorkflows"}),
         request(user,{action:"catalog"}).catch(()=>null),
       ]);
-      setLibrary(current=>({...social,sms,smsReview:current?.smsReview}));
+      setLibrary(current=>({...social,sms,canOpenAdmin:canOpenCentralAdmin(user,profile),smsReview:current?.smsReview}));
     });
   }
   function switchPage(next,keyword="") {

@@ -25,7 +25,7 @@ test("staff only see the destinations granted to their account", () => {
   const staff = {active:true, pageAccess};
   assert.deepEqual(links(null), ["/"]);
   assert.deepEqual(links({...staff,active:false}), ["/"]);
-  assert.deepEqual(links(staff), ["/","/admin","/domino","/admin/notifications"]);
+  assert.deepEqual(links(staff), ["/","/admin","/domino","/admin/devotionals","/admin/notifications"]);
   Object.assign(pageAccess, {settings:"admin", users:"view", wayfinder:"view", scoreboard:"view"});
   const menu = links(staff);
   for (const url of ["/studio","/embeds","/admin/hub","/scoreboard"]) assert.ok(menu.includes(url));

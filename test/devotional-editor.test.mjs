@@ -9,6 +9,7 @@ import * as scripture from "../functions/scripture.js";
 import * as socialLink from "../functions/conversations/social-link.js";
 import * as workflows from "../src/sermon-links/workflows.mjs";
 import * as domain from "../src/sermon-links/domain.mjs";
+import * as scheduled from "../src/sermon-links/scheduled.mjs";
 import * as editor from "../src/sermon-links/devotionals.mjs";
 
 const {newPlan,editablePlan,planSubmission,saveDevotional,postRows} = editor;
@@ -17,14 +18,15 @@ const instagram = {platform:"instagram",mediaId:"3",caption:"Instagram Reel",pub
 const current = {...seedPlan,posts:[facebook],publishedPosts:[facebook]};
 const next = {...editablePlan(seedPlan),id:"new-plan",title:"New Plan",revision:0,publishedAt:"",
   reply:"A thought for today.\n\nRead along with us.",posts:[instagram]};
-const form = {plan:next,plans:[current],currentId:current.id,mode:"live",publish:true,canEdit:true};
+const form = {plan:next,plans:[current],currentId:current.id,mode:"live",operation:"publish",canEdit:true};
+const queued = {...next,revision:1,scheduledAt:"2099-06-07T14:00:00.000Z",scheduledPosts:[instagram]};
 const unexpected = ()=>assert.fail("Unexpected confirmation or network request");
 
 // Match the existing keyword tests and render the client without a Firebase session.
 function component(name,react=React,imports={}) {
   const jsx = readFileSync(new URL("../src/sermon-links/"+name+".jsx",import.meta.url),"utf8");
   const {code} = transformSync(jsx,{loader:"jsx",format:"cjs"});
-  const modules = {react,"./workflows.mjs":workflows,"./devotionals.mjs":editor,"./domain.mjs":domain,
+  const modules = {react,"./scheduled.mjs":scheduled,"./workflows.mjs":workflows,"./devotionals.mjs":editor,"./domain.mjs":domain,
     "../../functions/scripture.js":scripture,"../../functions/conversations/social-link.js":socialLink,...imports};
   const module = {exports:{}};
   new Function("module","require",code)(module,id=>modules[id]);
@@ -32,38 +34,50 @@ function component(name,react=React,imports={}) {
 }
 const fields = component("DevotionalFields");
 const preview = component("DevotionalPreview");
-const {PlanEditor} = component("Devotionals",React,{"./DevotionalFields.jsx":fields,"./DevotionalPreview.jsx":preview});
+const publishing = component("DevotionalPublishing");
+const {PlanEditor} = component("Devotionals",React,{"./DevotionalFields.jsx":fields,"./DevotionalPreview.jsx":preview,
+  "./DevotionalPublishing.jsx":publishing,"./PlanStats.jsx":component("PlanStats")});
 const render = (Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
-test("READ has a dedicated directory entry and cannot be created as a normal keyword or SMS action",async()=>{
+test("READ links to Central Admin and cannot be created as a normal keyword or SMS action",async()=>{
   const states = ["","","READ"];
   const {Library} = component("Library",{...React,useState:value=>React.useState(states.length?states.shift():value)});
   const data = {workflows:[],canEdit:true,sms:{rows:[],canCreateSms:true}};
   const row = render(Library,{data});
-  assert.match(row,/READ.*Devotional reading plans.*Manage devotionals/);
+  assert.match(row,/READ.*href="\/admin\/devotionals".*Open in Central Admin/);
+  assert.match(row,/href="\/admin\/devotionals\?section=reply"/);
+  assert.match(row,/href="\/admin\/devotionals\?section=posts"/);
   assert.doesNotMatch(row,/Create SMS reply|Set up social reply/);
-  assert.match(workflows.keywordError("READ",[]),/Open READ/);
+  assert.match(workflows.keywordError("READ",[]),/Central Admin/);
   const read = {...workflows.newWorkflow("READ"),message:"Hello"};
   assert.match(workflows.smsBlock(read,data),/Facebook and Instagram/);
   for (const revision of [0,1]) {
-    await assert.rejects(workflows.saveChannels({...read,revision},data,unexpected,unexpected),/Open READ/);
+    await assert.rejects(workflows.saveChannels({...read,revision},data,unexpected,unexpected),/Central Admin/);
   }
 });
 
 test("staff can browse plans and copy links, and viewers have no save or publish controls",()=>{
   const catalog = {plans:[current,{...next,revision:1,hasDraft:true}],currentId:current.id,canEdit:true};
   const html = render(PlanEditor,{catalog});
-  assert.match(html,/Unashamed · Current · Published/);
-  assert.match(html,/New Plan · Draft/);
+  assert.match(html,/← Central Admin.*All plans \(2\).*Duplicate.*New devotional/);
+  assert.match(html,/Live · Current for READ/);
+  assert.match(html,/Reader participation.*Loading participation/);
+  const browser = render(publishing.PlanBrowser,catalog);
+  assert.match(browser,/Search devotionals/);
+  assert.match(browser,/New Plan.*Draft.*Unashamed.*Live · Current for READ/);
   assert.match(html,/View published plan/);
   assert.match(html,/href="\/bible\?devotional=unashamed"/);
   assert.match(html,/Copy link to Acts 21:27–22:22/);
   assert.match(html,/href="\/bible\?passage=ACT.21.27-22.22"/);
-  assert.match(html,/READ reply.*Linked posts.*Devotional thought.*Reflect.*Respond.*Additional links/s);
-  assert.match(html,/Save draft.*Publish changes/);
+  assert.match(html,/READ reply.*Linked posts.*Devotional title.*Plan URL slug/s);
+  const day = render(fields.DayFields,{plan:next,index:0});
+  assert.match(day,/Devotional thought.*Reflect.*Respond.*Additional links/s);
+  assert.match(html,/Publish now.*Schedule….*Save draft/);
+  const blank = render(PlanEditor,{catalog:{...catalog,plans:[]}});
+  assert.doesNotMatch(blank,/Reader participation|Duplicate|View published plan/);
   const viewer = render(PlanEditor,{catalog:{...catalog,canEdit:false}});
   assert.match(viewer,/<fieldset disabled=""/);
-  assert.doesNotMatch(viewer,/Save draft|Publish changes|New devotional|Add day/);
+  assert.doesNotMatch(viewer,/Save draft|Publish now|Schedule…|Duplicate|New devotional|Add day/);
 });
 
 test("live preview shows the appropriate DM destination and never renders unsafe media or links",()=>{
@@ -97,9 +111,10 @@ test("multiple passages, cross-chapter ranges and reordered days keep stable IDs
 
 test("unfinished days can be saved but publishing requires all three Rs",async()=>{
   const plan = {...newPlan(),id:"in-progress"};
-  const draft = await saveDevotional({...form,plan,publish:false},async body=>{
+  const draft = await saveDevotional({...form,plan,operation:undefined},async body=>{
     assert.equal(body.action,"saveDevotional");
-    assert.equal(body.publish,false);
+    assert.equal(body.operation,"draft");
+    assert.equal("publish" in body,false);
     assert.equal(body.plan.revision,0);
     assert.deepEqual(body.plan.days[0].refs,[]);
     return {plan:{...body.plan,revision:1,hasDraft:true,publishedAt:""},currentId:current.id};
@@ -154,7 +169,8 @@ test("publishing requires explicit approval for a current change or removal, and
   assert.equal(result.currentId,next.id);
   assert.equal(calls.length,1);
   const [body] = calls;
-  assert.equal(body.publish,true);
+  assert.equal(body.operation,"publish");
+  assert.equal("publish" in body,false);
   assert.equal(body.plan.reply,next.reply);
   assert.deepEqual(body.plan.posts,[instagram]);
   assert.equal("publishedPosts" in body.plan,false);
@@ -169,4 +185,171 @@ test("view-only, stale, duplicate, malformed and unconfirmed saves never report 
   for (const response of [{},{plan:next},{plan:{...next,revision:1,publishedAt:"2027-01-01"},currentId:current.id}]) {
     await assert.rejects(saveDevotional(form,async()=>response,()=>true),/confirm the save/);
   }
+});
+
+test("the READ and post deep links open the branded DM preview",()=>{
+  const catalog = {plans:[current],currentId:current.id,canEdit:true};
+  for (const initialSection of ["reply","posts"]) {
+    const html = render(PlanEditor,{catalog,initialSection});
+    assert.match(html,/CrossPointe Church.*Instagram/s);
+    assert.match(html,initialSection==="reply" ? /Messenger button label/ : /Search posts/);
+  }
+});
+
+test("plan browser filters overlapping states and shows future releases in date order",()=>{
+  const later = {...queued,id:"later",scheduledAt:"2099-06-21T14:00:00.000Z"};
+  const earlier = {...queued,id:"earlier",title:"Edited",hasDraft:true,scheduledTitle:"First week",
+    updatedAt:"2099-01-06T14:00:00.000Z",publishedAt:"2099-01-01T14:00:00.000Z",publishedTitle:"Previously live"};
+  const draft = {...next,id:"draft",hasDraft:true,updatedAt:"2099-01-07T14:00:00.000Z"};
+  const plans = [current,later,earlier,draft];
+  const ids = (filter,query)=>editor.browsePlans(plans,filter,query).map(item=>item.id);
+  assert.deepEqual(ids("Scheduled"),["earlier","later"]);
+  assert.deepEqual(ids("Live"),["earlier",current.id]);
+  assert.deepEqual(ids("Draft"),["draft","earlier"]);
+  assert.deepEqual(ids("All","  week"),["earlier"]);
+  assert.deepEqual(ids("All","PREVIOUS"),["earlier"]);
+  assert.deepEqual(ids("All"),["earlier","later","draft",current.id]);
+  const html = render(publishing.PlanBrowser,{plans,currentId:earlier.id});
+  assert.match(html,/Scheduled as “First week”.*Live as “Previously live”/);
+  assert.match(html,/Scheduled · .*9:00 AM CDT.*Live · Current for READ.*8:00 AM CST.*Draft changes/);
+});
+
+test("publishing controls show both the live and scheduled versions and prefill Chicago time",()=>{
+  const plan = {...current,scheduledAt:queued.scheduledAt,hasDraft:true,title:"Draft week",
+    publishedTitle:"Live week",scheduledTitle:"Next week"};
+  const catalog = {plans:[plan],canEdit:true,currentId:plan.id};
+  const html = render(PlanEditor,{catalog,initialSection:"publishing"});
+  assert.match(html,/Current for READ · .*Live week.*Next · .*Next week/);
+  assert.match(html,/Cancel schedule.*datetime-local.*2099-06-07T09:00.*Reschedule.*Unpublish.*Publish now/s);
+  const viewer = render(PlanEditor,{catalog:{...catalog,canEdit:false},initialSection:"publishing"});
+  assert.doesNotMatch(viewer,/Cancel schedule|datetime-local|>Reschedule<|>Unpublish<|Publish now/);
+});
+
+test("duplicate copies content with fresh IDs, an available slug and no existing social or release metadata",()=>{
+  const source = {...current,scheduledAt:queued.scheduledAt,scheduledPosts:[instagram]};
+  const copy = editor.duplicatePlan(source,[source,{id:"copy-of-unashamed"}]);
+  assert.equal(copy.id,"copy-of-unashamed-2");
+  assert.equal(copy.title,"Copy of Unashamed");
+  assert.equal(copy.revision,0);
+  assert.equal(copy.reply,source.reply);
+  assert.deepEqual(copy.posts,[]);
+  assert.equal(copy.scheduledAt,"");
+  assert.equal(copy.publishedAt,"");
+  assert.equal("scheduledPosts" in copy,false);
+  assert.equal("publishedPosts" in copy,false);
+  for (const [index,day] of copy.days.entries()) {
+    assert.notEqual(day.id,source.days[index].id);
+    assert.deepEqual({...day,id:source.days[index].id},source.days[index]);
+  }
+  const long = editor.duplicatePlan({...source,title:"a".repeat(160)},[]);
+  const second = editor.duplicatePlan({...source,title:"a".repeat(160)},[long]);
+  assert.ok(second.id.length<=80 && second.id!==long.id && second.title.length<=160);
+  assert.doesNotThrow(()=>planSubmission(second,[long],true));
+});
+
+test("schedule conversion respects CST and CDT and rejects past, missing and repeated wall-clock times",()=>{
+  const cutoff = Date.parse("2027-01-01T12:00:00.000Z");
+  for (const [local,iso] of [["2027-01-03T09:30","2027-01-03T15:30:00.000Z"],["2027-06-06T09:30","2027-06-06T14:30:00.000Z"]]) {
+    assert.equal(editor.scheduleInstant(local,cutoff),iso);
+    assert.equal(editor.scheduleInput(iso),local);
+  }
+  for (const local of ["","2027-03-14T02:15","2027-11-07T01:30","2027-02-31T08:00","2027-01-01T06:00"]) {
+    assert.throws(()=>editor.scheduleInstant(local,cutoff),error=>error.section==="publishing");
+  }
+});
+
+test("scheduling needs publishable content, specific confirmation and a matching server release time",async()=>{
+  const options = {...form,operation:"schedule",localTime:"2099-06-07T09:00"};
+  await assert.rejects(saveDevotional({...options,plan:{...next,reply:""}},unexpected,unexpected),/READ reply/);
+  await assert.rejects(saveDevotional({...options,localTime:""},unexpected,unexpected),/date and time/);
+  assert.equal(await saveDevotional(options,unexpected,prompt=>{
+    assert.match(prompt,/Schedule “New Plan” for Jun 7, 2099, 9:00 AM CDT/);
+    return false;
+  }),null);
+  await assert.rejects(saveDevotional(options,async()=>({plan:{...queued,scheduledAt:""},currentId:current.id}),()=>true),/confirm/);
+  const result = await saveDevotional(options,async body=>{
+    assert.equal(body.operation,"schedule");
+    assert.equal(body.scheduledAt,queued.scheduledAt);
+    assert.equal("scheduledAt" in body.plan,false);
+    assert.equal("publish" in body,false);
+    return {plan:queued,currentId:current.id};
+  },()=>true);
+  assert.equal(result.currentId,current.id);
+  const revised = {...options,plan:queued,plans:[current,queued],localTime:"2099-06-14T09:00"};
+  await saveDevotional(revised,async body=>{
+    assert.equal(body.expectedSchedule,queued.scheduledAt);
+    assert.equal(body.scheduledAt,"2099-06-14T14:00:00.000Z");
+    return {plan:{...queued,revision:2,scheduledAt:body.scheduledAt},currentId:current.id};
+  },prompt=>{
+    assert.match(prompt,/replaces the scheduled version/);
+    return true;
+  });
+});
+
+test("draft saves respect both scheduled and live versions, including scheduled post reservations",async()=>{
+  const plan = {...current,scheduledAt:queued.scheduledAt,scheduledPosts:[instagram],hasDraft:true,posts:[]};
+  assert.throws(()=>planSubmission(next,[plan],true),/another plan/);
+  const rows = postRows([plan],plan,[]);
+  assert.equal(rows.length,2);
+  assert.equal(rows.find(row=>row.post===instagram).scheduled,true);
+  const options = {...form,operation:"draft",plan,plans:[plan],localTime:"2099-06-14T09:00"};
+  const response = {plan:{...plan,revision:2},currentId:plan.id};
+  await saveDevotional(options,async body=>{
+    assert.equal("scheduledAt" in body,false);
+    assert.equal("scheduledPosts" in body.plan,false);
+    return response;
+  },unexpected);
+  for (const change of [{scheduledAt:""},{publishedAt:""},{hasDraft:false}]) {
+    await assert.rejects(saveDevotional(options,async()=>({...response,plan:{...response.plan,...change}}),unexpected),/confirm/);
+  }
+});
+
+test("cancel and unpublish require confirmation and retain the supplied draft, including partial edits",async()=>{
+  const plan = {...current,scheduledAt:queued.scheduledAt,hasDraft:true,title:""};
+  for (const operation of ["cancel","unpublish"]) {
+    const options = {...form,plan,plans:[plan],operation};
+    assert.equal(await saveDevotional(options,unexpected,prompt=>{
+      assert.match(prompt,/saved as a draft/);
+      assert.match(prompt,operation==="cancel" ? /live version.*unchanged/ : /cancels the scheduled publication.*READ direct messages/s);
+      return false;
+    }),null);
+    const publishedAt = operation==="cancel" ? current.publishedAt : "";
+    const response = {plan:{...plan,revision:2,scheduledAt:"",publishedAt},currentId:publishedAt ? current.id : ""};
+    await saveDevotional(options,async body=>{
+      assert.equal(body.operation,operation);
+      assert.equal(body.plan.title,"");
+      assert.equal("scheduledAt" in body,false);
+      return response;
+    },()=>true);
+    await assert.rejects(saveDevotional(options,async()=>({...response,plan:{...plan,revision:2}}),()=>true),/confirm/);
+    await assert.rejects(saveDevotional({...form,operation},unexpected,unexpected),/publishing status/);
+  }
+});
+
+test("weekly shortcuts keep the local hour across DST and never pick a release automatically",()=>{
+  assert.equal(editor.followingWeek("2027-03-07T15:30:00.000Z"),"2027-03-14T09:30");
+  assert.equal(editor.followingWeek("2027-10-31T14:30:00.000Z"),"2027-11-07T09:30");
+  const html = render(publishing.Publishing,{plan:next,lastRelease:queued.scheduledAt,canEdit:true,localTime:""});
+  assert.match(html,/datetime-local" value="".*Use one week after/);
+});
+
+test("draft save can cross a release boundary without undoing the just-published edition",async()=>{
+  const plan = {...queued,scheduledAt:"2026-06-07T14:00:00.000Z"};
+  const options = {...form,operation:"draft",plan,plans:[plan]};
+  const result = await saveDevotional(options,async()=>({
+    plan:{...plan,revision:2,hasDraft:true,scheduledAt:"",publishedAt:plan.scheduledAt},currentId:plan.id,
+  }),unexpected);
+  assert.equal(result.plan.publishedAt,plan.scheduledAt);
+});
+
+test("participation uses all starts as denominator and distinguishes zero from no data",()=>{
+  const {CompletionSummary} = component("PlanStats");
+  const stats = {started:10, participating:8, completed:5,
+    days:[{id:"one", title:"A first step", completed:7},{id:"two", title:"Next step", completed:6}]};
+  const html = render(CompletionSummary,{stats});
+  assert.match(html,/50%/);
+  assert.match(html,/Day 1 · A first step.*value="7" max="10"/);
+  const empty = render(CompletionSummary,{stats:{started:0,participating:0,completed:0,days:[]}});
+  assert.match(empty,/No starts/);
+  assert.doesNotMatch(empty,/NaN|Infinity|%/);
 });

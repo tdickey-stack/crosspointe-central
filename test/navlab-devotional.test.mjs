@@ -80,6 +80,7 @@ test("public and manager routes ship with the shared authenticated backend", () 
   const {hosting:{rewrites}}=JSON.parse(readFileSync(new URL("../firebase.json",import.meta.url)));
   const rewrite = name => rewrites.find(item => item.source === name);
   assert.equal(rewrite("/bible{,/}").destination,"/index.html");
+  assert.deepEqual(rewrite("/api/devotional-progress").function,rewrite("/api/sermon-links").function);
   assert.deepEqual(rewrite("/api/devotionals").function,rewrite("/api/sermon-links").function);
 });
 

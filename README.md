@@ -74,7 +74,9 @@ The Bible tab opens the standalone reader. Share a passage with
 book. The devotional reader defaults to ESV and keeps its translation and
 reading progress on this device. The regular reader keeps its own bookmark.
 
-In Keyword Manager, open **READ → Manage devotionals**. Edit a day’s Read,
+Open **Central Admin → Content → Devotionals** at `/admin/devotionals`.
+The READ card in Keyword Manager links there. Existing Keyword Manager
+permissions control access. Edit a day’s Read,
 Reflect and Respond sections, customize the reply, then choose Linked posts.
 Saving a draft leaves current replies unchanged. Publishing makes that plan
 current for Facebook and Instagram DMs. A READ comment receives the plan
@@ -82,8 +84,24 @@ published for that specific post. Unassigned comments receive no READ reply.
 Create a new plan for each week to preserve historical links. Republishing an
 older plan makes it current again.
 
-The launch plan comes from `functions/devotional-seed.js` until edited.
-The manager saves drafts and published snapshots in `centralDevotionals`
+Use **Duplicate** for a new week with fresh progress and no linked posts.
+**Publishing** uses America/Chicago time. Scheduling freezes a copy of the
+plan, reply and post assignments. Later draft saves leave the scheduled copy
+alone. Reschedule to replace it. The API and READ webhook compare the
+publication time with the server clock on every request. Unpublish removes
+the release and retains the draft and participation totals.
+
+**Overview → Reader participation** counts one browser per plan starting
+with its first assigned passage open or explicit completion. It shows how
+many browsers have marked at least one day, all days and each individual day.
+Undo updates the counts. Completion rate is finished divided by started.
+The browser stores a random token per plan. The progress endpoint receives
+that token, and Firestore stores a hash and progress group under
+`centralDevotionalMetrics`. Only the staff endpoint returns totals. Counts
+are estimates and are unavailable when browser storage is disabled.
+
+The example plan in `functions/devotional-seed.js` starts as a staff-only draft.
+Admin saves draft, scheduled and published snapshots in `centralDevotionals`
 and records the current and per-post routes in `centralDevotionalRouting`.
 The public endpoint `GET /api/devotionals` returns published readings.
 Meta delivery uses the existing social keyword and live delivery settings.

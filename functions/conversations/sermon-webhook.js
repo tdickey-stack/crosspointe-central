@@ -174,7 +174,7 @@ export function sermonRecorder({
       // Replays of test, ignored and historical receive-only matches stop here.
       if (read) {
         workflow = await db.runTransaction(async (tx) => {
-          const plan = await devotionalWorkflow(db, tx, match);
+          const plan = await devotionalWorkflow(db, tx, match, now);
           if (!plan || !eligibleForReply({...match, workflow: plan},
               env, now())) return;
           tx.create(ref, {...receipt, keyword: "READ", planId: plan.planId,

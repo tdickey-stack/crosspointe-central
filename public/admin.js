@@ -21,6 +21,7 @@
   var PUBLISH_PREVIEW_CONTENT_ENDPOINT = "/api/admin/publish-preview-content";
   var BULLETIN_MODE_ENDPOINT = "/api/admin/bulletin-mode";
   var homePromotionsView = null;
+  var devotionalsView = null;
   var keywordWorkflowView = null;
   var livestreamView = null;
   var BULLETIN_CAMPAIGN_ICON_PATH = "/bulletin-campaign-icons/";
@@ -199,6 +200,15 @@
       summary: "Main Central homepage copy plus the Sunday-mode hero and labels that belong on the Hub page.",
       collectionPath: DRAFT_HUB_SETTINGS_DOC_PATH,
       status: "Preview workflow",
+    },
+    {
+      id: "devotionals",
+      label: "Devotionals",
+      route: "/admin/devotionals",
+      pageAccessKey: "keywordManager",
+      summary: "Create Bible reading plans, schedule releases and see reader participation.",
+      collectionPath: "",
+      status: "Scheduled publishing",
     },
     {
       id: "home-promotions",
@@ -461,7 +471,7 @@
   ];
   var ADMIN_NAV_SECTIONS = [
     {label: "", items: ["overview", "change-requests"]},
-    {label: "Content", items: ["hub", "sunday", "bulletin", "events", "next-steps"]},
+    {label: "Content", items: ["hub", "sunday", "bulletin", "events", "devotionals", "next-steps"]},
     {label: "Administration", items: ["notifications", "integrations", "wayfinder", "settings"]},
   ];
   var ADMIN_TAB_LABELS = {
@@ -479,6 +489,7 @@
   var ADMIN_PAGE_HINTS = {
     overview: "Your Admin dashboard",
     hub: "Slides, buttons and layout",
+    devotionals: "Reading plans, scheduling and participation",
     "home-promotions": "Scheduled highlights",
     "quick-links": "Shortcuts and URLs",
     "status-banner": "Urgent announcements",
@@ -516,6 +527,7 @@
     "settings-rooms": "planning center",
     "sermon-links": "facebook instagram clearstream sms sermon links",
     "settings-livestream": "live stream",
+    devotionals: "everyday bible scripture reading plans read keyword completions devotional",
     "home-promotions": "promotions",
     notifications: "preferences alerts",
     integrations: "calendar youtube resi google docs bible youversion planning center",
@@ -531,6 +543,7 @@
     "next-steps": "M3 18v-4h5v-4h5V6h7M16 2l4 4-4 4M3 21h18",
     "quick-links": "M9 14l6-6M7 10l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3",
     "status-banner": "M5 21V4m0 1c5-5 9 4 15-1v10c-6 5-10-4-15 1",
+    devotionals: "M12 6C9 4 5 4 2 5v14c3-1 7-1 10 1 3-2 7-2 10-1V5c-3-1-7-1-10 1Zm0 0v14",
     "home-promotions": "M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z",
     "serve-needs": "M12 21 4 13C-3 6 7-1 12 6c5-7 15 0 8 7Z",
     campaigns: "M3 9h6l11-5v15L9 14H3ZM9 9v5M5 14l2 7h4l-2-7",
@@ -3103,6 +3116,7 @@
   }
 
   function hasAdminUnsavedChanges_(scope) {
+    if (!scope && devotionalsView && devotionalsView.dirty) return true;
     if (!scope && hasPendingAdminUsersChanges_()) return true;
     if (scope) {
       return isAdminDirtyScope_(scope);
@@ -5974,6 +5988,7 @@
       teamEditor = null;
       artworkView = null;
       disposeHomePromotions_();
+      disposeDevotionals_();
       keywordWorkflowView = null;
       livestreamView = null;
       document.title = "Sign in · Central Admin";
@@ -6063,6 +6078,7 @@
     syncTeamEditor_();
     syncArtworkEditor_(currentPage);
     syncHomePromotions_(currentPage);
+    syncDevotionals_(currentPage);
     syncKeywordWorkflows_(currentPage);
     syncLivestream_(currentPage);
     maybeLoadCurrentPageData_();
@@ -6223,6 +6239,51 @@
     root.showArtworkError(problem);
     root.scrollIntoView({block: "center"});
     return false;
+  }
+
+  function disposeDevotionals_() {
+    if (devotionalsView && devotionalsView.cleanup) devotionalsView.cleanup();
+    devotionalsView = null;
+  }
+
+  function syncDevotionals_(page) {
+    if (page.id !== "devotionals" || !isActiveAdminUserRecord_()) {
+      disposeDevotionals_();
+      return;
+    }
+    var root = document.getElementById("devotionals-root");
+    if (!root) return;
+    var user = adminState.user;
+    var permission = getPageAccessLevel_("keywordManager");
+    // Admin refreshes its shell when background data arrives. Keep the open
+    // draft mounted only while the same staff member still has access.
+    if (devotionalsView && devotionalsView.user === user &&
+        devotionalsView.permission === permission) {
+      root.replaceWith(devotionalsView.root);
+      return;
+    }
+    disposeDevotionals_();
+    var view = {root: root, user: user, permission: permission, dirty: false};
+    devotionalsView = view;
+    var section = new URLSearchParams(window.location.search).get("section");
+    import("/admin-devotionals.js?v=1").then(function(module) {
+      if (devotionalsView !== view) return;
+      view.cleanup = module.mountDevotionals(root, {
+        user: user,
+        canEdit: isEditorLevelPermission_(permission),
+        initialSection: section,
+        setEditing: function(dirty) { view.dirty = dirty; },
+        close: function() {
+          if (devotionalsView !== view) return;
+          view.dirty = false;
+          navigateToAdminPage_("overview");
+        },
+      });
+    }).catch(function() {
+      if (devotionalsView === view) {
+        root.textContent = "Devotionals could not load. Refresh this page to retry.";
+      }
+    });
   }
 
   function disposeHomePromotions_() {
@@ -7299,6 +7360,9 @@
   }
 
   function renderAdminPagePanel_(currentPage) {
+    if (currentPage.id === "devotionals") {
+      return '<div id="devotionals-root">Loading devotionals…</div>';
+    }
     if (currentPage.id === "home-promotions") {
       return "<section class=\"central-admin-panel\"><div id=\"home-promotions-root\" class=\"central-admin-page-body\">Loading Home highlights…</div></section>";
     }

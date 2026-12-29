@@ -100,37 +100,112 @@ function social(plan, publish) {
   return {reply, button};
 }
 
-function record(id, data) {
-  if (id !== seedPlan.id) return data || {};
-  // The launch preview was made public before the series was scheduled.
-  // Preserve any edits made against that original copy as a staff-only draft.
-  if (!data) return {draft: {...seedPlan, publishedAt: "", hasDraft: true}};
-  if (data.published?.publishedAt <= "2026-12-29T20:36:20.000Z") {
-    return {...data, published: null, draft: data.draft || data.published};
-  }
-  return data;
+const previewEnd = "2026-12-29T20:36:20.000Z";
+
+function isInstant(value) {
+  if (typeof value !== "string" || value.length !== 24) return false;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) && new Date(ms).toISOString() === value;
 }
 
-function editable({published, draft}) {
-  return {...(draft || published), publishedAt: published?.publishedAt || "",
-    hasDraft: !!draft, publishedPosts: published?.posts || []};
-}
-
-export async function listDevotionals(db, admin = false) {
-  const source = db.collection(collection);
-  const {docs} = await (admin ? source : source.select("published")).get();
-  const records = new Map([[seedPlan.id, record(seedPlan.id)]]);
-  for (const doc of docs) records.set(doc.id, record(doc.id, doc.data()));
-  const plans = [];
-  for (const {published, draft} of records.values()) {
-    if (admin) plans.push(editable({published, draft}));
-    else if (published) {
-      plans.push({...content(published, true),
-        publishedAt: published.publishedAt});
+// Resolve one immutable snapshot as of the same server instant on every
+// surface. Crossing a release boundary needs no write or background task.
+function record(id, data, time) {
+  let {published, scheduled, draft, updatedAt} = data || {};
+  if (id === seedPlan.id) {
+    if (!data) draft = seedPlan;
+    // Retain edits to the original launch preview for staff only.
+    if (published?.publishedAt <= previewEnd && !published.sequence) {
+      draft ||= published;
+      published = null;
     }
   }
-  plans.sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
-  return {plans, currentId: plans.find((p) => p.publishedAt)?.id || ""};
+  if (scheduled?.id !== id || !isInstant(scheduled.publishedAt)) {
+    scheduled = null;
+  } else if (Date.parse(scheduled.publishedAt) <= time) {
+    published = scheduled;
+    scheduled = null;
+  }
+  if (published?.id !== id || !isInstant(published.publishedAt) ||
+      Date.parse(published.publishedAt) > time) published = null;
+  const lastPublished = data?.lastPublished;
+  return {published, scheduled, draft, updatedAt, lastPublished};
+}
+
+function editable({published, scheduled, draft, updatedAt, lastPublished}) {
+  const version = draft || scheduled || published;
+  const date = updatedAt?.toDate?.() || updatedAt;
+  return {...content(version, false), ...social(version, false),
+    revision: version.revision, posts: version.posts || [],
+    updatedAt: date instanceof Date ? date.toISOString() : "",
+    hasDraft: !!draft, publishedAt: published?.publishedAt || "",
+    lastPublishedAt: published?.publishedAt || lastPublished?.publishedAt || "",
+    scheduledAt: scheduled?.publishedAt || "",
+    publishedTitle: published?.title || "",
+    scheduledTitle: scheduled?.title || "",
+    publishedPosts: published?.posts || [],
+    scheduledPosts: scheduled?.posts || []};
+}
+
+function publicPlan(plan) {
+  return {...content(plan, true), publishedAt: plan.publishedAt};
+}
+
+async function readRecord(db, id, now, tx) {
+  if (typeof id !== "string" || id.length > 80 || !slug.test(id)) return {};
+  const ref = db.collection(collection).doc(id);
+  const doc = await (tx ? tx.get(ref) : ref.get());
+  return record(id, doc.data(), now());
+}
+
+export async function getPublishedPlan(db, id, now = Date.now, tx) {
+  const {published} = await readRecord(db, id, now, tx);
+  return published ? publicPlan(published) : null;
+}
+
+// Statistics need day identities and names, never private edits or replies.
+function labels({id, title, publishedAt, days}) {
+  return {id, title, publishedAt,
+    days: days.map(({id, title}) => ({id, title}))};
+}
+
+export async function getStatsPlan(db, id, now = Date.now) {
+  const {published, lastPublished} = await readRecord(db, id, now);
+  const plan = published || lastPublished;
+  return plan && plan.id === id ? labels(plan) : null;
+}
+
+// A tie breaker keeps simultaneous releases deterministic without moving
+// the READ eligibility cutoff a millisecond into the future.
+function newest(a, b) {
+  return (b?.publishedAt || "").localeCompare(a?.publishedAt || "") ||
+    (b?.sequence || 0) - (a?.sequence || 0);
+}
+
+export async function listDevotionals(db, admin = false, now = Date.now) {
+  const source = db.collection(collection);
+  const {docs} = await (admin ? source :
+    source.select("published", "scheduled")).get();
+  const time = now();
+  const rows = docs.map((doc) => record(doc.id, doc.data(), time));
+  if (admin && !docs.some((doc) => doc.id === seedPlan.id)) {
+    rows.push(record(seedPlan.id, null, time));
+  }
+  rows.sort((a, b) => newest(a.published, b.published));
+  const plans = [];
+  for (const row of rows) {
+    if (admin && (row.draft || row.scheduled || row.published)) {
+      plans.push(editable(row));
+    } else if (row.published) {
+      plans.push(publicPlan(row.published));
+    }
+  }
+  return {plans, currentId: rows[0]?.published?.id || ""};
+}
+
+function allPosts({draft, scheduled, published}) {
+  return [...(published?.posts || []), ...(scheduled?.posts || []),
+    ...(draft?.posts || [])];
 }
 
 // Trust only post metadata from Meta or a prior verified selection. Old
@@ -141,8 +216,7 @@ async function verifiedPosts(ref, input, loadPosts) {
   if (keys.some((key) => !key) || new Set(keys).size !== keys.length) {
     throw new InputError(400, "Choose different Facebook or Instagram posts.");
   }
-  const {draft, published} = (await ref.get()).data() || {};
-  const known = new Map([...(published?.posts || []), ...(draft?.posts || [])]
+  const known = new Map(allPosts((await ref.get()).data() || {})
       .map((post) => [postKey(post), post]));
   if (keys.some((key) => !known.has(key))) {
     const {clips} = await loadPosts();
@@ -159,18 +233,78 @@ async function verifiedPosts(ref, input, loadPosts) {
   });
 }
 
+// Keep only upcoming times and the latest live pointer on the DM route.
+// A receipt reads two documents regardless of the number of weeks.
+function currentId(route, time) {
+  const due = route.upcoming?.find((p) => Date.parse(p.publishedAt) <= time);
+  if (due) return due.planId;
+  if (route.planId === seedPlan.id && !route.sequence &&
+      route.publishedAt <= previewEnd) return "";
+  return route.planId || "";
+}
+
+async function calendar(db, tx, id, update, time, sequence) {
+  // Rebuild the route from release metadata in the same transaction as the
+  // edit. Withdrawing the latest plan also restores its correct predecessor.
+  const fields = ["published", "scheduled"].flatMap((name) =>
+    ["id", "publishedAt", "sequence"].map((key) => name + "." + key));
+  const {docs} = await tx.get(db.collection(collection).select(...fields));
+  const rows = docs.filter((doc) => doc.id !== id)
+      .map((doc) => record(doc.id, doc.data(), time));
+  rows.push(update);
+  const live = rows.map((row) => row.published).filter(Boolean).sort(newest)[0];
+  const upcoming = rows.map((row) => row.scheduled).filter(Boolean)
+      .sort(newest).map((plan) => ({
+        planId: plan.id, publishedAt: plan.publishedAt,
+      }));
+  return {planId: live?.id || "", publishedAt: live?.publishedAt || "",
+    upcoming, sequence};
+}
+
+async function reservePosts(tx, routing, id, before, update, time) {
+  const old = allPosts(before).map(postKey);
+  const desired = new Set(allPosts(update).map(postKey));
+  const retained = new Set(allPosts({...update, published: null}).map(postKey));
+  const refs = Array.from(new Set([...old, ...desired]), (k) => routing.doc(k));
+  for (const route of refs.length ? await tx.getAll(...refs) : []) {
+    const owner = route.data();
+    if (!desired.has(route.id)) {
+      if (owner?.planId === id) tx.delete(route.ref);
+      continue;
+    }
+    if (owner && owner.planId !== id && !(Date.parse(owner.until) <= time)) {
+      throw new InputError(409, "A post belongs to another devotional. " +
+        "Remove it there before assigning it here.");
+    }
+    // Release live-only reservations exactly when a replacement takes over,
+    // even if the old plan is never edited again.
+    const until = !retained.has(route.id) && update.scheduled?.publishedAt;
+    if (owner?.planId !== id || owner.until !== (until || undefined)) {
+      tx.set(route.ref, until ? {planId: id, until} : {planId: id});
+    }
+  }
+}
+
 export async function saveDevotional({db, body, userRef, permissions, uid,
-  loadPosts, now}) {
-  const {plan, publish} = body;
-  if (typeof publish !== "boolean" || !Number.isSafeInteger(plan?.revision) ||
-      plan.revision < 0) {
+  loadPosts, now = Date.now}) {
+  const {plan, publish, scheduledAt} = body;
+  const legacy = body.operation === undefined && typeof publish === "boolean";
+  const operation = legacy ? (publish ? "publish" : "draft") : body.operation;
+  if (!["draft", "publish", "schedule", "cancel", "unpublish"]
+      .includes(operation) || (body.operation !== undefined &&
+      publish !== undefined) || !Number.isSafeInteger(plan?.revision) ||
+      plan.revision < 0 || plan.revision >= Number.MAX_SAFE_INTEGER) {
     throw new InputError(400, "Check the devotional revision and action.");
   }
-  const next = {...content(plan, publish), ...social(plan, publish),
+  const schedule = operation === "schedule";
+  const release = operation === "publish" || schedule;
+  if (schedule ? !isInstant(scheduledAt) : !!scheduledAt) {
+    throw new InputError(400, "Check the scheduled release date and time.");
+  }
+  const next = {...content(plan, release), ...social(plan, release),
     revision: plan.revision + 1};
   const ref = db.collection(collection).doc(next.id);
   next.posts = await verifiedPosts(ref, plan.posts, loadPosts);
-  // Leave room for both the published copy and a draft in one document.
   if (Buffer.byteLength(JSON.stringify(next)) > 400000) {
     throw new InputError(400, "Shorten this plan to under 400 KB.");
   }
@@ -179,57 +313,69 @@ export async function saveDevotional({db, body, userRef, permissions, uid,
   return db.runTransaction(async (tx) => {
     const [user, doc, latest] = await tx.getAll(userRef, ref, currentRef);
     if (!permissions(user.data())) throw new InputError(403, "View only.");
-    const before = record(next.id, doc.data());
-    const version = before.draft || before.published;
-    if ((version?.revision || 0) !== plan.revision) {
+    const time = now();
+    if (schedule && Date.parse(scheduledAt) <= time) {
+      throw new InputError(400, "Choose a future date and time.");
+    }
+    const before = record(next.id, doc.data(), time);
+    // A server-clock release changes publication state without changing
+    // the editor revision. Never apply a stale reschedule or withdrawal.
+    if (operation !== "draft" && body.expectedSchedule !== undefined &&
+        body.expectedSchedule !== (before.scheduled?.publishedAt || "")) {
+      throw new InputError(409, "The release changed or went live. " +
+        "Refresh before changing publication.");
+    }
+    const version = before.draft || before.scheduled || before.published;
+    if ((version?.revision || 0) !== plan.revision ||
+        (operation === "cancel" && !before.scheduled) ||
+        (operation === "unpublish" && !before.published)) {
       throw new InputError(409, "Plan changed. Refresh and try again.");
     }
-    const current = latest.data() || {planId: "",
-      publishedAt: new Date(0).toISOString()};
-    const time = now();
-    // Serialize publication order even for concurrent edits in one clock tick.
-    const publishedAt = new Date(Math.max(time,
-        Date.parse(current.publishedAt) + 1)).toISOString();
+    let route = latest.data() || {};
+    const sequence = (route.sequence || 0) + 1;
     const update = {updatedAt: new Date(time), updatedBy: uid,
-      draft: publish ? null : next,
-      published: publish ? {...next, publishedAt} : before.published || null};
-
-    // Reserve the union of draft and published posts. A draft cannot steal
-    // a route or release a live post. Only publication changes the reply.
-    const keys = (row) => new Set([...(row.draft?.posts || []),
-      ...(row.published?.posts || [])].map(postKey));
-    const old = keys(before);
-    const desired = keys(update);
-    const refs = Array.from(new Set([...old, ...desired]), (k) =>
-      routing.doc(k));
-    for (const route of refs.length ? await tx.getAll(...refs) : []) {
-      if (route.exists && route.data().planId !== next.id) {
-        throw new InputError(409, "A post belongs to another devotional. " +
-          "Remove it there before assigning it here.");
-      }
-      if (!desired.has(route.id)) tx.delete(route.ref);
-      else if (!route.exists) tx.set(route.ref, {planId: next.id});
+      draft: release ? null : next,
+      published: operation === "unpublish" ? null : before.published,
+      scheduled: operation === "draft" ? before.scheduled : null};
+    if (schedule) {
+      update.scheduled = {...next, sequence, publishedAt: scheduledAt};
+    } else if (operation === "publish") {
+      update.published = {...next, sequence,
+        publishedAt: new Date(time).toISOString()};
     }
-    if (publish) {
-      tx.set(currentRef, {planId: next.id, publishedAt});
+    if (operation === "unpublish") {
+      update.lastPublished = labels(before.published);
+    } else if (!update.published && before.lastPublished) {
+      update.lastPublished = before.lastPublished;
     }
+    // Leave space for Firestore overhead when all three copies coexist.
+    if (Buffer.byteLength(JSON.stringify(update)) > 950000) {
+      throw new InputError(400, "Shorten this plan or cancel its schedule " +
+        "before saving another version.");
+    }
+    if (operation !== "draft") {
+      route = await calendar(db, tx, next.id, update, time, sequence);
+    }
+    await reservePosts(tx, routing, next.id, doc.data() || {}, update, time);
+    if (operation !== "draft") tx.set(currentRef, route);
     tx.set(ref, update);
-    return {plan: editable(update), currentId: publish ? next.id :
-      current.planId};
+    return {plan: editable(update), currentId: currentId(route, time)};
   });
 }
 
 // Resolve the destination in the receipt transaction. A concurrent publish
 // must not pair one plan’s message with another plan’s post or URL.
-export async function devotionalWorkflow(db, tx, match) {
+export async function devotionalWorkflow(db, tx, match, now = Date.now) {
   const key = match.direct ? "current" : postKey(match);
   if (!key) return;
   const route = (await tx.get(db.collection(routes).doc(key))).data();
-  const id = route?.planId;
+  if (!route) return;
+  const time = now();
+  const id = match.direct ? currentId(route, time) : route.planId;
   if (typeof id !== "string" || !slug.test(id)) return;
   const doc = await tx.get(db.collection(collection).doc(id));
-  const {published} = record(id, doc.data());
-  if (published?.id !== id || !match.direct &&
+  const {published} = record(id, doc.data(), time);
+  if (!published || !match.direct &&
       !published.posts.some((post) => postKey(post) === key)) return;
   const {reply, button} = social(published, true);
   return {active: true, kind: "devotional", keyword: "READ", planId: id,

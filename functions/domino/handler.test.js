@@ -2,10 +2,12 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createDominoHandler} from "./handler.js";
+import {restoreStep} from "./history.js";
 import {getAnnualPlannerPageAccess_} from "../team-permissions.js";
 
 function fixture(claims = {}) {
   const data = new Map();
+  let mutations = 0;
   const snapshot = (path) => ({exists: data.has(path), data: () => data.get(path)});
   const ref = (path) => ({path, get: async () => snapshot(path)});
   const collection = (path) => ({
@@ -19,8 +21,10 @@ function fixture(claims = {}) {
     const work = queue.then(async () => {
       const writes = [];
       const result = await callback({get: async (r) => snapshot(r.path),
-        set: (r, value) => writes.push([r.path, value])});
-      writes.forEach(([path, value]) => data.set(path, value));
+        set: (r, value) => writes.push(() => data.set(r.path, value)),
+        delete: (r) => writes.push(() => data.delete(r.path))});
+      writes.forEach((write) => write());
+      mutations += writes.length;
       return result;
     });
     queue = work.catch(() => {});
@@ -49,7 +53,7 @@ function fixture(claims = {}) {
   };
   const user = (uid, permission, active = true, profile = {}) => data.set(`centralAdmin/root/users/${uid}`,
       {active, pageAccess: {planner: permission}, ...profile});
-  return {data, call, user};
+  return {data, call, user, mutationCount: () => mutations};
 }
 
 function assertActivity(record, expected) {
@@ -217,6 +221,7 @@ test("publishing, discarding and saving without history clear both stacks", asyn
     const expected = {year: 2027, revision: 2, published: action === "publish" ? calendar : null,
       draft: action === "save" ? calendar : null};
     if (action === "save") {
+      expected.versions = [1];
       expected.activity = assertActivity(result.body.record, [[2, "editor"], [1, "editor"]]);
       assert.deepEqual(expected.activity[1], initial.body.record.activity[0]);
     } else {
@@ -283,4 +288,126 @@ test("history limits count undo and redo together and measure UTF-8 bytes", asyn
   const result = await f.call("POST", {...save, history: full}, "editor");
   assert.equal(result.statusCode, 200);
   assert.deepEqual(result.body.record.history, full);
+});
+
+const archivePath = "centralDominoYears/2027/history/versions";
+const older = {...calendar, entries: [{...entry, title: "Retreat", notes: "Archived details"}],
+  schedule: [{id: "prep", event: "Retreat", title: "Prepare room", start: entry.start,
+    end: "", entryId: entry.id}]};
+const current = {...calendar, entries: [{...entry, title: "Conference"}]};
+const version = {action: "version", year: 2027, revision: 4, targetRevision: 2};
+const restore = {...version, action: "restore"};
+
+async function savedVersions() {
+  const f = fixture();
+  f.user("proposer", "propose");
+  f.user("editor", "edit");
+  f.user("viewer", "view");
+  f.user("inactive", "admin", false);
+  const publish = {action: "publish", year: 2027, revision: 0, calendar};
+  assert.equal((await f.call("POST", publish, "editor")).statusCode, 200);
+  const first = await f.call("POST", {...save, revision: 1, calendar: older, history: undefined}, "editor");
+  assert.equal(first.statusCode, 200);
+  assert.equal(Object.hasOwn(first.body.record, "versions"), false);
+  const second = await f.call("POST", {...save, revision: 2}, "proposer");
+  assert.equal(second.statusCode, 200);
+  assert.deepEqual(second.body.record.versions, [2]);
+  const third = await f.call("POST", {...save, revision: 3, calendar: current}, "editor");
+  assert.equal(third.statusCode, 200);
+  assert.deepEqual(third.body.record.versions, [3, 2]);
+  assert.ok(f.data.has(archivePath));
+  return f;
+}
+
+test("contributors can preview exact saved versions without writes or exposing archived calendars", async () => {
+  const f = await savedVersions();
+  const before = f.mutationCount();
+  const preview = await f.call("POST", version, "proposer");
+  assert.equal(preview.statusCode, 200);
+  assert.deepEqual(preview.body, {calendar: older});
+  assert.deepEqual((await f.call("POST", {...version, targetRevision: 3}, "editor")).body, {calendar});
+  const workspace = await f.call("POST", {action: "workspace"}, "proposer");
+  const {activity, ...record} = workspace.body.years[0];
+  assert.ok(activity.length);
+  assert.deepEqual(record, {year: 2027, revision: 4, published: calendar, draft: current,
+    history, versions: [3, 2]});
+  assert.doesNotMatch(JSON.stringify(workspace.body), /Archived details/);
+  assert.deepEqual((await f.call("GET")).body, {years: [{year: 2027, published: calendar}]});
+  assert.equal(f.mutationCount(), before);
+});
+
+test("preview and restore reject unauthorized, stale and unavailable selections without writes", async () => {
+  const f = await savedVersions();
+  const before = f.mutationCount();
+  for (const request of [version, restore]) {
+    assert.equal((await f.call("POST", request)).statusCode, 401);
+    for (const uid of ["viewer", "inactive", "missing"]) {
+      assert.equal((await f.call("POST", request, uid)).statusCode, 403);
+    }
+    assert.equal((await f.call("POST", {...request, revision: 3}, "editor")).statusCode, 409);
+    for (const targetRevision of [undefined, -1, 0, "2", 2.5, 1, 4, 99]) {
+      const result = await f.call("POST", {...request, targetRevision}, "editor");
+      assert.ok([400, 404].includes(result.statusCode), request.action + " target " + targetRevision);
+    }
+  }
+  assert.equal(f.mutationCount(), before);
+});
+
+test("restore uses the archive, preserves the publication and retains prior versions across a branch", async () => {
+  const f = await savedVersions();
+  const result = await f.call("POST", {...restore, calendar: {}, history: {redo: ["bogus"]}}, "proposer");
+  assert.equal(result.statusCode, 200);
+  const {record} = result.body;
+  assert.equal(record.revision, 5);
+  assert.deepEqual(record.versions, [4, 3, 2]);
+  assert.deepEqual(record.draft, older);
+  assert.deepEqual(record.published, calendar);
+  assert.deepEqual(record.history.redo, []);
+  assert.deepEqual(restoreStep(record.draft, record.history.undo[0]), current);
+  assertActivity(record, [[5, "proposer"], [4, "editor"], [3, "proposer"], [2, "editor"]]);
+  assert.match(record.activity[0].changes[0], /Restored.*\b2\b/);
+  assert.deepEqual((await f.call("POST", {action: "workspace"}, "editor")).body.years, [record]);
+  const branch = {...calendar, entries: [{...entry, title: "New branch"}]};
+  const next = await f.call("POST", {...save, revision: 5, calendar: branch}, "editor");
+  assert.equal(next.statusCode, 200);
+  assert.deepEqual(next.body.record.versions, [5, 4, 3, 2]);
+  for (const [targetRevision, expected] of [[2, older], [3, calendar], [4, current], [5, older]]) {
+    const preview = await f.call("POST", {...version, revision: 6, targetRevision}, "proposer");
+    assert.deepEqual(preview.body, {calendar: expected});
+  }
+});
+
+test("competing restores commit one revision and archive the former draft once", async () => {
+  const f = await savedVersions();
+  const race = await Promise.all([f.call("POST", restore, "proposer"),
+    f.call("POST", {...restore, targetRevision: 3}, "editor")]);
+  assert.deepEqual(race.map((result) => result.statusCode).sort(), [200, 409]);
+  const winner = race.findIndex((result) => result.statusCode === 200);
+  const {record} = race[winner].body;
+  assert.deepEqual(record.draft, [older, calendar][winner]);
+  assert.deepEqual(record.versions, [4, 3, 2]);
+  assert.equal(record.revision, 5);
+  assert.deepEqual((await f.call("POST", {action: "workspace"}, "editor")).body.years, [record]);
+  const preview = await f.call("POST", {...version, revision: 5, targetRevision: 4}, "editor");
+  assert.deepEqual(preview.body, {calendar: current});
+});
+
+test("publishing and discarding delete archived versions and start the next draft without them", async () => {
+  for (const action of ["publish", "discard"]) {
+    const f = await savedVersions();
+    const body = {action, year: 2027, revision: 4};
+    if (action === "publish") body.calendar = current;
+    const result = await f.call("POST", body, "editor");
+    assert.equal(result.statusCode, 200);
+    assert.deepEqual(result.body.record, {year: 2027, revision: 5, draft: null,
+      published: action === "publish" ? current : calendar});
+    assert.equal(f.data.has(archivePath), false);
+    const next = await f.call("POST", {...save, revision: 5}, "proposer");
+    assert.equal(next.statusCode, 200);
+    assert.equal(Object.hasOwn(next.body.record, "versions"), false);
+    for (const request of [version, restore]) {
+      const unavailable = await f.call("POST", {...request, revision: 6}, "editor");
+      assert.ok([400, 404].includes(unavailable.statusCode));
+    }
+  }
 });

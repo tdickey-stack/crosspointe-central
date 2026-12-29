@@ -1,4 +1,4 @@
-import { recordSave } from '../../functions/domino/activity.js';
+import { readVersion, saveDraft } from '../../functions/domino/versions.js';
 import { createAnnualStore } from '../annual-planner/persistence.js';
 import { createDemoEvents } from '../annual-planner/seed-data.js';
 
@@ -10,22 +10,30 @@ function previewApi(body) {
   const years = JSON.parse(localStorage.getItem(key) || '[]');
   if (!body)
     return { years: years.filter((r) => r.published).map(({ year, published }) => ({ year, published })) };
-  if (body.action === 'workspace') return { years, canPublish: true };
+  if (body.action === 'workspace')
+    return { years: years.map(({ archive, ...record }) => record), canPublish: true };
   const { year, action, calendar, revision } = body;
   const current = years.find((y) => y.year === year);
   if ((current?.revision || 0) !== revision)
     throw Object.assign(Error('This calendar changed. Refresh and try again.'), { status: 409 });
-  const record = {
-    year,
-    revision: revision + 1,
-    published: action === 'publish' ? calendar : current?.published,
-    draft: action === 'save' ? calendar : null,
-    ...(action === 'save' && body.history ? { history: body.history } : {}),
-  };
-  if (record.draft) {
-    record.activity = recordSave(current || {}, calendar, 'Local preview', record.revision);
+  const previous = current || { year, revision: 0 };
+  if (action === 'version') return { calendar: readVersion(previous, previous.archive || [], body) };
+  let record;
+  let archive;
+  if (action === 'save' || action === 'restore') {
+    ({ record, archive } = saveDraft(previous, previous.archive || [], body, 'Local preview'));
+  } else {
+    record = {
+      year,
+      revision: revision + 1,
+      published: action === 'publish' ? calendar : previous.published,
+      draft: null,
+    };
   }
-  localStorage.setItem(key, JSON.stringify([...years.filter((y) => y.year !== year), record]));
+  localStorage.setItem(
+    key,
+    JSON.stringify([...years.filter((y) => y.year !== year), { ...record, archive }]),
+  );
   return { record };
 }
 

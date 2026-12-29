@@ -9,7 +9,7 @@ const label = (row) => "“" + row.title + "”";
 const range = (row) => row.start ? day.format(new Date(row.start)) +
   (row.end ? " – " + day.format(new Date(row.end)) : "") : "undated";
 
-function describe(before, after) {
+export function describe(before, after, showNotes = false) {
   const edits = [];
   const moves = [];
   const oldGroups = byId(before.entries);
@@ -39,7 +39,8 @@ function describe(before, after) {
       }
       if (old.notes !== row.notes) {
         const action = !row.notes ? "Removed" : old.notes ? "Updated" : "Added";
-        edits.push(action + " notes for " + name);
+        const notes = showNotes && row.notes ? " · “" + row.notes + "”" : "";
+        edits.push(action + " notes for " + name + notes);
       }
       if (old.event !== row.event) edits.push("Changed the event for " + subject + " from “" + old.event + "” to “" + row.event + "”");
       if (old.entryId !== row.entryId) edits.push("Changed the calendar link for " + subject);
@@ -50,6 +51,10 @@ function describe(before, after) {
     for (const row of previous.values()) {
       edits.push("Removed " + (kinds[row.kind] || "planning item") + " " + label(row) + (row.start ? " · " + range(row) : ""));
     }
+  }
+  if (!edits.length && !moves.length && ["entries", "schedule"].some((field) =>
+    before[field].some((row, i) => row.id !== after[field][i].id))) {
+    edits.push("Reordered calendar or planning items");
   }
   return edits.concat(moves);
 }
@@ -86,6 +91,12 @@ export function draftActivity(record) {
   if (!record || !record.draft) return [];
   if (record.activity) return record.activity;
   // Pre-tracking drafts have reversible changes but no per-edit attribution.
+  return recent(undoPoints(record));
+}
+
+// The log's byte budget is independent of the available Undo steps.
+export function undoPoints(record) {
+  if (!record || !record.draft) return [];
   let current = record.draft;
   const older = [];
   for (const step of record.history && record.history.undo || []) {
@@ -93,7 +104,7 @@ export function draftActivity(record) {
     older.push({changes: limited(describe(previous, current))});
     current = previous;
   }
-  return recent(older);
+  return older;
 }
 
 function matchesStep(record, calendar, direction) {
@@ -105,12 +116,14 @@ function matchesStep(record, calendar, direction) {
     candidate[key].every((row, i) => sameRow(row, calendar[key][i])));
 }
 
-export function recordSave(previous, calendar, actor, revision) {
+export function recordSave(previous, calendar, actor, revision, restored) {
   const baseline = previous.draft || previous.published ||
     (calendar.year === SEED.year ? SEED : null);
   const changes = describe(baseline || {entries: [], schedule: []}, calendar);
   if (!baseline) changes.unshift("Created the " + calendar.year + " draft");
-  if (!changes.length) {
+  if (restored) {
+    changes.unshift(restored);
+  } else if (!changes.length) {
     changes.push("Saved the draft without changing calendar entries");
   } else {
     // A repeated edit can leave both paths pointing at the same calendar.

@@ -14,10 +14,10 @@ import {
   nextDominoId,
   sorted,
 } from './domain.js';
-import { draftActivity } from '../../functions/domino/activity.js';
+import { describe, draftActivity, undoPoints } from '../../functions/domino/activity.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 
-export function Dialog({ title, close, children }) {
+export function Dialog({ title, close, children, locked = false }) {
   const ref = useRef();
   useEffect(() => {
     const node = ref.current;
@@ -26,10 +26,14 @@ export function Dialog({ title, close, children }) {
     return () => node.close();
   }, []);
   return (
-    <dialog ref={ref} aria-labelledby="modal-title" onCancel={close}>
+    <dialog
+      ref={ref}
+      aria-labelledby="modal-title"
+      onCancel={locked ? (event) => event.preventDefault() : close}
+    >
       <div className="dialog-top">
         <h2 id="modal-title">{title}</h2>
-        <button className="icon close" aria-label="Close" onClick={close}>
+        <button className="icon close" disabled={locked} aria-label="Close" onClick={close}>
           ×
         </button>
       </div>
@@ -48,7 +52,23 @@ const saveTime = new Intl.DateTimeFormat('en-US', {
   timeZone: 'America/Chicago',
 });
 
-export function HistoryDialog({ year, user, record, pending, failed, close }) {
+function editsBack(count) {
+  return count === 1 ? '1 edit back' : count + ' edits back';
+}
+
+function savedVersions(record) {
+  const entries = draftActivity(record);
+  // The activity log and version archive have separate storage limits.
+  const listed = new Set(entries.map((entry) => entry.revision));
+  const missing = (record?.versions || []).filter((revision) => !listed.has(revision));
+  return [...entries, ...missing.map((revision) => ({ revision, changes: ['Saved draft'] }))];
+}
+
+export function HistoryDialog({ year, user, record, pending, failed, close, restored }) {
+  const [selected, setSelected] = useState(null);
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [showUndo, setShowUndo] = useState(false);
   const [query, setQuery] = useState('');
   const [latest, setLatest] = useState(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -71,21 +91,153 @@ export function HistoryDialog({ year, user, record, pending, failed, close }) {
   }, [year, user]);
   const newer = latest?.revision > (record?.revision || 0);
   const source = newer ? latest : record;
-  const entries = useMemo(() => draftActivity(source), [source]);
+  const entries = useMemo(() => {
+    if (!showUndo) return savedVersions(source);
+    return undoPoints(source).map((entry, i) => ({
+      ...entry,
+      undoSteps: i + 1,
+    }));
+  }, [source, showUndo]);
+  const blocked = pending || failed || unavailable || newer || working || latest === null;
+
+  async function review(entry) {
+    const target = entry.undoSteps ? { undoSteps: entry.undoSteps } : { targetRevision: entry.revision };
+    setWorking(true);
+    setError('');
+    try {
+      const { calendar } = await request(user, {
+        action: 'version',
+        year,
+        revision: record.revision,
+        ...target,
+      });
+      const changes = describe(record.draft, calendar, true);
+      setSelected({ entry, target, calendar, changes });
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function restore() {
+    if (blocked) return;
+    setWorking(true);
+    setError('');
+    try {
+      const result = await request(user, {
+        action: 'restore',
+        year,
+        revision: record.revision,
+        ...selected.target,
+      });
+      restored(result.record);
+    } catch (e) {
+      setError(e.message);
+      setWorking(false);
+    }
+  }
+
+  if (selected) {
+    const { entry, calendar, changes } = selected;
+    const count = dominoes(calendar).length;
+    const supporting = calendar.entries.length - count;
+    return (
+      <Dialog key="restore" title="Restore draft" close={close} locked={working}>
+        <div className="activity restore">
+          <p>
+            {year} · {entry.undoSteps ? editsBack(entry.undoSteps) : 'Version ' + entry.revision}
+            {entry.at && ' · ' + entry.actor + ' · ' + saveTime.format(new Date(entry.at)) + ' CT'}
+          </p>
+          <div className="version-counts">
+            <span>
+              <b>{count}</b> Domino {count === 1 ? 'date' : 'dates'}
+            </span>
+            <span>
+              <b>{supporting}</b> supporting {supporting === 1 ? 'item' : 'items'}
+            </span>
+            <span>
+              <b>{calendar.schedule.length}</b> planning {calendar.schedule.length === 1 ? 'item' : 'items'}
+            </span>
+          </div>
+          {changes.length ? (
+            <>
+              <strong>Changes to your current draft</strong>
+              <ul className="version-changes">
+                {changes.map((text, i) => (
+                  <li key={i}>{text}</li>
+                ))}
+              </ul>
+              <p>
+                This saves the entire version as a new shared draft. Your current version stays in History.
+                Published dates stay the same.
+              </p>
+            </>
+          ) : (
+            <p>This version already matches the current draft.</p>
+          )}
+          {error && <p role="alert">{error}</p>}
+          <div className="actions">
+            <button
+              disabled={working}
+              onClick={() => {
+                setError('');
+                setSelected(null);
+              }}
+            >
+              Back to history
+            </button>
+            {changes.length > 0 && (
+              <button className="primary" disabled={blocked} onClick={restore}>
+                {working ? 'Restoring…' : 'Restore version'}
+              </button>
+            )}
+          </div>
+        </div>
+      </Dialog>
+    );
+  }
   const search = query.trim().toLowerCase();
   const matches = entries.filter(
-    ({ actor, changes }) =>
-      !search || [actor, ...changes].some((text) => text?.toLowerCase().includes(search)),
+    ({ actor, changes, revision, undoSteps }) =>
+      !search ||
+      [actor, revision && 'Version ' + revision, undoSteps && editsBack(undoSteps), ...changes].some((text) =>
+        text?.toLowerCase().includes(search),
+      ),
   );
   return (
-    <Dialog title="Draft history" close={close}>
+    <Dialog key="history" title="Draft history" close={close}>
       <div className="activity">
         <p>{year} · Newest first · Central time</p>
+        {!!source?.history?.undo?.length && (
+          <div className="version-tabs" role="group" aria-label="History type">
+            <button
+              aria-pressed={!showUndo}
+              onClick={() => {
+                setShowUndo(false);
+                setQuery('');
+              }}
+            >
+              Saved versions
+            </button>
+            <button
+              aria-pressed={showUndo}
+              onClick={() => {
+                setShowUndo(true);
+                setQuery('');
+              }}
+            >
+              Undo points
+            </button>
+          </div>
+        )}
+        {showUndo && <p>Choose the point just before an edit. A single save can include several edits.</p>}
+        {error && <p role="alert">{error}</p>}
         {entries.length > 0 && (
           <input
             type="search"
             aria-label="Search draft history"
-            placeholder="Search by editor or change"
+            placeholder={showUndo ? 'Search earlier edits' : 'Search by editor, version or change'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -111,7 +263,10 @@ export function HistoryDialog({ year, user, record, pending, failed, close }) {
           </p>
         )}
         <ol className="activity-log" aria-label="Saved changes" key={search}>
-          {matches.map(({ revision, actor, at, changes }, index) => {
+          {matches.map((entry, index) => {
+            const { revision, actor, at, changes, undoSteps } = entry;
+            const current = revision && revision === source?.revision;
+            const available = undoSteps || source?.versions?.includes(revision);
             const [first, ...more] = changes;
             const initials = actor
               ?.split(/\s+/)
@@ -122,9 +277,11 @@ export function HistoryDialog({ year, user, record, pending, failed, close }) {
             return (
               <li key={revision ?? 'earlier-' + index}>
                 <div className="activity-who">
-                  <span aria-hidden="true">{initials || '–'}</span>
-                  <strong>{actor || 'Earlier edit'}</strong>
-                  {at ? (
+                  <span aria-hidden="true">{undoSteps || initials || '–'}</span>
+                  <strong>{undoSteps ? editsBack(undoSteps) : actor || 'Earlier edit'}</strong>
+                  {undoSteps ? (
+                    <small>Before this edit</small>
+                  ) : at ? (
                     <time dateTime={at}>{saveTime.format(new Date(at))}</time>
                   ) : (
                     <small>Editor and time unavailable</small>
@@ -144,6 +301,25 @@ export function HistoryDialog({ year, user, record, pending, failed, close }) {
                       </ul>
                     </details>
                   )}
+                  <div className="version-options">
+                    {revision && (
+                      <small>
+                        Version {revision}
+                        {current ? ' · Current' : ''}
+                      </small>
+                    )}
+                    {available ? (
+                      <button
+                        disabled={blocked}
+                        onClick={() => review(entry)}
+                        aria-label={'Preview ' + (undoSteps ? editsBack(undoSteps) : 'version ' + revision)}
+                      >
+                        Preview
+                      </button>
+                    ) : (
+                      !current && <small>Summary only</small>
+                    )}
+                  </div>
                 </div>
               </li>
             );

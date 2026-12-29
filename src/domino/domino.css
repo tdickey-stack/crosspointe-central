@@ -564,6 +564,62 @@ dialog:has(.activity) {
   margin-bottom: 10px;
   background: #faf9f6;
 }
+.version-tabs {
+  display: flex;
+  padding: 4px;
+  gap: 4px;
+  background: #f1efea;
+  border-radius: 10px;
+  margin: 0 0 12px;
+}
+.version-tabs button {
+  flex: 1;
+  font-size: 13px;
+  padding: 7px 4px;
+  background: transparent;
+  color: var(--sub);
+  border: 0;
+}
+.version-tabs button[aria-pressed='true'] {
+  background: white;
+  color: #232426;
+  box-shadow: 0 1px 4px #0001;
+}
+.version-options {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sub);
+  margin-top: 7px;
+}
+.version-options button {
+  font-size: 13px;
+  padding: 5px 11px;
+  margin-left: auto;
+}
+.version-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 13px;
+  background: #f5f3ef;
+  padding: 12px;
+  margin-bottom: 20px;
+  border-radius: 8px;
+}
+.version-changes {
+  padding-left: 20px;
+  font-size: 14px;
+  margin: 10px 0 18px;
+  max-height: 36dvh;
+  overflow: auto;
+}
+.version-changes li + li {
+  margin-top: 6px;
+}
+.restore .actions {
+  margin-top: 18px;
+}
 .activity-log {
   max-height: 55dvh;
   overflow: auto;

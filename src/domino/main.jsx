@@ -354,6 +354,7 @@ function App({ session }) {
             draft: snapshot.calendar,
             history: snapshot.history,
             activity: updated.activity,
+            versions: updated.versions,
             snapshot,
           },
         }));
@@ -442,6 +443,19 @@ function App({ session }) {
     setMessage('');
     showYearInUrl(target);
     window.scrollTo(0, 0);
+  }
+  function restored(updated) {
+    // The restore was committed by the server. Restart the writer at its
+    // revision without scheduling a duplicate save.
+    saver.current.cancel();
+    saver.current = null;
+    const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
+    setRecords(next);
+    setEditor(next[year].snapshot);
+    setMessage('Draft restored');
+    setError('');
+    setSaveError(null);
+    close();
   }
   async function save(action) {
     // Publish and discard supersede a queued save, and never race an active one.
@@ -568,7 +582,7 @@ function App({ session }) {
       {draft && (
         <div className="bar">
           <div className="bar-status">
-            <b>Draft</b> <span role="status">{saveStatus}</span>
+            <b>Draft</b> <span role="status">{message && !unsaved ? message : saveStatus}</span>
           </div>
           <button
             aria-label="Undo"
@@ -675,6 +689,7 @@ function App({ session }) {
       )}
       {dialog === 'history' && (
         <HistoryDialog
+          restored={restored}
           user={user}
           year={year}
           record={record}

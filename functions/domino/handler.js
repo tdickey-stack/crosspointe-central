@@ -1,5 +1,5 @@
 /* eslint-disable require-jsdoc */
-import {recordSave} from "./activity.js";
+import {readVersion, saveDraft} from "./versions.js";
 import {validateHistory} from "./history.js";
 import {validateCalendar} from "./calendar.js";
 
@@ -18,6 +18,7 @@ function projection(year, data) {
     revision: data.revision || 0,
     published: data.published || null,
     draft: data.draft || null,
+    ...(data.draft && data.versions ? {versions: data.versions} : {}),
     ...(data.draft && data.activity ?
       {activity: JSON.parse(data.activity)} : {}),
     ...(data.draft && data.history ?
@@ -79,13 +80,14 @@ export function createDominoHandler({
           canPublish: PUBLISH.includes(permission), years: records,
         });
       }
-      if (!["save", "publish", "discard"].includes(body.action) ||
+      const actions = ["save", "restore", "version", "publish", "discard"];
+      if (!actions.includes(body.action) ||
           !Number.isInteger(body.year) ||
           body.year < 2027 || body.year > 2199 ||
           !Number.isSafeInteger(body.revision) || body.revision < 0) {
         fail(400, "Invalid calendar request.");
       }
-      if (body.action !== "discard") {
+      if (body.action === "publish" || body.action === "save") {
         try {
           validateCalendar(body.calendar, body.year, body.action === "publish");
           if (body.action === "save" && body.history !== undefined) {
@@ -96,7 +98,9 @@ export function createDominoHandler({
         }
       }
       const yearRef = years.doc(String(body.year));
-      const record = await firestore.runTransaction(async (transaction) => {
+      const archiveRef = firestore.doc(
+          `centralDominoYears/${body.year}/history/versions`);
+      const result = await firestore.runTransaction(async (transaction) => {
         const user = await transaction.get(userRef);
         const permission = access(user.exists && user.data(), permissionFor);
         if (!READ.includes(permission) ||
@@ -113,27 +117,46 @@ export function createDominoHandler({
           revision: revision + 1,
           published: body.action === "publish" ?
             body.calendar : data.published || null,
-          draft: body.action === "save" ? body.calendar : null,
+          draft: null,
           updatedAt: serverTimestamp(),
           updatedByUid: actor.uid,
         };
-        if (next.draft && body.history) {
-          next.history = JSON.stringify(body.history);
-        }
-        if (next.draft) {
+        if (["save", "restore", "version"].includes(body.action)) {
+          const previous = projection(body.year, data);
+          let archive = [];
+          if (previous.versions) {
+            const saved = await transaction.get(archiveRef);
+            if (!saved.exists || saved.data().revision !== revision) {
+              fail(409, "Draft versions changed. Reload and try again.");
+            }
+            archive = JSON.parse(saved.data().steps);
+          }
+          if (body.action === "version") {
+            return {calendar: readVersion(previous, archive, body)};
+          }
           const profile = user.data();
           const name = [profile.displayName, profile.name, actor.name,
             actor.email, profile.email, actor.uid].find((value) =>
             typeof value === "string" && value.trim());
-          // Never trust client-supplied actors, timestamps or log entries.
-          next.activity = JSON.stringify(recordSave(
-              projection(body.year, data), next.draft,
-              name.trim().slice(0, 150), next.revision));
+          const saved = saveDraft(previous, archive, body,
+              name.trim().slice(0, 150));
+          next.draft = saved.record.draft;
+          next.activity = JSON.stringify(saved.record.activity);
+          if (saved.record.history) {
+            next.history = JSON.stringify(saved.record.history);
+          }
+          if (saved.archive.length) {
+            next.versions = saved.record.versions;
+            transaction.set(archiveRef, {revision: next.revision,
+              steps: JSON.stringify(saved.archive)});
+          }
+        } else {
+          transaction.delete(archiveRef);
         }
         transaction.set(yearRef, next);
-        return projection(body.year, next);
+        return {record: projection(body.year, next)};
       });
-      return response.status(200).json({record});
+      return response.status(200).json(result);
     } catch (error) {
       const status = error && error.status || 500;
       return response.status(status).json({error: status === 500 ?

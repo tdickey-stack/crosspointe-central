@@ -1,3 +1,4 @@
+import { tikTokResponse } from './tiktok.mjs';
 import { observationDetails, serviceChange } from '../../functions/reporting/report-details.js';
 import { exampleWorkflows, previewWorkflowTracking } from './workflow-preview.mjs';
 import { boardLabel, boardModules, validBoardItems } from '../../functions/reporting/board-model.js';
@@ -405,6 +406,8 @@ export function staffClient(user) {
     let confirmed;
     if (!body) {
       confirmed = data?.access && Array.isArray(data.metrics) && Array.isArray(data.observations);
+    } else if (body.action === 'tiktok') {
+      return tikTokResponse(body.operation, data);
     } else if (body.action === 'analytics') {
       if (data?.start !== body.start || data?.end !== body.end || typeof data.partial !== 'boolean' ||
           !data.channels || typeof data.channels !== 'object' || Array.isArray(data.channels) ||
@@ -436,6 +439,9 @@ export function staffClient(user) {
   return {
     load: (year) => api('/api/reporting?year=' + year),
     loadKeywords: ({ start, end }) => api('/api/keyword-analytics', { action: 'analytics', start, end }),
+    tiktok: (operation, { state, code } = {}) => api('/api/reporting', {
+      action: 'tiktok', operation, ...(operation === 'finish' && { state, code }),
+    }),
     write: (body) => api('/api/reporting', body),
   };
 }

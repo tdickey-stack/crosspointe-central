@@ -775,3 +775,16 @@
 .scoreboard-metric > .scoreboard-volunteer-ratio b {
   font-size: 0.95rem;
 }
+
+.scoreboard-tiktok {
+  min-width: 0;
+  padding: 15px 18px;
+  line-height: 1.5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 16px;
+}
+.scoreboard-tiktok summary { cursor: pointer; font-size: 15px; font-weight: 600; }
+.scoreboard-tiktok code { user-select: all; }
+.scoreboard-tiktok [role="alert"] { color: var(--rp-error); }
+.scoreboard-tiktok button + button { margin-left: 8px; }

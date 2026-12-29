@@ -35,6 +35,7 @@ const creativeSources = {
   youtube: {label: "YouTube Analytics", prefixes: ["yt-"]},
   facebook: {label: "Facebook Insights", prefixes: ["fb-"]},
   instagram: {label: "Instagram Insights", prefixes: ["ig-"]},
+  tiktok: {label: "TikTok Accounts Insights", prefixes: ["tiktok-"]},
   clearstream: {label: "Clearstream", prefixes: ["sms-"]},
 };
 

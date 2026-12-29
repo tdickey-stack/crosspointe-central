@@ -16,6 +16,9 @@ const sample = {
   REPORTING_INSTAGRAM_ACCOUNT_ID: "105",
   REPORTING_INSTAGRAM_TIME_ZONE: "Etc/UTC",
   REPORTING_INSTAGRAM_LOGIN: "facebook",
+  REPORTING_TIKTOK_ADMIN_UID: "admin_example",
+  REPORTING_TIKTOK_ACCOUNT_ID: "open-id_demo",
+  REPORTING_TIKTOK_METRICS: "views,likes,comments,shares,new,net",
   REPORTING_CLEARSTREAM_ACCOUNT_ID: "106",
   REPORTING_CLEARSTREAM_TIME_ZONE: "America/New_York",
 };
@@ -42,9 +45,10 @@ test("copies only allowed settings from the exact function and preserves explici
     return metadata({...sample, REPORTING_CREATIVE_VERIFY_MONTH: "2001-10",
       REPORTING_YOUTUBE_REFRESH_TOKEN: privateValue, REPORTING_YOUTUBE_CLIENT_SECRET: privateValue,
       REPORTING_CLEARSTREAM_API_KEY: privateValue, REPORTING_INSTAGRAM_ACCESS_TOKEN: privateValue,
+      REPORTING_TIKTOK_APP: privateValue, REPORTING_TIKTOK_REFRESH_TOKEN: privateValue,
       REPORTING_FACEBOOK_PAGE_ACCESS_TOKEN: privateValue, NON_REPORTING_CONFIG: privateValue});
   }};
-  assert.deepEqual(await prepareCreativeRelease({envFile, auth}), {firstDeploy: false, added: 9});
+  assert.deepEqual(await prepareCreativeRelease({envFile, auth}), {firstDeploy: false, added: 12});
   const saved = await readFile(envFile, "utf8");
   assert.ok(saved.startsWith(original + "\r\n"));
   assert.equal(saved.replaceAll("\r\n", "").includes("\n"), false);
@@ -77,6 +81,8 @@ test("rejects invalid inherited settings before writing any additions and allows
     ["REPORTING_YOUTUBE_CHANNEL_ID", "channel name"], ["REPORTING_YOUTUBE_CLIENT_ID", "123.example.net"],
     ["REPORTING_INSTAGRAM_TIME_ZONE", "Imaginary/Place"], ["REPORTING_CLEARSTREAM_ACCOUNT_ID", 5],
     ["REPORTING_INSTAGRAM_LOGIN", "another.example"],
+    ["REPORTING_TIKTOK_ADMIN_UID", "*"], ["REPORTING_TIKTOK_ACCOUNT_ID", "bad\nid"],
+    ["REPORTING_TIKTOK_METRICS", "views,engagement"],
   ]) {
     const auth = {request: async () => metadata({...sample, [key]: value})};
     await assert.rejects(prepareCreativeRelease({envFile, auth}), {message: "Invalid deployed setting for " + key + "."});

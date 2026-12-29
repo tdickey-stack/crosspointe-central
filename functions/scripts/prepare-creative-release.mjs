@@ -16,6 +16,9 @@ const allowed = {
   REPORTING_INSTAGRAM_ACCOUNT_ID: numericId,
   REPORTING_INSTAGRAM_TIME_ZONE: zoneName,
   REPORTING_INSTAGRAM_LOGIN: /^(?:facebook|instagram)$/,
+  REPORTING_TIKTOK_ADMIN_UID: /^[\w-]{1,128}$/,
+  REPORTING_TIKTOK_ACCOUNT_ID: /^[\w-]{1,256}$/,
+  REPORTING_TIKTOK_METRICS: /^(?:views|likes|comments|shares|new|net)(?:,(?:views|likes|comments|shares|new|net)){0,5}$/,
   REPORTING_CLEARSTREAM_ACCOUNT_ID: numericId,
   REPORTING_CLEARSTREAM_TIME_ZONE: zoneName,
 };

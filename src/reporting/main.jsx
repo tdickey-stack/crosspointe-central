@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import Scoreboard from './Scoreboard.jsx';
+import { readTikTokCallback } from './tiktok.mjs';
 import Reporting from './Reporting.jsx';
 import WeekNavigator from './WeekNavigator.jsx';
 import {
@@ -23,6 +24,13 @@ import './workspace.css';
 import './history.css';
 import './engagement.css';
 import './keywords.css';
+
+let tiktokCallback = readTikTokCallback(window);
+function takeTikTokCallback() {
+  const result = tiktokCallback;
+  tiktokCallback = undefined;
+  return result;
+}
 
 function workspaceToday() {
   return preview ? exampleToday : centralToday();
@@ -368,6 +376,9 @@ function Workspace({ client, auth }) {
               onWrite={write}
               boardConfigs={snapshot.boardConfigs}
               creativeSources={snapshot.creativeSources}
+              tiktokAdmin={location.origin === 'https://central.crosspointe.tv' && snapshot.tiktokAdmin}
+              tiktok={client.tiktok}
+              takeTikTokCallback={tiktokCallback ? takeTikTokCallback : undefined}
               loadKeywords={data && !loadError ? client.loadKeywords : undefined}
               access={snapshot.access}
             />

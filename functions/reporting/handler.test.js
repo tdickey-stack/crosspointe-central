@@ -44,10 +44,10 @@ function fixture(handlerOptions = {}) {
     },
   };
   const handler = createReportingHandler({firestore, auth, ...handlerOptions});
-  async function request(token, {method = "GET", year = "2026", body} = {}) {
+  async function request(token, {method = "GET", year = "2026", body, origin} = {}) {
     const result = {headers: {}};
     await handler({
-      headers: token ? {authorization: "Bearer " + token} : {},
+      headers: token ? {authorization: "Bearer " + token, origin} : {},
       method, query: {year}, body,
     }, {
       set(key, value) {
@@ -518,4 +518,33 @@ test("active giving units use Stewardship permissions and allow dated zero snaps
   const publicView = (await request("viewer")).body;
   assert.ok(!publicView.metrics.some((metric) => metric.id === id));
   assert.deepEqual(publicView.observations, []);
+});
+
+test("only the designated reporting admin on Central can manage TikTok", async () => {
+  const env = {};
+  const {request, firestore} = fixture({env});
+  const action = (uid, origin = "https://central.crosspointe.tv") => request(uid,
+      {method: "POST", body: {action: "tiktok", operation: "status"}, origin});
+  assert.equal((await request("admin")).body.tiktokAdmin, undefined);
+  assert.equal((await action("admin")).status, 403);
+  env.REPORTING_TIKTOK_ADMIN_UID = "viewer";
+  assert.equal((await request("viewer")).body.tiktokAdmin, undefined);
+  assert.equal((await action("viewer")).status, 403);
+  assert.equal((await action("admin")).status, 403);
+  env.REPORTING_TIKTOK_ADMIN_UID = "admin";
+  assert.equal((await action("admin", "https://dev.example")).status, 403);
+  assert.equal((await request("admin")).body.tiktokAdmin, true);
+  assert.deepEqual((await action("admin")).body, {connected: false, mode: "off"});
+  assert.equal(firestore.records.has("centralReportingIntegrations/tiktok"), false);
+});
+
+test("TikTok errors never return credentials to the reporting client", async () => {
+  const {request} = fixture({env: {REPORTING_TIKTOK_ADMIN_UID: "admin"},
+    tiktokOptions: {readSecret: async () => {
+      throw new Error("private-credential");
+    }}});
+  const response = await request("admin", {origin: "https://central.crosspointe.tv",
+    method: "POST", body: {action: "tiktok", operation: "start"}});
+  assert.equal(response.status, 503);
+  assert.doesNotMatch(JSON.stringify(response), /private-credential/);
 });

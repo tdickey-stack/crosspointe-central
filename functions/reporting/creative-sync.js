@@ -1,5 +1,8 @@
 import {GoogleAuth} from "google-auth-library";
-import {verifyCreativeSources} from "./creative-verification.js";
+import {loadSecret} from "./creative-secret.js";
+import {verifyCreativeSources, compareTikTok} from "./creative-verification.js";
+import {createTikTokConnection, tikTokSettings} from "./tiktok-connection.js";
+import {collectCreativeTikTok} from "./creative-tiktok.js";
 import {syncCreativeSheet} from "./creative-sheet-sync.js";
 import {syncCreativeGa4Reporting} from "./creative-ga4.js";
 import {syncCreativeYouTubeReporting} from "./creative-youtube.js";
@@ -14,23 +17,6 @@ function tokenFor(scope) {
   return () => auth.getAccessToken();
 }
 
-async function loadSecret(name) {
-  const auth = new GoogleAuth({scopes: [googleScope + "cloud-platform"]});
-  try {
-    const project = encodeURIComponent(await auth.getProjectId());
-    const response = await auth.request({
-      url: "https://secretmanager.googleapis.com/v1/projects/" + project +
-        "/secrets/" + name + "/versions/latest:access",
-      timeout: 15000,
-    });
-    const data = response.data?.payload?.data;
-    if (!data) throw Error("Empty credential");
-    return Buffer.from(data, "base64").toString("utf8").trim();
-  } catch {
-    throw new Error("Could not read " + name + " from Secret Manager.");
-  }
-}
-
 function previousMonthEnd(now, timeZone) {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone, year: "numeric", month: "numeric",
@@ -40,12 +26,15 @@ function previousMonthEnd(now, timeZone) {
       .toISOString().slice(0, 10);
 }
 
-export async function syncCreativeReporting({store, env = process.env,
-  now = new Date(), readSecret = loadSecret, getToken = tokenFor,
-  fetchImpl = fetch}) {
+export async function syncCreativeReporting({store, firestore,
+  env = process.env, now = new Date(), readSecret = loadSecret,
+  getToken = tokenFor, fetchImpl = fetch}) {
+  const withTikTok = (read) => createTikTokConnection({
+    firestore, env, readSecret, fetchImpl,
+  }).withGrant(read);
   if (env.REPORTING_CREATIVE_VERIFY_MONTH) {
     return verifyCreativeSources({month: env.REPORTING_CREATIVE_VERIFY_MONTH,
-      env, now, readSecret, fetchImpl,
+      env, now, readSecret, fetchImpl, withTikTok,
       getAccessToken: (scope) => getToken(scope)()});
   }
   const sheet = env.REPORTING_CREATIVE_SHEET_ID?.trim();
@@ -78,10 +67,15 @@ export async function syncCreativeReporting({store, env = process.env,
   }
 
   const jobs = [];
+  const tiktok = env.REPORTING_TIKTOK_ACCOUNT_ID?.trim();
+  const tracker = new Map();
   if (sheet) {
     jobs.push(["sheet", () => syncCreativeSheet({
       spreadsheetId: sheet, getAccessToken: getToken("spreadsheets.readonly"),
-      now, fetchImpl, saveSnapshot: save("sheet", sheet),
+      now, fetchImpl, saveSnapshot: (snapshot) => {
+        if (tiktok) tracker.set(snapshot.date, snapshot.values);
+        return save("sheet", sheet)(snapshot);
+      },
     })]);
   }
   if (web || central) {
@@ -115,6 +109,34 @@ export async function syncCreativeReporting({store, env = process.env,
         collectCreativeInstagram, "REPORTING_INSTAGRAM_ACCESS_TOKEN",
         env.REPORTING_INSTAGRAM_TIME_ZONE, env.REPORTING_INSTAGRAM_LOGIN)]);
   }
+  if (tiktok) {
+    jobs.push(["tiktok", async () => {
+      const {metrics} = tikTokSettings(env);
+      const date = previousMonthEnd(now, "UTC");
+      const result = await withTikTok(async (accessToken) => {
+        const includeFollowers = !metrics.length ||
+          metrics.some((id) => /-(new|net)$/.test(id));
+        const snapshot = await collectCreativeTikTok({date, now, fetchImpl,
+          accountId: tiktok, accessToken, includeFollowers});
+        if (!metrics.length) return {date, check: snapshot};
+        const values = Object.fromEntries(Object.entries(snapshot.values)
+            .filter(([id]) => metrics.includes(id)));
+        const missing = metrics.filter((id) => !Object.hasOwn(values, id));
+        const failedMetrics = snapshot.failedMetrics?.filter((id) =>
+          metrics.includes(id)) || [];
+        if (!Object.keys(values).length) {
+          if (failedMetrics.length) throw Error("TikTok metrics unavailable.");
+          return {date, status: "pending"};
+        }
+        const observations = await save("tiktok", tiktok)({date, values});
+        return {date, observations,
+          status: missing.length ? "partial" : "synced",
+          ...(missing.length ? {missing} : {}),
+          ...(failedMetrics.length ? {failedMetrics} : {})};
+      });
+      return result ?? {status: "disconnected"};
+    }]);
+  }
   if (clearstream) {
     jobs.push(["clearstream", async () =>
       syncCreativeClearstreamReporting({
@@ -140,6 +162,11 @@ export async function syncCreativeReporting({store, env = process.env,
       const status = /\bHTTP [1-5]\d{2}\b/.exec(result.reason?.message);
       failed.push(status ? provider + " (" + status[0] + ")" : provider);
     }
+  }
+  if (results.tiktok?.check) {
+    const {date, check} = results.tiktok;
+    results.tiktok = {date, mode: "check", ...compareTikTok(check,
+        tracker.get(date) || {}, !results.sheet)};
   }
   if (failed.length) {
     // Provider errors may contain authenticated URLs or request headers.

@@ -1,4 +1,5 @@
 import React, { useId, useMemo, useState } from 'react';
+import TikTokConnection from './TikTokConnection.jsx';
 import { CREATIVE_BOARD, isCreativeMetricId } from '../../functions/reporting/creative-model.js';
 import {
   boardKey, canFeatureMetric, featuredOnBoard, deriveReportingObservations, isFinanceMetric, isMetricDate, isMetricValue, isReportingDate,
@@ -658,9 +659,11 @@ function CoachBoard({ metrics, series, cutoff, today, creativeSources, access, o
   );
 }
 
-export default function Scoreboard({ metrics = [], observations = [], services = [], engagement = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [], loadKeywords }) {
-  const [selectedBoard, setSelectedBoard] = useState('');
-  const [view, setView] = useState('player');
+export default function Scoreboard({ metrics = [], observations = [], services = [], engagement = [], selectedDate, today = selectedDate, access, onWrite, boardConfigs = [], creativeSources = [], loadKeywords, tiktokAdmin, tiktok, takeTikTokCallback }) {
+  const canConnect = tiktokAdmin === true && typeof tiktok === 'function';
+  const returning = canConnect && !!takeTikTokCallback;
+  const [selectedBoard, setSelectedBoard] = useState(returning ? CREATIVE_BOARD.toLowerCase() : '');
+  const [view, setView] = useState(returning ? 'coach' : 'player');
   const [weeklyBaseline, setWeeklyBaseline] = useState('four-week');
   const visibleMetrics = useMemo(() => metrics.filter((metric) => access?.finance === true
     || !isFinanceMetric(metric)), [metrics, access?.finance]);
@@ -691,6 +694,9 @@ export default function Scoreboard({ metrics = [], observations = [], services =
           <button type="button" aria-pressed={view === 'coach'} onClick={() => { setSelectedBoard(board.id); setView('coach'); }}>Coach Mode</button>
         </div>
       </div>
+      {view === 'coach' && creativeMonth && canConnect && (
+        <TikTokConnection tiktok={tiktok} takeCallback={takeTikTokCallback} />
+      )}
       {creativeMonth && (
         <div className="scoreboard-month-scope">
           <span>Latest completed month</span>

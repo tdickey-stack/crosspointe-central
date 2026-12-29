@@ -2,7 +2,8 @@ import React, {useEffect, useState} from "react";
 import {parsePassage} from "../../functions/scripture.js";
 import {key} from "./domain.mjs";
 import {socialChannels} from "./workflows.mjs";
-import {maxPosts,planUrl,postRows,secureUrl,slug} from "./devotionals.mjs";
+import {maxPosts,planTitle,planUrl,postRows,positionTaken,secureUrl,seriesPosition,suggestedId} from "./devotionals.mjs";
+import {DevotionalArtwork} from "./DevotionalArtwork.jsx";
 
 const icons = {
   publishing:"M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h4m-4 3h7",
@@ -24,18 +25,36 @@ function Field({label,value,change,rows,...props}) {
   return <label>{label}<Control value={value} rows={rows} onChange={e=>change(e.target.value)} {...props}/></label>;
 }
 
-export function Overview({plan,patch,go,manualSlug,setManualSlug}) {
+export function Overview({plan,plans=[],patch,go,manualSlug,setManualSlug,request,setBusy,disabled,
+  following,createNext}) {
+  function updateSeries(change) {
+    if (!plan.revision && !manualSlug) change.id = suggestedId({...plan,...change},plans);
+    patch(change);
+  }
+  const orderInput = (key,label) => <Field label={label} value={plan[key] ?? ""}
+    type="number" min={1} max={999} step={1} inputMode="numeric" placeholder="Optional"
+    change={value=>updateSeries({[key]:value==="" ? null : Number(value)})}/>;
   return <>
     <h2>Overview</h2>
     <Field label="Devotional title" maxLength={160} value={plan.title}
-      change={title=>patch(!plan.revision && !manualSlug ? {title,id:slug(title)} : {title})}/>
+      change={title=>updateSeries({title})}/>
+    <Field label="Subtitle" placeholder="This week’s message or theme" maxLength={100}
+      value={plan.subtitle || ""} change={subtitle=>updateSeries({subtitle})}/>
+    <div className="read-order">
+      {orderInput("week","Week")}{orderInput("part","Part")}
+    </div>
+    <small>Use the same title for the series. Number both parts within each week, or leave Week blank to count parts straight through.</small>
+    {positionTaken(plans,plan) && <p role="status" className="notice">Another plan in this series already uses {seriesPosition(plan)}. Check the order before publishing.</p>}
+    {following && <button type="button" className="text read-following" onClick={createNext}>
+      ＋ Start {seriesPosition(following)} with blank days
+    </button>}
     <Field label="Introduction" rows={3} maxLength={2000} value={plan.description} change={description=>patch({description})}/>
     <Field label="Plan URL slug" maxLength={80} readOnly={!!plan.revision} spellCheck={false}
       placeholder="your-plan" value={plan.id} change={id=>{setManualSlug(true);patch({id:id.toLowerCase()});}}/>
     <small>{planUrl(plan.id)}<br/>{plan.revision ? "The URL stays the same when you edit this plan." :
       "Use lowercase letters, numbers and hyphens. The URL is permanent after the first save."}</small>
-    <Field label="Cover image URL (optional)" value={plan.artwork} change={artwork=>patch({artwork})}
-      maxLength={2048} type="text" inputMode="url" placeholder="https://…"/>
+    <DevotionalArtwork artwork={plan.artwork} onChange={artwork=>patch({artwork})}
+      {...{request,setBusy,disabled}}/>
     <button className="km-action" onClick={()=>go("day-0")}>Edit Day 1 →</button>
   </>;
 }
@@ -164,7 +183,7 @@ export function Posts({plan,plans,patch,request,setChannel,disabled}) {
             <span>
               <small><i className={post.platform} aria-hidden="true"/>{socialChannels[post.platform]}{date && " · "+date}</small>
               <strong>{post.caption || post.mediaId}</strong>
-              {owner && <small>Assigned to {owner.title || owner.id}</small>}
+              {owner && <small>Assigned to {planTitle(owner)}</small>}
               {live && <small>Linked now</small>}
               {scheduled && <small>Linked in the scheduled version</small>}
               {(live || scheduled) && !selected && <small className="notice">Excluded from this draft</small>}

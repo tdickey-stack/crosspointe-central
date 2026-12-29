@@ -84,7 +84,23 @@ published for that specific post. Unassigned comments receive no READ reply.
 Create a new plan for each week to preserve historical links. Republishing an
 older plan makes it current again.
 
-Use **Duplicate** for a new week with fresh progress and no linked posts.
+For two readings per sermon week, give each the same devotional title, set
+the subtitle to the weekly theme, and use Week 1 / Part 1 followed by Week 1 /
+Part 2. Leave Week empty for continuous part numbering. Central groups
+numbered plans by title (ignoring case and outer spaces) and sorts week and
+part numerically. New links include the position, while saved URLs stay fixed.
+The most recent release is still the default for READ. The series list and
+the next reading link include only published parts.
+
+Save the first plan, then use the shortcut below the week and part fields to
+start the next reading with blank days. It carries over the title, artwork
+and same-week subtitle. **Duplicate** copies the written content too.
+Both options start with new progress IDs and no linked posts or release time.
+Select or drop a JPEG, PNG or WebP image up to 10 MB in Overview. The
+original artwork is 2056 × 765 px. Leave the left half clear for text and
+keep the subject away from the edges on the right. Central stores an
+optimized WebP and attaches it to the plan when you save.
+
 **Publishing** uses America/Chicago time. Scheduling freezes a copy of the
 plan, reply and post assignments. Later draft saves leave the scheduled copy
 alone. Reschedule to replace it. The API and READ webhook compare the

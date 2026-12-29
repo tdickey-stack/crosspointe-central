@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {seedPlan} from "../functions/devotional-seed.js";
 import {parsePassage, BOOKS} from "../functions/scripture.js";
 import {passageURL, planURL, libraryURL, readBibleRoute,
-  readProgress, saveProgress} from "../src/devotional-navigation.mjs";
+  readProgress, saveProgress, seriesKey, seriesPosition} from "../src/devotional-navigation.mjs";
 
 const route = path => readBibleRoute(new URL(path,"https://central.crosspointe.tv"));
 
@@ -84,7 +84,16 @@ test("public and manager routes ship with the shared authenticated backend", () 
   assert.deepEqual(rewrite("/api/devotionals").function,rewrite("/api/sermon-links").function);
 });
 
-test("the public React shell keeps the Bible, archive, three-day plan and pinned verses distinct", async t => {
+test("series labels work with either number, both, or neither", () => {
+  assert.equal(seriesKey({title:" UnASHAMED "}), "unashamed");
+  assert.equal(seriesPosition({week:1,part:2}), "Week 1 · Part 2");
+  assert.equal(seriesPosition({week:4}), "Week 4");
+  assert.equal(seriesPosition({part:3}), "Part 3");
+  assert.equal(seriesPosition({}), "");
+  assert.equal(seriesPosition({week:0,part:-1}), "");
+});
+
+async function readerFixture(plans, progress = {}) {
   const {buildSync} = await import("esbuild");
   const {createRequire} = await import("node:module");
   const {createElement} = await import("react");
@@ -95,16 +104,21 @@ test("the public React shell keeps the Bible, archive, three-day plan and pinned
   });
   const module = {exports:{}};
   const fixture = {location:new URL("https://central.crosspointe.tv/bible")};
-  new Function("require","module","exports","window","history",result.outputFiles[0].text)(
-      createRequire(import.meta.url), module, module.exports, fixture, {state:null});
-  const previous = {...seedPlan,id:"another-plan",title:"Previous plan"};
-  const initialCatalog = {plans:[seedPlan,previous],current:seedPlan};
-  function render(path) {
+  const storage = {getItem:key => JSON.stringify(progress[key]) ?? null};
+  new Function("require","module","exports","window","history","localStorage",result.outputFiles[0].text)(
+      createRequire(import.meta.url), module, module.exports, fixture, {state:null},storage);
+  const initialCatalog = {plans,current:plans[0]};
+  return function render(path) {
     fixture.location = new URL(path,fixture.location);
     return renderToStaticMarkup(createElement(module.exports.EverydayBible, {
       everyday:true,initialCatalog,appKey:"",theme:"light",
     }));
-  }
+  };
+}
+
+test("the public React shell keeps the Bible, archive, three-day plan and pinned verses distinct", async () => {
+  const previous = {...seedPlan,id:"another-plan",title:"Previous plan"};
+  const render = await readerFixture([seedPlan, previous]);
   const start = render("/bible");
   assert.match(start,/This week’s devotional/);
   assert.match(start,/yv-reader-shell/);
@@ -128,4 +142,73 @@ test("the public React shell keeps the Bible, archive, three-day plan and pinned
   assert.match(render("/bible?devotional=missing"),/couldn’t find/);
   assert.match(render("/bible?devotional=unashamed&day=20"),/couldn’t find/);
   assert.match(render(passageURL("ROM.1.16")),/Back to Bible/);
+});
+
+const reading = (id,week,part,subtitle) => ({...seedPlan,id,week,part,subtitle});
+const first = reading("opening",1,1,"The courage to speak");
+const second = {...reading("response",1,2,"A faithful response"),
+  days:[...seedPlan.days,{...seedPlan.days[0],id:"promise",title:"Promise"}]};
+const nextWeek = reading("new-week",2,1,"Speaking with grace");
+const planLinks = html => Array.from(html.matchAll(/href="\/bible\?devotional=([\w-]+)&amp;day=(\d+)"/g),
+  ([,id,day]) => [id,Number(day)]);
+
+test("the latest release stays featured while numbered readings are grouped in numeric order", async () => {
+  const tenthWeek = reading("tenth-week",10,1,"Homeward");
+  const tenthPart = {...reading("tenth-part",1,10,"A new road"),title:" unASHAMED "};
+  const standalone = reading("standalone",null,null,"A separate devotional");
+  const earlier = {...reading("earlier",null,null),title:"An earlier plan"};
+  const plans = [nextWeek,standalone,tenthWeek,tenthPart,second,earlier,first];
+  const render = await readerFixture(plans);
+  const feature = render("/bible");
+  assert.match(feature,/Week 2 · Part 1 · 3-day devotional.*Unashamed.*Speaking with grace/s);
+  assert.deepEqual(planLinks(feature),[["new-week",1]]);
+  const library = render(libraryURL);
+  assert.match(library,/Week 2 · Part 1 · 3-day devotional.*<h2>Unashamed<\/h2>.*Speaking with grace<\/strong><p>Could you share/s);
+  assert.equal((library.match(/class="dv-cover"/g)||[]).length,1);
+  assert.equal((library.match(/>Current</g)||[]).length,1);
+  assert.match(library,/Week 2 · Part 1<span class="dv-current">Current</);
+  const [series,archive] = library.split("Previous devotionals");
+  assert.match(series,/In this series/);
+  assert.match(series,/Week 1 · Part 2.*A faithful response.*0 of 4 days complete/s);
+  assert.deepEqual(planLinks(series),[["new-week",1],["opening",1],["response",1],
+    ["tenth-part",1],["new-week",1],["tenth-week",1]]);
+  assert.deepEqual(planLinks(archive),[["standalone",1],["earlier",1]]);
+  assert.match(archive,/A separate devotional/);
+  assert.doesNotMatch(archive,/Current|Week \d|Part \d/);
+});
+
+test("completion links to the next published reading and resumes its own saved day", async () => {
+  const unrelated = {...reading("unrelated",1,2,"Other"),title:"Another series"};
+  const finished = {done:first.days.map(day=>day.id)};
+  const progress = {
+    "central:devotional:v1:opening":finished,
+    "central:devotional:v1:response":{done:["courage"],last:"grace"},
+    "central:devotional:v1:new-week":finished,
+  };
+  const plans = [nextWeek,unrelated,second,first];
+  const render = await readerFixture(plans,progress);
+  const opening = render(planURL(first.id,3));
+  assert.match(opening,/aria-label="Share Unashamed · Week 1 · Part 1 · The courage to speak"/);
+  assert.match(opening,/You finished Unashamed · Week 1 · Part 1 · The courage to speak!/);
+  assert.match(opening,/Next in this series · Week 1 · Part 2 · A faithful response/);
+  assert.deepEqual(planLinks(opening),[["response",2]]);
+  assert.doesNotMatch(render(planURL(second.id)),/Next in this series/);
+  progress["central:devotional:v1:response"] = {done:second.days.map(day=>day.id)};
+  assert.deepEqual(planLinks(render(planURL(second.id,4))),[["new-week",1]]);
+  const last = render(planURL(nextWeek.id));
+  assert.match(last,/Explore devotionals/);
+  assert.doesNotMatch(last,/Next in this series/);
+  const alone = await readerFixture([first,unrelated],progress);
+  assert.doesNotMatch(alone(planURL(first.id)),/Next in this series/);
+  assert.doesNotMatch(alone(libraryURL),/In this series/);
+});
+
+test("past series group week-only or part-only releases without changing individual links", async () => {
+  const part = n => ({...reading("part-"+n,undefined,n),title:"Acts"});
+  const week = n => ({...reading("week-"+n,n,undefined),title:"Romans"});
+  const render = await readerFixture([first,part(10),week(11),week(2),part(2)]);
+  const library = render(libraryURL);
+  assert.match(library,/Previous devotionals.*<h3>Acts<\/h3>.*Part 2.*Part 10.*<h3>Romans<\/h3>.*Week 2.*Week 11/s);
+  assert.deepEqual(planLinks(library),[["opening",1],["part-2",1],["part-10",1],["week-2",1],["week-11",1]]);
+  assert.doesNotMatch(library,/>Current</);
 });

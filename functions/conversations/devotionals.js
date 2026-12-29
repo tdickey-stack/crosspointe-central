@@ -67,6 +67,23 @@ function validateDay(day, publish) {
 
 // Whitelist every level of the public response, even for data read from
 // storage. Draft, social, attribution and revision fields stay server-side.
+function seriesFields(plan) {
+  const subtitle = text(plan.subtitle, 100, "the subtitle");
+  if (/[\n\t]/.test(subtitle)) {
+    throw new InputError(400, "Keep the subtitle on one line.");
+  }
+  const fields = subtitle ? {subtitle} : {};
+  for (const key of ["week", "part"]) {
+    const n = plan[key];
+    if (n == null) continue;
+    if (!Number.isInteger(n) || n < 1 || n > 999) {
+      throw new InputError(400, "Use a whole number from 1 to 999 for " + key);
+    }
+    fields[key] = n;
+  }
+  return fields;
+}
+
 function content(plan, publish) {
   const {id} = plan || {};
   if (typeof id !== "string" || id.length > 80 || !slug.test(id)) {
@@ -79,6 +96,7 @@ function content(plan, publish) {
     throw new InputError(400, "Each day needs its own ID.");
   }
   return {id, title: text(plan.title, 160, "the plan title", publish),
+    ...seriesFields(plan),
     description: text(plan.description, 2000, "the description"), days,
     artwork: plan.artwork === "/devotionals/unashamed.webp" ? plan.artwork :
       link(plan.artwork, false)};
@@ -142,6 +160,8 @@ function editable({published, scheduled, draft, updatedAt, lastPublished}) {
     lastPublishedAt: published?.publishedAt || lastPublished?.publishedAt || "",
     scheduledAt: scheduled?.publishedAt || "",
     publishedTitle: published?.title || "",
+    publishedSeries: published ? seriesFields(published) : null,
+    scheduledSeries: scheduled ? seriesFields(scheduled) : null,
     scheduledTitle: scheduled?.title || "",
     publishedPosts: published?.posts || [],
     scheduledPosts: scheduled?.posts || []};

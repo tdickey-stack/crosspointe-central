@@ -2,6 +2,15 @@ import {parsePassage} from "../functions/scripture.js";
 
 export const libraryURL = "/bible?view=devotionals";
 
+export function seriesPosition({week, part}) {
+  return [/^[1-9]\d{0,2}$/.test(week) && "Week " + week,
+    /^[1-9]\d{0,2}$/.test(part) && "Part " + part].filter(Boolean).join(" · ");
+}
+
+export function seriesKey({title}) {
+  return (title || "").trim().toLowerCase();
+}
+
 export function planURL(id, day) {
   return "/bible?devotional=" + encodeURIComponent(id) + (day ? "&day=" + day : "");
 }

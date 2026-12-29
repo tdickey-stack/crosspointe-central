@@ -1,0 +1,510 @@
+import { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { dateKey, createId } from '../annual-planner/domain.js';
+import { validateCalendar } from '../../functions/domino/calendar.js';
+import { SEED } from './seed.js';
+import { sorted, dominoes, focusFor, newEntry } from './domain.js';
+import { connect, signIn, request, preview } from './store.js';
+import { Dialog, EditDialog, Maker } from './dialogs.jsx';
+import './domino.css';
+
+const icons = {
+  pen: 'M14 5l5 5M4 20l4-1L21 6a2 2 0 0 0-3-3L5 16z',
+  print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
+  up: 'M12 20V4m-7 7 7-7 7 7',
+  plus: 'M12 5v14M5 12h14',
+};
+function Icon({ name }) {
+  return (
+    <svg
+      width="17"
+      height="17"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={icons[name]} />
+    </svg>
+  );
+}
+function format(date, long = false, year = false) {
+  return new Date(date).toLocaleDateString('en-US', {
+    month: long ? 'long' : 'short',
+    day: 'numeric',
+    year: year ? 'numeric' : undefined,
+    timeZone: 'UTC',
+  });
+}
+function range({ start, end }, year) {
+  const outside = !start.startsWith(year + '-') || (end && !end.startsWith(year + '-'));
+  const first = format(start, false, outside);
+  if (!end || start === end) return first;
+  if (!outside && start.slice(0, 7) === end.slice(0, 7)) return first + '–' + Number(end.slice(8));
+  return first + ' – ' + format(end, false, outside);
+}
+function Spotlight({ calendar, today }) {
+  const { next, days, final, ongoing } = focusFor(calendar, today);
+  if (!final) return null;
+  return (
+    <section className="spotlight" aria-live="polite">
+      <div>
+        <div className="eyebrow">
+          {next ? (days ? 'Next Domino' : 'Today’s Domino') : 'Final Domino of ' + calendar.year}
+        </div>
+        <h2>{(next || final).title}</h2>
+        <span>{format((next || final).start, true, true)}</span>
+        {ongoing.map((e) => (
+          <small key={e.id}>
+            {e.title} continues through {format(e.end, true)}.
+          </small>
+        ))}
+      </div>
+      {next && (
+        <div className="counter">
+          <strong>{days || 'Today'}</strong>
+          {days > 0 && (
+            <span>
+              {days === 1 ? 'day' : 'days'} <br />
+              away
+            </span>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Calendar({ calendar, today, edit, open }) {
+  const dates = dominoes(calendar);
+  const entry = (initial) => open({ initial });
+  const pencil = (item, planning = false) => (
+    <button
+      className="icon"
+      aria-label={'Edit ' + item.title}
+      title={'Edit ' + item.title}
+      onClick={() => open({ initial: item, planning })}
+    >
+      <Icon name="pen" />
+    </button>
+  );
+  return (
+    <>
+      <Spotlight calendar={calendar} today={today} />
+      {!dates.length && (
+        <div className="empty">
+          <h2>Start with your first Domino date</h2>
+          <p>Add a major event, then group its key dates and staff notes underneath.</p>
+        </div>
+      )}
+      {dates.length > 0 && (
+        <div className="labels eyebrow">
+          <span>Domino dates · {dates.length}</span>
+          <span>Key dates &amp; staff notes</span>
+        </div>
+      )}
+      {dates.map((d) => {
+        const children = sorted(calendar.entries.filter((e) => e.parentId === d.id));
+        return (
+          <article key={d.id} data-date={d.start}>
+            <div className="goal">
+              <div className="date">{range(d, calendar.year)}</div>
+              <h2>{d.title}</h2>
+              {d.notes && <p>{d.notes}</p>}
+              {edit && (
+                <button className="link" onClick={() => entry(d)} aria-label={'Edit ' + d.title}>
+                  <Icon name="pen" />
+                  Edit date
+                </button>
+              )}
+            </div>
+            <div className="keys">
+              {children.map((item) => (
+                <div key={item.id} className={'key ' + item.kind}>
+                  <b>{item.kind === 'note' ? 'Admin note' : range(item, calendar.year)}</b>
+                  <div>
+                    {item.kind === 'admin' && <small className="eyebrow">Admin key date</small>}
+                    {item.title}
+                    {item.notes && <p>{item.notes}</p>}
+                  </div>
+                  {edit && (
+                    <div className="tools">
+                      {item.kind !== 'note' && (
+                        <button
+                          className="link promote"
+                          aria-label={'Promote ' + item.title + ' to Domino date'}
+                          title="Promote to Domino date"
+                          onClick={() => open({ initial: item, promote: true })}
+                        >
+                          <Icon name="up" />
+                          Promote
+                        </button>
+                      )}
+                      {pencil(item)}
+                    </div>
+                  )}
+                </div>
+              ))}
+              {edit && (
+                <button className="link" onClick={() => entry(newEntry('key', d.id))}>
+                  <Icon name="plus" />
+                  Add key date or note
+                </button>
+              )}
+              {!children.length && !edit && <p>No key dates yet</p>}
+            </div>
+          </article>
+        );
+      })}
+      {edit && (
+        <button className="add" onClick={() => entry(newEntry('domino'))}>
+          <Icon name="plus" />
+          Add Domino date
+        </button>
+      )}
+      {(calendar.schedule.length > 0 || edit) && (
+        <details>
+          <summary>
+            Full planning schedule <span>{calendar.schedule.length} items</span>
+          </summary>
+          {edit && (
+            <button
+              className="link"
+              onClick={() =>
+                open({
+                  planning: true,
+                  initial: { id: createId('row'), event: '', title: '', start: '', end: '', entryId: '' },
+                })
+              }
+            >
+              <Icon name="plus" />
+              Add planning item
+            </button>
+          )}
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Event</th>
+                <th>Scheduled item</th>
+                {edit && <th>Edit</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {sorted(calendar.schedule).map((row) => (
+                <tr key={row.id}>
+                  <td>{range(row, calendar.year)}</td>
+                  <td>{row.event}</td>
+                  <td>{row.title}</td>
+                  {edit && <td>{pencil(row, true)}</td>}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </details>
+      )}
+      {calendar === SEED && (
+        <footer>
+          All dates tentative as of December 2, 2026. &nbsp;•&nbsp; CrossPointe Central 2027 Annual Plan
+        </footer>
+      )}
+    </>
+  );
+}
+
+function withSeed(years) {
+  const records = Object.fromEntries(years.map((y) => [y.year, y]));
+  const original = records[SEED.year];
+  if (!original?.published) records[SEED.year] = { ...original, year: SEED.year, published: SEED };
+  return records;
+}
+function defaultYear(records) {
+  const years = Object.values(records)
+    .filter((r) => r.published)
+    .map((r) => r.year);
+  const requested = Number(new URLSearchParams(location.search).get('year'));
+  return years.includes(requested)
+    ? requested
+    : years.find((y) => y >= Number(dateKey().slice(0, 4))) || years.at(-1);
+}
+
+function showYearInUrl(year) {
+  if (location.protocol === 'file:') return;
+  const url = new URL(location.href);
+  url.searchParams.set('year', year);
+  history.replaceState(null, '', url);
+}
+
+function App({ session }) {
+  const { user, canEdit, canPublish, warning } = session;
+  const [records, setRecords] = useState(() => withSeed(session.years));
+  const [year, select] = useState(() => {
+    const requested = Number(new URLSearchParams(location.search).get('year'));
+    return records[requested]?.draft ? requested : defaultYear(records);
+  });
+  const [draft, setDraft] = useState(() => (records[year].published ? null : records[year].draft));
+  const [dirty, setDirty] = useState(false);
+  const [dialog, open] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [today, setToday] = useState(() => dateKey());
+  const [message, setMessage] = useState('');
+  const record = records[year];
+  const years = Object.values(records).filter((r) => r.published || r.draft);
+  const calendar = draft || record.published;
+  const close = () => open(null);
+  const apply = (next) => {
+    setDraft(next);
+    setDirty(true);
+    close();
+    setError('');
+    setMessage('');
+  };
+  useEffect(() => {
+    const refresh = () => setToday(dateKey());
+    const timer = setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, []);
+  useEffect(() => {
+    document.title = year + ' Domino Calendar · CrossPointe Central';
+    const warn = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    if (dirty || dialog?.initial) window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, year, dialog]);
+  function switchTo(target, editing = false) {
+    if (dirty && !confirm('Leave without saving your latest changes?')) return;
+    const next = records[target];
+    select(target);
+    setDraft(editing || !next.published ? next.draft || next.published : null);
+    setDirty(false);
+    setError('');
+    setMessage('');
+    showYearInUrl(target);
+    window.scrollTo(0, 0);
+  }
+  async function save(action) {
+    setBusy(true);
+    setError('');
+    close();
+    try {
+      if (action !== 'discard') validateCalendar(draft, year, action === 'publish');
+      const { record: updated } = await request(user, {
+        action,
+        year,
+        revision: record?.revision || 0,
+        calendar: action === 'discard' ? undefined : draft,
+      });
+      const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
+      setRecords(next);
+      setDraft(updated.draft);
+      setDirty(false);
+      const target = next[year].published || next[year].draft ? year : defaultYear(next);
+      select(target);
+      showYearInUrl(target);
+      setMessage(
+        action === 'publish'
+          ? preview
+            ? 'Published in this browser only.'
+            : 'Calendar published.'
+          : action === 'discard'
+            ? 'Draft discarded.'
+            : 'Draft saved.',
+      );
+    } catch (e) {
+      setError(e.message);
+      window.scrollTo(0, 0);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function discard() {
+    if (
+      !confirm(
+        'Discard the ' + year + ' draft, including any saved changes? Published dates will stay the same.',
+      )
+    )
+      return;
+    if (record?.draft) return save('discard');
+    setDirty(false);
+    setDraft(null);
+    setError('');
+    setMessage('');
+    if (!record?.published) {
+      const target = defaultYear(records);
+      select(target);
+      showYearInUrl(target);
+    }
+  }
+  return (
+    <main className={draft ? 'editing' : ''}>
+      <header>
+        <a href={preview ? undefined : '/'}>
+          <img src="/favicon.svg" width="31" height="31" alt="" />
+          CrossPointe <span>Central</span>
+        </a>
+        <nav>
+          {preview && <small>Local preview</small>}
+          {user === null && (
+            <button className="link" onClick={() => signIn().catch((e) => setError(e.message))}>
+              Staff sign in
+            </button>
+          )}
+          <button
+            className="icon"
+            title="Print calendar"
+            aria-label="Print calendar"
+            onClick={() => window.print()}
+          >
+            <Icon name="print" />
+          </button>
+        </nav>
+      </header>
+      {warning && <p role="alert">{warning}</p>}
+      <div className="heading">
+        <div>
+          <div className="eyebrow">Staff planning</div>
+          <h1>Domino Calendar</h1>
+        </div>
+        <div className="controls">
+          <select
+            aria-label="Calendar year"
+            disabled={busy}
+            value={year}
+            onChange={(e) => switchTo(Number(e.target.value))}
+          >
+            {years.map((r) => (
+              <option key={r.year} value={r.year}>
+                {r.year}
+                {!r.published ? ' · Draft' : ''}
+              </option>
+            ))}
+            {!record?.published && !record?.draft && <option value={year}>{year} · Draft</option>}
+          </select>
+          <strong className="print-year">{year}</strong>
+          {!draft && canEdit && (
+            <>
+              <button onClick={() => open('maker')}>
+                <Icon name="plus" />
+                New year
+              </button>
+              <button className="primary" onClick={() => switchTo(year, true)}>
+                <Icon name="pen" />
+                {record.draft ? 'Resume draft' : 'Edit calendar'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
+      {draft && (
+        <div className="bar">
+          <div>
+            <b>Draft</b>{' '}
+            <span role="status">
+              {dirty ? 'Unsaved changes' : record?.draft ? 'Saved' : 'Editing ' + year}
+            </span>
+          </div>
+          <button
+            className="link"
+            disabled={busy}
+            onClick={() => switchTo(record?.published ? year : defaultYear(records))}
+          >
+            Exit
+          </button>
+          <button disabled={busy} onClick={() => open({ initial: newEntry('domino') })}>
+            <Icon name="plus" />
+            Domino date
+          </button>
+          <button disabled={busy || (!dirty && !!record?.draft)} onClick={() => save('save')}>
+            {busy ? 'Working…' : 'Save draft'}
+          </button>
+          {canPublish && (
+            <button
+              disabled={busy || !dominoes(draft).length}
+              className="primary"
+              onClick={() => open('publish')}
+            >
+              Publish
+            </button>
+          )}
+          {!canPublish && <small>An editor can publish this draft.</small>}
+        </div>
+      )}
+      {error && <p role="alert">{error}</p>}
+      {message && !draft && <p role="status">{message}</p>}
+      <div inert={busy || undefined}>
+        <Calendar key={year} calendar={calendar} today={today} edit={!!draft} open={open} />
+        {draft && (
+          <button className="link danger" onClick={discard}>
+            Discard draft
+          </button>
+        )}
+      </div>
+      {dialog === 'maker' && (
+        <Maker
+          source={calendar}
+          taken={years.map((r) => r.year)}
+          user={user}
+          close={close}
+          create={(next) => {
+            select(next.year);
+            apply(next);
+            window.scrollTo(0, 0);
+          }}
+        />
+      )}
+      {dialog?.initial && <EditDialog {...dialog} calendar={calendar} close={close} apply={apply} />}
+      {dialog === 'publish' && (
+        <Dialog title={'Publish ' + year + ' calendar?'} close={close}>
+          <p>
+            {preview
+              ? 'This preview saves only in this browser. On Central, anyone with the link would see'
+              : 'Anyone with the Domino Calendar link will see'}{' '}
+            all {draft.entries.length} entries, including admin notes, and {draft.schedule.length} planning
+            items. Check dates and remove any private information before publishing.
+          </p>
+          <div className="actions">
+            <button onClick={close}>Cancel</button>
+            <button className="primary" onClick={() => save('publish')}>
+              Publish calendar
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </main>
+  );
+}
+
+const root = createRoot(document.getElementById('root'));
+let version = 0;
+function show(session) {
+  root.render(<App key={version} session={session} />);
+}
+const published = request().catch(() => ({
+  years: [],
+  warning: 'Could not load shared dates. Showing the original 2027 plan. Reload to retry.',
+}));
+published.then((data) => {
+  if (!version) show(data);
+});
+connect(async (user) => {
+  const current = ++version;
+  if (current > 1) root.render(<main>Checking Central access…</main>);
+  let data;
+  try {
+    const workspace = user && (await request(user, { action: 'workspace' }));
+    data = workspace ? { ...workspace, canEdit: true } : current === 1 ? await published : await request();
+  } catch (e) {
+    data = { ...(await published), warning: 'Could not open the editing workspace. ' + e.message };
+  }
+  if (current === version) show({ ...data, user });
+}).catch(async (e) => show({ ...(await published), warning: e.message }));

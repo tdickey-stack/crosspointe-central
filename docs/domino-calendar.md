@@ -1,0 +1,25 @@
+# Domino Calendar
+
+Open `/domino` to view published dates. The year menu includes older publications. Use `/domino?year=2027` to link to a specific year. The original 2027 Annual Plan remains available until the first publication for that year.
+
+## Editing
+
+Sign in with a Central account that can edit Annual Planner. Choose **Edit calendar** or **Resume draft**. Each year has one shared draft. **Apply changes** updates the screen. **Save draft** shares the changes with other editors. **Publish** replaces that year's public calendar, including its admin notes and full planning schedule. Anyone with the link can read the publication. Keep private information out of it.
+
+- Use **Promote** to turn a key date into a Domino date. Change the entry type and choose a group to reverse it. To remove a Domino that has supporting items, first choose where to move them.
+- A linked schedule row and its calendar entry share dates. Edit either to move both. Check planning meetings, related dates and wording separately.
+- **Exit** leaves saved changes available. **Discard draft** deletes the whole shared draft and leaves the publication intact. If another editor saved first, preserve your unsaved changes separately and reload before reapplying them.
+
+## Making a year
+
+Choose **New year** while viewing a published calendar. Set the year and choose a starting point. A draft or publication for that year must be opened from the year menu instead.
+
+- Copy the displayed publication to propose similar weekdays or the same month and day. The original Easter and Christmas entries follow Easter Sunday and the first Sunday of Advent. Full months stay intact. Review dates and notes before publishing. Old schedule rows are omitted.
+- Select Annual Planner events and classify each as Domino, key date, or skipped. The first active phase or milestone supplies the dates. The full schedule is optional. The import is a one-time copy and never changes Annual Planner.
+- Start blank and add Domino dates, then key dates and staff notes.
+
+## Development
+
+Run `pnpm build:domino`, `pnpm test:domino` and `pnpm test:domino-emulator`. On a local static server rooted at `public/`, open `/domino.html?preview=1`. Preview saves stay in browser storage and the maker uses sample events when local Annual Planner is empty.
+
+Hosting serves the client and rewrites `/api/domino` to `centralDominoCalendar`. Release both together. The function owns `centralDominoYears/{year}`, which is denied to direct clients. GET returns published calendars only. Authenticated POST checks active Annual Planner access and a per-year revision. Legacy propose access permits shared drafting. Publishing requires edit, approve or admin. Discard retains the revision to reject stale writes. The original calendar requires no database migration.

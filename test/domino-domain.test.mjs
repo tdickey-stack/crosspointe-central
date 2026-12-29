@@ -1,0 +1,112 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { validateCalendar } from '../functions/domino/calendar.js';
+import { createDemoEvents } from '../src/annual-planner/seed-data.js';
+import { dateKey } from '../src/annual-planner/domain.js';
+import { SEED } from '../src/domino/seed.js';
+import {
+  annualCandidates,
+  blank,
+  changeEntry,
+  copyCalendar,
+  dominoes,
+  focusFor,
+  fromAnnual,
+} from '../src/domino/domain.js';
+
+const find = (calendar, id) => calendar.entries.find((e) => e.id === id);
+
+test('promoting a key date is a move, preserving its identity, range, notes and schedule link', () => {
+  const key = find(SEED, 'leader-training-cycle-1');
+  const moved = { ...key, kind: 'domino', parentId: '', start: '2027-01-21', notes: 'Food at 6' };
+  const calendar = changeEntry(SEED, moved);
+  assert.equal(calendar.entries.length, SEED.entries.length);
+  assert.deepEqual(dominoes(calendar)[0], moved);
+  assert.equal(calendar.schedule.find((row) => row.entryId === moved.id).start, moved.start);
+  assert.equal(key.start, '2027-01-27');
+  assert.equal(focusFor(calendar, '2027-01-20').days, 1);
+  assert.deepEqual(changeEntry(calendar, key), SEED);
+});
+
+test('demotion or removal never orphans key dates or notes', () => {
+  const item = find(SEED, 'missions-month');
+  assert.throws(() => changeEntry(SEED, item, { remove: true }), /Assign every key/);
+  const removed = changeEntry(SEED, item, { remove: true, moveTo: 'christmas' });
+  assert.equal(find(removed, 'missions-fundraisers-note').parentId, 'christmas');
+  assert.ok(!removed.schedule.some((r) => r.entryId === item.id));
+  const demoted = changeEntry(SEED, { ...item, kind: 'key', parentId: 'christmas' });
+  assert.equal(find(demoted, 'missions-fundraisers-note').parentId, 'christmas');
+  assert.equal(demoted.schedule.length, 100);
+});
+
+test('Central Time boundary, overlapping ranges, final date and empty year', () => {
+  const today = (at) => focusFor(SEED, dateKey(new Date(at)));
+  assert.equal(today('2027-03-28T04:59:59Z').days, 1);
+  assert.equal(today('2027-03-28T05:00:00Z').days, 0);
+  assert.equal(today('2027-11-29T12:00:00Z').ongoing.length, 2);
+  assert.equal(today('2027-12-31T12:00:00Z').next, undefined);
+  assert.equal(focusFor(blank(2028), '2028-03-01').days, null);
+});
+
+test('copy suggests matching weekdays and church holidays and leaves the original untouched', () => {
+  const next = copyCalendar(SEED, 2028);
+  validateCalendar(next, 2028, true);
+  assert.equal(find(next, 'easter').start, '2028-04-16');
+  assert.equal(find(next, 'christmas').start, '2028-12-03');
+  assert.equal(find(next, 'christmas').end, '2028-12-25');
+  assert.equal(find(next, 'missions-month').start, '2028-11-01');
+  assert.equal(find(next, 'missions-month').end, '2028-11-30');
+  assert.equal(find(next, 'foundations-cycle-1').start, '2028-02-09');
+  assert.equal(find(next, 'foundations-cycle-1').end, '2028-03-21');
+  assert.equal(next.schedule.length, 0);
+  assert.equal(find(SEED, 'easter').start, '2027-03-28');
+  assert.equal(find(copyCalendar(SEED, 2028, false), 'foundations-cycle-1').start, '2028-02-10');
+  const leap = changeEntry(next, { ...find(next, 'd-now'), start: '2028-02-29' });
+  assert.equal(find(copyCalendar(leap, 2029, false), 'd-now').start, '2029-02-28');
+});
+
+test('Annual Planner snapshot respects overrides, omits private notes, skipped events and other years', () => {
+  const events = createDemoEvents(2028);
+  events[0].overrides.event = { startDate: '2028-04-15', endDate: '2028-04-16' };
+  const choices = annualCandidates([...events, ...createDemoEvents(2027)], 2028);
+  assert.equal(choices.length, 8);
+  choices.find((item) => item.id === 'sample-camp').kind = 'omit';
+  const calendar = fromAnnual(2028, choices, true);
+  validateCalendar(calendar, 2028, true);
+  assert.equal(calendar.entries.length, 7);
+  assert.equal(dominoes(calendar).length, 2);
+  assert.ok(calendar.entries.every((e) => !e.notes));
+  assert.ok(!calendar.schedule.some((row) => /camp/i.test(row.event)));
+  const easter = calendar.entries.find((e) => e.title === 'Sample: Easter');
+  assert.equal(easter.start, '2028-04-15');
+  assert.equal(easter.end, '2028-04-16');
+  assert.equal(
+    calendar.entries.find((e) => e.title === 'Sample: Spring discipleship cycle').parentId,
+    easter.id,
+  );
+  assert.ok(!JSON.stringify(calendar).includes('sample-easter'));
+  assert.equal(fromAnnual(2028, choices, false).schedule.length, 0);
+  assert.throws(() => fromAnnual(2028, [], false), /Choose/);
+});
+
+test('validation rejects malformed publications, private properties and inconsistent dates', () => {
+  validateCalendar(SEED, 2027, true);
+  validateCalendar(blank(2028), 2028);
+  assert.throws(() => validateCalendar(blank(2028), 2028, true));
+  assert.throws(() => validateCalendar(SEED, 2029, true));
+  for (const alter of [
+    (c) => c.entries.push(c.entries[0]),
+    (c) => (c.entries[0].start = '2027-02-29'),
+    (c) => (c.entries[0].end = '2027-01-01'),
+    (c) => (c.entries[0].private = 'secret'),
+    (c) => (c.entries[1].parentId = 'missing'),
+    (c) => (c.schedule[0].entryId = 'easter'),
+    (c) => (c.schedule[0].event = ''),
+    (c) => (c.schedule[0].title = {}),
+    (c) => (c.entries[0].notes = 'n'.repeat(1001)),
+  ]) {
+    const value = structuredClone(SEED);
+    alter(value);
+    assert.throws(() => validateCalendar(value, 2027, true));
+  }
+});

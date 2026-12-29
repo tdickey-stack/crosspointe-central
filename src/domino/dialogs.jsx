@@ -1,0 +1,378 @@
+import { useEffect, useRef, useState } from 'react';
+import { annualEvents, preview } from './store.js';
+import { annualCandidates, blank, copyCalendar, dominoes, fromAnnual, changeEntry } from './domain.js';
+import { validateCalendar } from '../../functions/domino/calendar.js';
+
+export function Dialog({ title, close, children }) {
+  const ref = useRef();
+  useEffect(() => {
+    const node = ref.current;
+    node.showModal();
+    return () => node.close();
+  }, []);
+  return (
+    <dialog ref={ref} aria-labelledby="modal-title" onCancel={close}>
+      <div className="dialog-top">
+        <h2 id="modal-title">{title}</h2>
+        <button className="icon close" aria-label="Close" onClick={close}>
+          ×
+        </button>
+      </div>
+      {children}
+    </dialog>
+  );
+}
+
+function Range({ value, set, year, domino = false }) {
+  return (
+    <div className="range">
+      <label>
+        Start date
+        <input
+          required
+          type="date"
+          min={(domino ? year : year - 1) + '-01-01'}
+          max={(domino ? year : year + 1) + '-12-31'}
+          value={value.start}
+          onChange={(e) => set({ start: e.target.value })}
+        />
+      </label>
+      <label>
+        End date <small>Optional</small>
+        <input
+          type="date"
+          min={value.start || year - 1 + '-01-01'}
+          max={year + 1 + '-12-31'}
+          value={value.end}
+          onChange={(e) => set({ end: e.target.value })}
+        />
+      </label>
+    </div>
+  );
+}
+
+export function EditDialog({ calendar, initial, promote, planning, close, apply }) {
+  const [value, update] = useState(promote ? { ...initial, kind: 'domino', parentId: '' } : initial);
+  const [moveTo, setMove] = useState('');
+  const [error, setError] = useState('');
+  const set = (patch) => update({ ...value, ...patch });
+  const existing = (planning ? calendar.schedule : calendar.entries).find((e) => e.id === initial.id);
+  const parents = dominoes(calendar).filter((e) => e.id !== value.id);
+  const children = !planning && calendar.entries.filter((e) => e.parentId === value.id).length;
+  const linkedEntry = planning && calendar.entries.find((e) => e.id === initial.entryId);
+  const linked = !planning && calendar.schedule.some((row) => row.entryId === value.id);
+  const isDomino = value.kind === 'domino';
+  function finish(remove) {
+    setError('');
+    try {
+      let next;
+      if (planning) {
+        const schedule = calendar.schedule.filter((r) => r.id !== value.id);
+        if (!remove) schedule.push({ ...value, title: value.title.trim(), event: value.event.trim() });
+        next = { ...calendar, schedule };
+        if (linkedEntry && !remove) {
+          next = changeEntry(next, { ...linkedEntry, start: value.start, end: value.end });
+        }
+      } else {
+        const entry = {
+          ...value,
+          title: value.title.trim(),
+          notes: value.notes.trim(),
+          parentId: isDomino ? '' : value.parentId,
+          ...(value.kind === 'note' ? { start: '', end: '' } : {}),
+        };
+        next = changeEntry(calendar, remove ? initial : entry, {
+          remove,
+          moveTo: isDomino ? moveTo : value.parentId,
+        });
+      }
+      validateCalendar(next, calendar.year);
+      if (
+        remove &&
+        !confirm(
+          'Remove “' +
+            initial.title +
+            '”' +
+            (linked ? ' and its linked schedule row' : '') +
+            ' from the draft?',
+        )
+      )
+        return;
+      apply(next);
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+  return (
+    <Dialog
+      title={
+        promote
+          ? 'Promote to Domino date'
+          : (existing ? 'Edit ' : 'Add ') + (planning ? 'planning item' : 'calendar entry')
+      }
+      close={close}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          finish(false);
+        }}
+      >
+        {planning ? (
+          <label>
+            Event
+            <input
+              required
+              maxLength="200"
+              value={value.event}
+              onChange={(e) => set({ event: e.target.value })}
+            />
+          </label>
+        ) : (
+          <label>
+            Entry type
+            <select value={value.kind} onChange={(e) => set({ kind: e.target.value })}>
+              <option value="domino">Domino date</option>
+              <option value="key" disabled={!parents.length}>
+                Key date
+              </option>
+              <option value="admin" disabled={!parents.length}>
+                Admin key date
+              </option>
+              <option value="note" disabled={!parents.length || linked}>
+                Admin note
+              </option>
+            </select>
+          </label>
+        )}
+        <label>
+          {planning ? 'Scheduled item' : 'Title'}
+          <input
+            required
+            maxLength="200"
+            value={value.title}
+            onChange={(e) => set({ title: e.target.value })}
+          />
+        </label>
+        {value.kind !== 'note' && (
+          <Range
+            value={value}
+            set={set}
+            year={calendar.year}
+            domino={isDomino || linkedEntry?.kind === 'domino'}
+          />
+        )}
+        {!planning && !isDomino && (
+          <label>
+            {children ? 'Move this entry and its supporting items to' : 'Group under'}
+            <select required value={value.parentId} onChange={(e) => set({ parentId: e.target.value })}>
+              <option value="">Choose a Domino date</option>
+              {parents.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.title} · {e.start}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!planning && (
+          <label>
+            Notes <small>Optional</small>
+            <textarea
+              maxLength="1000"
+              rows="2"
+              value={value.notes}
+              onChange={(e) => set({ notes: e.target.value })}
+            />
+          </label>
+        )}
+        {linkedEntry && (
+          <p>
+            Changing these dates will also move “{linkedEntry.title}” on the calendar. Removing this schedule
+            row leaves the calendar entry in place.
+          </p>
+        )}
+        {linked && (
+          <p>The linked schedule date will move with this entry. Check other planning dates separately.</p>
+        )}
+        {isDomino && children > 0 && parents.length > 0 && (
+          <label>
+            If deleting, move {children} supporting {children === 1 ? 'item' : 'items'} to
+            <select value={moveTo} onChange={(e) => setMove(e.target.value)}>
+              <option value="">Choose a Domino date</option>
+              {parents.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isDomino && children > 0 && !parents.length && (
+          <p>
+            Before removing the last Domino date, remove its supporting items or add another Domino date to
+            move them to.
+          </p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          {existing && !promote && (
+            <button
+              type="button"
+              className="danger"
+              disabled={!!(children && !(isDomino ? moveTo : value.parentId))}
+              onClick={() => finish(true)}
+            >
+              Remove
+            </button>
+          )}
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button className="primary">{promote && isDomino ? 'Promote date' : 'Apply changes'}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+export function Maker({ source, taken, user, close, create }) {
+  const [year, setYear] = useState(source.year + 1);
+  const [method, setMethod] = useState('copy');
+  const [weekdays, setWeekdays] = useState(true);
+  const [schedule, setSchedule] = useState(false);
+  const [choices, setChoices] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const duplicate = taken.includes(year);
+  async function make(event) {
+    event.preventDefault();
+    setError('');
+    try {
+      if (method === 'annual' && !choices) {
+        setBusy(true);
+        const list = annualCandidates(await annualEvents(user, year), year);
+        if (!list.length)
+          throw Error('No active events found for ' + year + '. Try another year or starting point.');
+        setChoices(list);
+        return;
+      }
+      const draft =
+        method === 'copy'
+          ? copyCalendar(source, year, weekdays)
+          : method === 'annual'
+            ? fromAnnual(year, choices, schedule)
+            : blank(year);
+      validateCalendar(draft, year);
+      create(draft);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog title="Domino Calendar maker" close={close}>
+      <form onSubmit={make}>
+        <label>
+          Calendar year
+          <input
+            type="number"
+            required
+            min="2027"
+            max="2199"
+            value={year || ''}
+            disabled={busy}
+            onChange={(e) => {
+              setYear(Number(e.target.value));
+              setChoices(null);
+              setError('');
+            }}
+          />
+        </label>
+        {duplicate && <p role="alert">That year already exists. Open it from the year menu to edit.</p>}
+        <label>
+          Starting point
+          <select
+            disabled={busy}
+            value={method}
+            onChange={(e) => {
+              setMethod(e.target.value);
+              setError('');
+            }}
+          >
+            <option value="copy">Copy the {source.year} calendar</option>
+            <option value="annual">Choose events from Annual Planner{preview ? ' (preview)' : ''}</option>
+            <option value="blank">Start with a blank calendar</option>
+          </select>
+        </label>
+        {method === 'copy' && (
+          <>
+            <label>
+              How to suggest dates
+              <select value={String(weekdays)} onChange={(e) => setWeekdays(e.target.value === 'true')}>
+                <option value="true">Closest matching weekday in the same month</option>
+                <option value="false">Same month and day</option>
+              </select>
+            </label>
+            <p>
+              Copy dates and notes. Easter Sunday and the first Sunday of Advent adjust automatically.
+              Planning meetings and schedule rows stay in {source.year}.
+            </p>
+          </>
+        )}
+        {method === 'annual' && (
+          <>
+            <p>
+              Use the first active date or milestone for each event. Level 1 events start as Domino dates. Key
+              dates group under the next Domino, or the last one of the year.
+            </p>
+            {choices && (
+              <div className="choices">
+                {choices.map((item, index) => (
+                  <label key={item.id}>
+                    <span>
+                      {item.title}
+                      <small>
+                        {item.start} · Level {item.level}
+                      </small>
+                    </span>
+                    <select
+                      value={item.kind}
+                      onChange={(e) =>
+                        setChoices(
+                          choices.map((c, i) => (i === index ? { ...item, kind: e.target.value } : c)),
+                        )
+                      }
+                    >
+                      <option value="domino">Domino</option>
+                      <option value="key">Key date</option>
+                      <option value="omit">Skip</option>
+                    </select>
+                  </label>
+                ))}
+              </div>
+            )}
+            <label className="check">
+              <input type="checkbox" checked={schedule} onChange={(e) => setSchedule(e.target.checked)} />{' '}
+              Include planning schedules for selected events
+            </label>
+            <p>This makes an independent copy. Private event notes stay in Annual Planner.</p>
+          </>
+        )}
+        {method === 'blank' && (
+          <p>Add your first Domino date, then the key dates and notes that support it.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <div className="actions">
+          <button type="button" onClick={close}>
+            Cancel
+          </button>
+          <button className="primary" disabled={busy || duplicate}>
+            {busy ? 'Loading…' : method === 'annual' && !choices ? 'Choose events' : 'Create draft'}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}

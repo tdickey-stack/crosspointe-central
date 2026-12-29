@@ -124,7 +124,7 @@
       "Ministry calendar and preparation",
       {
         Viewer: "Read the annual calendar and templates.",
-        Editor: "Edit the annual calendar, templates and planning settings.",
+        Editor: "Edit the annual plan, templates and settings. Edit and publish Domino calendars.",
       },
     ],
     keyword: [
@@ -368,6 +368,8 @@
   function explain(m, k) {
     const p = m.pageAccess;
     if (k === "content" && role(m, k) === "Custom") return "Different roles by section.";
+    if (k === "annual" && p.annualPlanner === "propose")
+      return "Edit the annual plan and save Domino drafts. Publishing requires full Editor access.";
     if (k === "planner" && briefs(p)) return "Edit promotions and email external briefs.";
     if (k === "keyword" && p.smsKeywords === "admin" && p.integrations === "admin" && edit(p.keywordManager))
       return "Manage replies, Reels and SMS keywords when enabled.";

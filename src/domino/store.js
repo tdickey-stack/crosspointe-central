@@ -1,0 +1,82 @@
+import { createAnnualStore } from '../annual-planner/persistence.js';
+import { createDemoEvents } from '../annual-planner/seed-data.js';
+
+const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+export const preview = local && new URLSearchParams(location.search).get('preview') === '1';
+const key = 'central-domino-preview-v1';
+
+function previewApi(body) {
+  const years = JSON.parse(localStorage.getItem(key) || '[]');
+  if (!body || body.action === 'workspace') return { years, canPublish: true };
+  const { year, action, calendar, revision } = body;
+  const current = years.find((y) => y.year === year);
+  if ((current?.revision || 0) !== revision) throw Error('This calendar changed. Refresh and try again.');
+  const record = {
+    year,
+    revision: revision + 1,
+    published: action === 'publish' ? calendar : current?.published,
+    draft: action === 'save' ? calendar : null,
+  };
+  localStorage.setItem(key, JSON.stringify([...years.filter((y) => y.year !== year), record]));
+  return { record };
+}
+
+export async function request(user, body) {
+  if (preview) return previewApi(body);
+  const options = body
+    ? {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + (await user.getIdToken()) },
+        body: JSON.stringify(body),
+      }
+    : {};
+  const response = await fetch('/api/domino', { ...options, cache: 'no-store' });
+  if (response.status === 403 && body?.action === 'workspace') return null;
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result)
+    throw Error(result?.error || 'Could not connect to the calendar. Reload to try again.');
+  return result;
+}
+
+function script(src) {
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    tag.src = src;
+    tag.onload = resolve;
+    tag.onerror = () => reject(Error('Central sign-in is unavailable. Reload to try again.'));
+    document.head.append(tag);
+  });
+}
+
+export async function connect(changeUser) {
+  if (preview) return changeUser({ uid: 'preview' });
+  await script('/__/firebase/11.10.0/firebase-app-compat.js');
+  await script('/__/firebase/11.10.0/firebase-auth-compat.js');
+  await script('/__/firebase/init.js');
+  const auth = window.firebase.auth();
+  if (local) auth.useEmulator('http://' + location.hostname + ':9099');
+  auth.onAuthStateChanged(changeUser);
+}
+
+export function signIn() {
+  return window.firebase.auth().signInWithPopup(new window.firebase.auth.GoogleAuthProvider());
+}
+
+let db;
+export async function annualEvents(user, year) {
+  if (!preview && !db) {
+    await script('/__/firebase/11.10.0/firebase-firestore-compat.js');
+    db = window.firebase.firestore();
+    if (local) db.useEmulator(location.hostname, 8080);
+  }
+  const store = createAnnualStore({ firestore: db, user, preview });
+  let stop;
+  try {
+    const { events } = await new Promise((resolve, reject) => {
+      stop = store.subscribe(resolve, reject);
+    });
+    return preview && !events.length ? createDemoEvents(year) : events;
+  } finally {
+    stop?.();
+  }
+}

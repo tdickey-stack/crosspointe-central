@@ -25,7 +25,83 @@ test('promoting a key date is a move, preserving its identity, range, notes and 
   assert.equal(calendar.schedule.find((row) => row.entryId === moved.id).start, moved.start);
   assert.equal(key.start, '2027-01-27');
   assert.equal(focusFor(calendar, '2027-01-20').days, 1);
+  assert.equal(find(calendar, 'find-leaders-cycle-1').parentId, moved.id);
   assert.deepEqual(changeEntry(calendar, key), SEED);
+});
+
+test('promoting Identify moves preceding Camps dates while leaving later dates there', () => {
+  const original = structuredClone(SEED);
+  const result = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  for (const id of ['starting-pointe-cycle-1', 'beth-moore-simulcast', 'owac-conference']) {
+    assert.equal(find(result, id).parentId, 'identify', id);
+  }
+  for (const id of ['commissioning-sunday', 'summer-jam-summer-games']) {
+    assert.equal(find(result, id).parentId, 'camps', id);
+  }
+  assert.deepEqual(SEED, original);
+});
+
+const entry = (id, kind, start, parentId = '') => ({
+  id,
+  kind,
+  title: id,
+  start,
+  end: '',
+  notes: '',
+  parentId,
+});
+
+test('promotion uses strict start-date boundaries across parents and ignores notes', () => {
+  const calendar = {
+    year: 2027,
+    schedule: [],
+    entries: [
+      entry('previous', 'domino', '2027-03-01'),
+      entry('next', 'domino', '2027-06-01'),
+      entry('before', 'key', '2027-02-28', 'previous'),
+      entry('lower', 'key', '2027-03-01', 'next'),
+      entry('inside', 'key', '2027-03-02', 'previous'),
+      entry('admin', 'admin', '2027-04-10', 'next'),
+      entry('promote', 'admin', '2027-04-15', 'next'),
+      entry('upper', 'key', '2027-04-20', 'next'),
+      entry('after', 'key', '2027-04-21', 'next'),
+      entry('note', 'note', '', 'next'),
+    ],
+  };
+  const original = structuredClone(calendar);
+  const promoted = changeEntry(calendar, {
+    ...find(calendar, 'promote'),
+    kind: 'domino',
+    parentId: '',
+    start: '2027-04-20',
+  });
+  for (const id of ['inside', 'admin']) assert.equal(find(promoted, id).parentId, 'promote', id);
+  for (const id of ['before', 'lower', 'upper', 'after', 'note']) {
+    assert.equal(find(promoted, id).parentId, find(calendar, id).parentId, id);
+  }
+  assert.deepEqual(calendar, original);
+  const edited = changeEntry(calendar, { ...find(calendar, 'admin'), title: 'Edited' });
+  for (const item of calendar.entries.filter((e) => e.id !== 'admin'))
+    assert.deepEqual(find(edited, item.id), item);
+});
+
+test('first and consecutive promotions use the nearest previous Domino as their lower boundary', () => {
+  const calendar = {
+    year: 2027,
+    schedule: [],
+    entries: [
+      entry('later', 'domino', '2027-06-01'),
+      entry('early', 'key', '2027-01-01', 'later'),
+      entry('first', 'key', '2027-02-01', 'later'),
+      entry('middle', 'admin', '2027-03-01', 'later'),
+      entry('second', 'key', '2027-04-01', 'later'),
+    ],
+  };
+  const first = changeEntry(calendar, { ...find(calendar, 'first'), kind: 'domino', parentId: '' });
+  assert.equal(find(first, 'early').parentId, 'first');
+  const second = changeEntry(first, { ...find(first, 'second'), kind: 'domino', parentId: '' });
+  assert.equal(find(second, 'middle').parentId, 'second');
+  assert.equal(find(second, 'early').parentId, 'first');
 });
 
 test('demotion or removal never orphans key dates or notes', () => {

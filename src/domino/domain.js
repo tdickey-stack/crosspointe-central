@@ -26,13 +26,34 @@ export function focusFor(calendar, today) {
   };
 }
 
+// Use the same interval for the confirmation preview and the committed edit.
+export function promotionKeys(calendar, item) {
+  if (item.kind !== 'domino' || !item.start) return [];
+  const original = calendar.entries.find((e) => e.id === item.id);
+  if (!['key', 'admin'].includes(original?.kind)) return [];
+  const prior = dominoes(calendar)
+    .filter((d) => d.start < item.start)
+    .at(-1);
+  return sorted(
+    calendar.entries.filter(
+      (e) =>
+        e.id !== item.id &&
+        (e.kind === 'key' || e.kind === 'admin') &&
+        (!prior || e.start > prior.start) &&
+        e.start < item.start,
+    ),
+  );
+}
+
 export function changeEntry(calendar, item, { remove = false, moveTo = '' } = {}) {
   const previous = calendar.entries.find((e) => e.id === item.id);
+  const moving = new Set(remove ? [] : promotionKeys(calendar, item).map((e) => e.id));
   const destination = item.kind === 'domino' ? moveTo : item.parentId;
   const entries = calendar.entries
     .filter((e) => !remove || e.id !== item.id)
     .map((e) => {
       if (e.id === item.id) return item;
+      if (moving.has(e.id)) return { ...e, parentId: item.id };
       if (e.parentId === item.id && (remove || item.kind !== 'domino')) {
         return { ...e, parentId: destination };
       }

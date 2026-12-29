@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { annualEvents, preview } from './store.js';
-import { annualCandidates, blank, copyCalendar, dominoes, fromAnnual, changeEntry } from './domain.js';
+import {
+  annualCandidates,
+  blank,
+  copyCalendar,
+  dominoes,
+  fromAnnual,
+  changeEntry,
+  promotionKeys,
+} from './domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 
 export function Dialog({ title, close, children }) {
@@ -62,13 +70,17 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
   const linkedEntry = planning && calendar.entries.find((e) => e.id === initial.entryId);
   const linked = !planning && calendar.schedule.some((row) => row.entryId === value.id);
   const isDomino = value.kind === 'domino';
+  const moving = promotionKeys(calendar, value);
   function finish(remove) {
     setError('');
     try {
       let next;
       if (planning) {
         const schedule = calendar.schedule.filter((r) => r.id !== value.id);
-        if (!remove) schedule.push({ ...value, title: value.title.trim(), event: value.event.trim() });
+        if (!remove) {
+          const index = existing ? calendar.schedule.indexOf(existing) : schedule.length;
+          schedule.splice(index, 0, { ...value, title: value.title.trim(), event: value.event.trim() });
+        }
         next = { ...calendar, schedule };
         if (linkedEntry && !remove) {
           next = changeEntry(next, { ...linkedEntry, start: value.start, end: value.end });
@@ -185,6 +197,28 @@ export function EditDialog({ calendar, initial, promote, planning, close, apply 
               onChange={(e) => set({ notes: e.target.value })}
             />
           </label>
+        )}
+        {moving.length > 0 && (
+          <section className="moving" aria-live="polite">
+            <strong>
+              {moving.length} key {moving.length === 1 ? 'date' : 'dates'} will move under{' '}
+              {value.title.trim() || 'this Domino'}
+            </strong>
+            <ul>
+              {moving.map((entry) => (
+                <li key={entry.id}>
+                  <time dateTime={entry.start}>
+                    {new Date(entry.start).toLocaleDateString('en-US', {
+                      timeZone: 'UTC',
+                      month: 'short',
+                      day: 'numeric',
+                    })}
+                  </time>
+                  <span>{entry.title}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         {linkedEntry && (
           <p>

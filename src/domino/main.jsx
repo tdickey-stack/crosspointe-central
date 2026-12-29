@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { dateKey, createId } from '../annual-planner/domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
@@ -9,6 +9,7 @@ import { Dialog, EditDialog, Maker } from './dialogs.jsx';
 import './domino.css';
 
 const icons = {
+  undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',
   pen: 'M14 5l5 5M4 20l4-1L21 6a2 2 0 0 0-3-3L5 16z',
   print: 'M6 9V3h12v6M6 17H3V9h18v8h-3M6 14h12v7H6zM17 11.5h1',
   up: 'M12 20V4m-7 7 7-7 7 7',
@@ -246,7 +247,7 @@ function App({ session }) {
     return records[requested]?.draft ? requested : defaultYear(records);
   });
   const [draft, setDraft] = useState(() => (records[year].published ? null : records[year].draft));
-  const [dirty, setDirty] = useState(false);
+  const [undoStack, setUndoStack] = useState([]);
   const [dialog, open] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -255,14 +256,50 @@ function App({ session }) {
   const record = records[year];
   const years = Object.values(records).filter((r) => r.published || r.draft);
   const calendar = draft || record.published;
+  // Edits are immutable. Restoring the saved object also clears the unsaved warning.
+  const dirty = !!draft && draft !== (record?.draft || record?.published);
   const close = () => open(null);
   const apply = (next) => {
-    setDraft(next);
-    setDirty(true);
     close();
+    if (draft) {
+      if (JSON.stringify(draft) === JSON.stringify(next)) return;
+      setUndoStack((stack) => [...stack.slice(-49), draft]);
+    } else {
+      setUndoStack([]);
+    }
+    setDraft(next);
     setError('');
     setMessage('');
   };
+  const undo = useCallback(() => {
+    if (busy || dialog || !undoStack.length) return;
+    setDraft(undoStack.at(-1));
+    setUndoStack(undoStack.slice(0, -1));
+    setError('');
+    setMessage('');
+  }, [busy, dialog, undoStack]);
+
+  useEffect(() => {
+    if (!draft || busy || dialog || !undoStack.length) return;
+    const onKey = (e) => {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat ||
+        e.altKey ||
+        e.shiftKey ||
+        !(e.metaKey || e.ctrlKey) ||
+        e.key.toLowerCase() !== 'z'
+      )
+        return;
+      if (e.target.closest?.('input, textarea, [contenteditable]')) return;
+      e.preventDefault();
+      undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [draft, busy, dialog, undoStack, undo]);
+
   useEffect(() => {
     const refresh = () => setToday(dateKey());
     const timer = setInterval(refresh, 60000);
@@ -286,7 +323,7 @@ function App({ session }) {
     const next = records[target];
     select(target);
     setDraft(editing || !next.published ? next.draft || next.published : null);
-    setDirty(false);
+    setUndoStack([]);
     setError('');
     setMessage('');
     showYearInUrl(target);
@@ -307,7 +344,7 @@ function App({ session }) {
       const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
       setRecords(next);
       setDraft(updated.draft);
-      setDirty(false);
+      if (action !== 'save') setUndoStack([]);
       const target = next[year].published || next[year].draft ? year : defaultYear(next);
       select(target);
       showYearInUrl(target);
@@ -335,7 +372,7 @@ function App({ session }) {
     )
       return;
     if (record?.draft) return save('discard');
-    setDirty(false);
+    setUndoStack([]);
     setDraft(null);
     setError('');
     setMessage('');
@@ -413,6 +450,16 @@ function App({ session }) {
               {dirty ? 'Unsaved changes' : record?.draft ? 'Saved' : 'Editing ' + year}
             </span>
           </div>
+          <button
+            className="undo"
+            title="Undo last edit (⌘Z or Ctrl+Z)"
+            aria-keyshortcuts="Meta+Z Control+Z"
+            disabled={busy || !undoStack.length}
+            onClick={undo}
+          >
+            <Icon name="undo" />
+            Undo
+          </button>
           <button
             className="link"
             disabled={busy}

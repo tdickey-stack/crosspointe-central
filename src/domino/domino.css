@@ -445,6 +445,26 @@ label textarea {
 textarea {
   resize: vertical;
 }
+.moving {
+  background: #f6f5f1;
+  border-radius: 8px;
+  padding: 12px 14px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.moving ul {
+  margin: 6px 0 0;
+  padding: 0;
+}
+.moving li {
+  display: grid;
+  grid-template-columns: 62px 1fr;
+  padding-top: 4px;
+}
+.moving time {
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
 .range {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -612,10 +632,14 @@ textarea {
     justify-content: space-between;
   }
   .bar > div {
-    width: 70%;
+    width: calc(100% - 135px);
+  }
+  .bar span {
+    display: block;
+    margin-left: 0;
   }
   .bar .link {
-    margin-left: auto;
+    margin-left: 0;
   }
   .actions {
     flex-wrap: wrap;

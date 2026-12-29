@@ -112,21 +112,21 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
   const replyAvailable = hasSermonReply(data.sermonReply);
   const social = new Map(data.workflows.map(w=>[w.keyword,w]));
   const texts = new Map((Array.isArray(data.sms?.rows)?data.sms.rows:[]).filter(w=>w?.keyword).map(w=>[w.keyword,w]));
-  const names = Array.from(new Set(["SERMON",...social.keys(),...texts.keys(),...templates.map(t=>t.keyword)]));
+  const names = Array.from(new Set(["SERMON","READ",...social.keys(),...texts.keys(),...templates.map(t=>t.keyword)]));
   const list = names.map(word=>{
     const w = social.get(word);
     const t = templates.find(t=>t.keyword===word);
     const sms = texts.get(word);
-    const networks = word==="SERMON" ? Object.keys(socialChannels) : w ? selectedChannels(w) : [];
+    const networks = word==="SERMON" || word==="READ" ? Object.keys(socialChannels) : w ? selectedChannels(w) : [];
     const channels = new Set(networks);
     if(sms)channels.add("sms");
-    const desc = word==="SERMON"?"Linked video or latest sermon":w?actions[w.kind].title:t?.title||"Clearstream workflow";
+    const desc = word==="READ"?"Devotional reading plans":word==="SERMON"?"Linked video or latest sermon":w?actions[w.kind].title:t?.title||"Clearstream workflow";
     return {word,w,t,sms,channels,desc,networks};
   }).filter(({word,channels,desc})=>(!channel||channels.has(channel)) &&
     (word+" "+desc).toLowerCase().includes(search.toLowerCase().trim()));
   return <fieldset className="km-library" disabled={!!busy}>
     <div className="km-top">
-      <div><h2>All keywords</h2><p>Enabled keywords work on all posts, Reels and direct messages on each selected channel.</p></div>
+      <div><h2>All keywords</h2><p>Manage replies to comments and direct messages on each channel.</p></div>
       {data.canEdit && <button className="primary" onClick={()=>open(newWorkflow())}>＋ New keyword</button>}
     </div>
     {saved && <p role={saved.warning?"alert":"status"} className={saved.warning?"notice":"saved"}>{saved.text}</p>}
@@ -143,10 +143,11 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
       <div className="km-row km-head"><span>Keyword</span><span>Social reply</span><span>Channels</span><span>SMS</span><span/></div>
       {list.map(({word,w,t,sms,channels,desc,networks})=>{
         const isSermon = word==="SERMON";
+        const isRead = word==="READ";
         const expanded = selected===word;
         const blocked = smsBlock(w || {keyword:word},data);
         const available = !w || w.kind!=="newsletter" || data.newsletterEnabled;
-        const state = isSermon ? "Reply & links" : w ?
+        const state = isRead ? "Reply & plans" : isSermon ? "Reply & links" : w ?
           w.smsOnly?"Not set up":w.kind==="workflow"?"Paused draft":!w.active?"Paused":!available?"Signup closed":data.mode==="live"?"Enabled":data.mode==="test"?"Test only":"Ready · replies off" :
           t?"Template":"Not set up";
         const canReplaceDraft = !w?.smsOnly || data.sms?.canCreateSms;
@@ -162,22 +163,22 @@ export function Library({data,open,refresh,saved,setSaved,navigate,request,setDa
           {expanded && <div className="km-detail">
             <div>
               <h3>{networks.length ? channelNames(networks) : w?.smsOnly ? "Saved SMS draft" : "Social reply"}</h3>
-              {isSermon ? <>
+              {isRead ? <p>Direct messages get the current devotional. READ comments on linked posts and Reels get the plan assigned to that post.</p> : isSermon ? <>
                 {replyAvailable ? <p>{data.sermonReply.message}</p> :
                   <p className="notice">Reply unavailable. Refresh the keyword list to try again.</p>}
                 <small>Linked Reels send their own sermon. Other requests use the latest sermon.</small>
               </> : <p>{w?w.message:t?"Customize this template and choose Facebook, Instagram or both.":"You can add a social reply without changing the text workflow."}</p>}
               {w?.kind==="workflow" && <p><strong>{w.workflowName}</strong> · {w.workflowChannel==="sms"?"SMS":w.workflowChannel==="email"?"Email":"Channel required"} · Enrollment is off.</p>}
-              {!isSermon && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
+              {!isSermon && !isRead && (t || networks.length>0) && <small>When enabled, guests send {word} by itself in a direct message or as a top-level comment on any post or Reel.</small>}
               <div className="km-buttons">
-                {isSermon ? <>
+                {isRead ? <button className="km-action" onClick={()=>open({keyword:word})}>{data.canEdit?"Manage devotionals":"View devotionals"}</button> : isSermon ? <>
                   {replyAvailable && <button className="km-action" onClick={()=>open({...data.sermonReply,keyword:word})}>
                     {data.canEdit===true?"Edit SERMON reply":"View SERMON reply"}</button>}
                   <button className="km-action" onClick={()=>navigate("sermons")}>Manage sermon links</button>
                 </> : canReplaceDraft && ((w && !w.smsOnly) || data.canEdit && /^[A-Z][A-Z0-9_]{1,23}$/.test(word)) &&
                   <button className="km-action" onClick={()=>open(w||newWorkflow(word))}>{edit}</button>}
                 <button className="text" onClick={()=>navigate("analytics",word)}>View analytics →</button>
-                {!isSermon && w && data.canEdit && canReplaceDraft &&
+                {!isSermon && !isRead && w && data.canEdit && canReplaceDraft &&
                   <button className="km-delete" onClick={()=>removeCentral(w)}>Delete from Central</button>}
               </div>
             </div>

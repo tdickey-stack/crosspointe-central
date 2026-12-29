@@ -70,6 +70,7 @@ export function switchAction(w,kind) {
 export function keywordError(word, existing) {
   if (!/^[A-Z][A-Z0-9_]{1,23}$/.test(word)) return "Use 2–24 letters, numbers or underscores. Start with a letter.";
   if (word === "SERMON") return "Open SERMON in All keywords to edit the reply or manage sermon links.";
+  if (word === "READ") return "Open READ in All keywords to manage devotionals and linked posts.";
   if (existing.some(w => w.keyword === word)) return "Open the saved keyword to edit it.";
   return "";
 }
@@ -129,6 +130,7 @@ export function channelSubmission(w) {
 
 export function smsBlock(draft,data) {
   const {sms} = data;
+  if (draft.keyword==="READ") return "READ devotionals use Facebook and Instagram.";
   if (draft.kind==="workflow") return "Enrollment is off. This action cannot create a text reply.";
   if (Array.isArray(sms?.rows) && sms.rows.some(row=>row?.keyword===draft.keyword)) return "Managed in Clearstream. Existing text replies stay unchanged.";
   if (data.smsReview?.[draft.keyword]) return "Check this keyword in Clearstream before taking any further action.";
@@ -211,6 +213,7 @@ export const smsStatus = {
 // A failed or ambiguous provider request must never repeat the Central save.
 export async function saveChannels(draft,data,request,ask) {
   if (!data.canEdit) throw Error("View only.");
+  if (draft.keyword==="READ") throw Error(keywordError("READ",data.workflows));
   const workflow = channelSubmission(draft);
   const invalid = (!workflow.revision && keywordError(workflow.keyword,data.workflows)) ||
     workflowError(workflow,data.sms) || linkError(workflow.url,workflow.kind) ||

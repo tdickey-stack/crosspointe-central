@@ -63,6 +63,7 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   let scrollTimer;
   let lastPagerWidth = 0;
   let pendingNavigation = null;
+  let leavingBible = false;
   let highlightedView = "";
   // Match Central's --cp-ease (also shared by Studio and Planner).
   const pageMotion = {duration: 420, curve: [0.16, 1, 0.3, 1]};
@@ -152,6 +153,8 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   }
 
   function selectView(next, focus = false) {
+    if (next === "bible") leavingBible = false;
+    else if (currentView === "bible") leavingBible = mobile.matches;
     currentView = next;
     if (next === "groups") ensureGroups();
     if (next !== "bible" && everydayBible) {
@@ -217,7 +220,7 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     if (showHome) {
       if (dialog.open) dialog.close();
       pendingNavigation = mobile.matches ? {destination: "home", focus: false} : null;
-      history.pushState(null, "", "#home");
+      history.pushState(null, "", destinationURL("home"));
       selectView("home", true);
       byId("home").scrollTop = 0;
       window.scrollTo({top: 0, behavior: "instant"});
@@ -236,8 +239,18 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     if (production) { notesRequested = true; setSundayMode(sundayMode, false); }
     else if (!sundayMode) setSundayMode(true, false);
   }
+  function isBiblePath() {
+    return production && (location.pathname === "/bible" || location.pathname === "/bible/");
+  }
+
+  // Once a visitor leaves a deep link, sharing or reopening the destination
+  // must not carry the previous plan or passage into the next Bible visit.
+  function destinationURL(view) {
+    return (isBiblePath() ? "/" : "") + "#" + view;
+  }
+
   function navigate() {
-    const raw = readFragment();
+    const raw = readFragment() || (isBiblePath() ? "bible" : "");
     const requested = legacyDestinations[raw] || raw;
     if (requested === "main") return;
     if (requested === "notes" && (!sundayMode || production)) requestNotes();
@@ -274,6 +287,12 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     const index = Math.round(pager.scrollLeft / pager.clientWidth);
     if (Math.abs(pager.scrollLeft - index * pager.clientWidth) > 2) return;
     const next = destinations[index];
+    // Removing the reader or restoring mandatory snap can return the pager
+    // to Bible after arrival. Don't remount it without a new navigation.
+    if (leavingBible && next === "bible") {
+      pager.scrollTo({left: destinations.indexOf(currentView) * pager.clientWidth, behavior: "instant"});
+      return;
+    }
     // A stale scroll-end at the old page must not undo a tab/button request.
     // Wait to move focus until the requested page has actually arrived, too.
     if (pendingNavigation) {
@@ -284,12 +303,16 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     }
     if (!next || next === currentView) return;
     selectView(next);
-    history.pushState(null, "", `#${next}`);
+    history.pushState(null, "", destinationURL(next));
   }
   pager.addEventListener("scroll", (event) => {
     if (event.target !== pager) return;
     if (mobile.matches && pager.clientWidth && !pendingNavigation) {
-      highlightView(destinations[Math.round(pager.scrollLeft / pager.clientWidth)]);
+      const next = destinations[Math.round(pager.scrollLeft / pager.clientWidth)];
+      if (leavingBible && next === "bible") {
+        highlightView(currentView);
+        settlePage();
+      } else highlightView(next);
     }
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(settlePage, 150);
@@ -298,13 +321,19 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     if (event.target === pager) settlePage();
   });
   // A new gesture takes ownership immediately; native swiping is never locked.
-  for (const eventName of ["pointerdown", "touchstart", "wheel"]) {
-    pager.addEventListener(eventName, () => {
-      if (mobile.matches) cancelPageMotion();
-      pendingNavigation = null;
-      clearTimeout(scrollTimer);
-    }, {passive: true});
+  function beginPaging() {
+    if (!mobile.matches) return;
+    cancelPageMotion();
+    leavingBible = false;
+    pendingNavigation = null;
+    clearTimeout(scrollTimer);
   }
+  for (const eventName of ["pointerdown", "touchstart", "wheel"]) {
+    pager.addEventListener(eventName, beginPaging, {passive: true});
+  }
+  pager.addEventListener("keydown", (event) => {
+    if (!event.defaultPrevented && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) beginPaging();
+  });
 
   function sizePager() {
     // Keep the mobile bar in normal flow within the dynamic viewport shell.
@@ -326,6 +355,7 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
   }
   mobile.addEventListener("change", () => {
     cancelPageMotion();
+    leavingBible = false;
     pendingNavigation = null;
     selectView(currentView);
     lastPagerWidth = 0;
@@ -379,7 +409,13 @@ import {createSundayPlayer} from "./navlab-player.js?v=2";
     destination = legacyDestinations[destination] || destination;
     if (destination === "notes") requestNotes();
     if (!destinations.includes(destination)) return;
-    if (location.hash !== `#${destination}`) history.pushState(null, "", `#${destination}`);
+    const resetReader = isBiblePath() && currentView === "bible" && destination === "bible";
+    if (resetReader || location.hash !== "#" + destination) {
+      history.pushState(null, "", destinationURL(destination));
+    }
+    // pushState does not emit popstate. A second tap on Bible explicitly
+    // returns to the standalone reader even when the tab is already active.
+    if (resetReader) window.dispatchEvent(new CustomEvent("central:bible-route"));
     navigate();
   }
   document.addEventListener("click", (event) => {

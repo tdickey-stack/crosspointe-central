@@ -90,9 +90,10 @@ export function validateMessage(value, url = "") {
 function validate(input, stored = false) {
   const {keyword, revision, active, kind, items} = input || {};
   if (typeof keyword !== "string" || !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
-      keyword === "SERMON") {
+      keyword === "SERMON" || keyword === "READ") {
     throw new InputError(400,
-        "Choose a unique 2–24 character keyword. SERMON is reserved.");
+        "Choose a unique 2–24 character keyword. " +
+        "SERMON and READ are reserved.");
   }
   if (!Number.isSafeInteger(revision) || revision < 0 ||
       typeof active !== "boolean") {
@@ -180,7 +181,7 @@ export async function deleteWorkflow({db, body, userRef, permissions, uid,
   env}) {
   const {keyword, revision, confirm} = body;
   if (typeof keyword !== "string" || !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
-      keyword === "SERMON" || confirm !== keyword ||
+      keyword === "SERMON" || keyword === "READ" || confirm !== keyword ||
       !Number.isSafeInteger(revision) || revision < 1 ||
       Object.keys(body).length !== 4) {
     throw new InputError(400, "Confirm the exact Central keyword.");

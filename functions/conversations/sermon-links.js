@@ -7,6 +7,7 @@ import {readSermonReply, saveSermonReply} from "./sermon-intro.js";
 import {routeCollection, routeKey, effectiveVideoId} from "./sermon-routes.js";
 import {editPlan, listPlans, pendingFields} from "./sermon-plans.js";
 import {pickerVideos, verifyVideo} from "./sermon-videos.js";
+import {listDevotionals, saveDevotional} from "./devotionals.js";
 import {
   InputError, deleteWorkflow, listWorkflows, saveWorkflow,
 } from "./keyword-workflows.js";
@@ -201,6 +202,10 @@ export function createSermonLinksApi({
   return async (req, res) => {
     res.set("Cache-Control", "private, no-store");
     try {
+      if (req.path === "/api/devotionals") {
+        if (req.method !== "GET") throw new InputError(405, "Use GET.");
+        return res.json(await listDevotionals(db));
+      }
       if (req.method !== "POST") throw new InputError(405, "Use POST.");
       const token = /^Bearer (\S+)$/.exec(req.headers.authorization)?.[1];
       const auth = token && await verifyToken(token).catch(() => null);
@@ -251,11 +256,13 @@ export function createSermonLinksApi({
           fallback: env.SOCIAL_SERMON_FALLBACK === "true",
           direct: env.SOCIAL_SERMON_DMS === "true"});
       }
-      // Fetch post captions only for the analytics ranking. Managing a
-      // keyword no longer depends on a round trip to the Meta feed.
+      // Fetch Meta captions on demand for rankings and the READ post picker.
       if (body?.action === "postLabels") {
         const {clips} = await postCatalog({pageToken: pageToken()});
         return res.json({clips: clips.map(details)});
+      }
+      if (body?.action === "listDevotionals") {
+        return res.json({...await listDevotionals(db, true), canEdit});
       }
       if (body?.action === "listWorkflows") {
         const [result, sermonReply] = await Promise.all([
@@ -266,6 +273,12 @@ export function createSermonLinksApi({
       }
       if (!canEdit) {
         throw new InputError(403, "You need Keyword Manager edit access.");
+      }
+      if (body?.action === "saveDevotional") {
+        return res.json(await saveDevotional({
+          db, body, uid, userRef, permissions, now,
+          loadPosts: () => postCatalog({pageToken: pageToken()}),
+        }));
       }
       if (body?.action === "saveSermonReply") {
         return res.json(await saveSermonReply({

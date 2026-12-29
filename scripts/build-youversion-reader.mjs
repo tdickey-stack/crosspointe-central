@@ -7,7 +7,7 @@ import {build} from "esbuild";
 const currentFile = fileURLToPath(import.meta.url);
 const currentDir = path.dirname(currentFile);
 const projectRoot = path.resolve(currentDir, "..");
-const entryFile = path.join(projectRoot, "src", "youversion-reader.jsx");
+const entryFile = path.join(projectRoot, "src", "everyday-bible.jsx");
 const outputFile = path.join(projectRoot, "public", "youversion-reader.js");
 const outputCssFile = path.join(projectRoot, "public", "youversion-reader.css");
 
@@ -15,6 +15,7 @@ await build({
   entryPoints: [entryFile],
   outfile: outputFile,
   bundle: true,
+  external: ["/studio-assets/*"],
   format: "esm",
   jsx: "automatic",
   logLevel: "info",

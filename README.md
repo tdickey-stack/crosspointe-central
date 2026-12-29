@@ -66,11 +66,31 @@ This reads the public live API and writes only to a loopback Firestore emulator
 local-only entries and does not remove items that have since disappeared from
 the live site. It does not copy interest submissions or change production data.
 
-Rebuild the generated YouVersion bundle when needed:
+### Everyday Bible and READ
 
-```bash
-pnpm run build:youversion
-```
+The Bible tab opens the standalone reader. Share a passage with
+`/bible?passage=ACT.21.27-22.22` or a plan with
+`/bible?devotional=unashamed`. A passage can span up to five chapters in one
+book. The devotional reader defaults to ESV and keeps its translation and
+reading progress on this device. The regular reader keeps its own bookmark.
+
+In Keyword Manager, open **READ → Manage devotionals**. Edit a day’s Read,
+Reflect and Respond sections, customize the reply, then choose Linked posts.
+Saving a draft leaves current replies unchanged. Publishing makes that plan
+current for Facebook and Instagram DMs. A READ comment receives the plan
+published for that specific post. Unassigned comments receive no READ reply.
+Create a new plan for each week to preserve historical links. Republishing an
+older plan makes it current again.
+
+The launch plan comes from `functions/devotional-seed.js` until edited.
+The manager saves drafts and published snapshots in `centralDevotionals`
+and records the current and per-post routes in `centralDevotionalRouting`.
+The public endpoint `GET /api/devotionals` returns published readings.
+Meta delivery uses the existing social keyword and live delivery settings.
+
+Build both browser bundles with `pnpm run build:youversion` and
+`pnpm run build:sermon-links`. Run `pnpm run test:public-navigation` and
+`pnpm run test:social-replies` before releasing.
 
 Quick syntax check:
 

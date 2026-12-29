@@ -1,4 +1,4 @@
-import React, {useEffect, useMemo, useState} from "react";
+import React, {useCallback, useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {caption, groupClips, key, sermonChoices, sermonLinkVideoId, watch} from "./domain.mjs";
 import {Analytics} from "./Analytics.jsx";
@@ -8,6 +8,7 @@ import {scheduledTime} from "./scheduled.mjs";
 import {CentralHeader} from "./CentralHeader.jsx";
 import {getKeywordManagerPageAccess_} from "../../functions/conversations/keyword-access.js";
 import "./style.css";
+import "./devotionals.css";
 
 const icons = {
   check: "M5 12l4 4L19 6",
@@ -175,6 +176,7 @@ function ClipRow({group, chosen, toggle, canEdit, upcoming = false}) {
 }
 
 function Editor({user, profile}) {
+  const keywordRequest = useCallback(body=>request(user,body),[user]);
   const [tab,setTab] = useState(() => {
     const requested = new URLSearchParams(location.search).get("tab");
     if (["analytics","sermons","keywords"].includes(requested)) return requested;
@@ -370,7 +372,7 @@ function Editor({user, profile}) {
         {!library ? <div className="placeholder">{busy || <button onClick={loadLibrary}>Try again</button>}</div> :
           <>
             {!library.canEdit && <p className="notice">View only. Ask a Central admin for Keyword Manager edit access to change replies.</p>}
-            <Keywords data={library} navigate={switchPage} request={body=>request(user,body)} refresh={loadLibrary}
+            <Keywords data={library} navigate={switchPage} request={keywordRequest} refresh={loadLibrary}
               setData={setLibrary} editing={editing} setEditing={setEditing} busy={busy} setBusy={setBusy}/>
           </>}
       </> : <>

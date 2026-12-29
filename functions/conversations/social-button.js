@@ -3,7 +3,8 @@
 export const guideUrl = "https://drive.google.com/file/d/" +
   "13FuUH4oLTGUPZSeJrNisjW65Tzz42198/view?usp=sharing";
 
-export function replyButtonTitle({keyword, kind, url}) {
+export function replyButtonTitle({keyword, kind, url, button}) {
+  if (keyword === "READ") return button || "Start reading";
   if (keyword === "SERMON" || kind === "sermon") return "Watch sermon";
   if (url === guideUrl) return "Open booklet";
   switch (kind) {

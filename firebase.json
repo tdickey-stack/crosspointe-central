@@ -41,6 +41,10 @@
     ],
     "headers": [
       {
+        "source": "/bible{,/}",
+        "headers": [{"key": "Cache-Control", "value": "no-store"}]
+      },
+      {
         "source": "/@(reporting|scoreboard){,/**,.html,.js,.css}",
         "headers": [{"key": "Cache-Control", "value": "no-store"}, {"key": "X-Robots-Tag", "value": "noindex, nofollow"}]
       },
@@ -476,6 +480,8 @@
       }
     ],
     "rewrites": [
+      {"source": "/bible{,/}", "destination": "/index.html"},
+      {"source": "/api/devotionals", "function": {"functionId": "centralSermonLinksApi", "region": "us-central1"}},
       {"source": "/keyword-manager", "destination": "/sermon-links.html"},
       {"source": "/api/keyword-analytics", "function": {"functionId": "centralKeywordAnalytics", "region": "us-central1"}},
       {"source": "/api/keyword-setup", "function": {"functionId": "centralKeywordSetup", "region": "us-central1"}},

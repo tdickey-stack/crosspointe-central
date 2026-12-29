@@ -11,7 +11,8 @@ async function signupSources(db) {
   for (const doc of docs) {
     const {keyword, kind} = doc.data();
     if (keyword !== doc.id || typeof keyword !== "string" ||
-        !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) || keyword === "SERMON") {
+        !/^[A-Z][A-Z0-9_]{1,23}$/.test(keyword) ||
+        keyword === "SERMON" || keyword === "READ") {
       continue;
     }
     if (kind === "next") next.add(keyword);

@@ -1,83 +1,21 @@
-import React, {useEffect, useState} from "react";
+import React, {useEffect, useRef, useState} from "react";
+import {createPortal} from "react-dom";
 import {createRoot} from "react-dom/client";
-import {BibleReader, YouVersionProvider} from "@youversion/platform-react-ui";
+import {usePassage, useVersion, useVerses} from "@youversion/platform-react-hooks";
+import {BibleReader, BibleTextView, YouVersionProvider} from "@youversion/platform-react-ui";
 
 import {BiblePicker} from "./bible-picker.jsx";
+import {BOOKS} from "../functions/scripture.js";
+import {
+  chapterReference, fetchPassage, passagePreference, passageSections,
+  readPassagePreference, savePassagePreference,
+} from "./passage-reader.mjs";
 import CHAPTERS from "../functions/bible-chapters.json";
 import {readPosition, savePosition, validLocation} from "./bible-position.mjs";
 import "./youversion-reader.css";
 
 const DEFAULT_BOOK = "GEN";
 const DEFAULT_CHAPTER = "1";
-
-const BOOKS = [
-  {code: "GEN", label: "Genesis", aliases: ["genesis", "gen"]},
-  {code: "EXO", label: "Exodus", aliases: ["exodus", "exo", "exod"]},
-  {code: "LEV", label: "Leviticus", aliases: ["leviticus", "lev"]},
-  {code: "NUM", label: "Numbers", aliases: ["numbers", "num"]},
-  {code: "DEU", label: "Deuteronomy", aliases: ["deuteronomy", "deut", "deu"]},
-  {code: "JOS", label: "Joshua", aliases: ["joshua", "josh", "jos"]},
-  {code: "JDG", label: "Judges", aliases: ["judges", "judg", "jdg"]},
-  {code: "RUT", label: "Ruth", aliases: ["ruth", "rut"]},
-  {code: "1SA", label: "1 Samuel", aliases: ["1 samuel", "1 sam", "1sa", "i samuel", "first samuel"]},
-  {code: "2SA", label: "2 Samuel", aliases: ["2 samuel", "2 sam", "2sa", "ii samuel", "second samuel"]},
-  {code: "1KI", label: "1 Kings", aliases: ["1 kings", "1 kgs", "1ki", "1 kin", "i kings", "first kings"]},
-  {code: "2KI", label: "2 Kings", aliases: ["2 kings", "2 kgs", "2ki", "2 kin", "ii kings", "second kings"]},
-  {code: "1CH", label: "1 Chronicles", aliases: ["1 chronicles", "1 chron", "1 chr", "1ch", "i chronicles", "first chronicles"]},
-  {code: "2CH", label: "2 Chronicles", aliases: ["2 chronicles", "2 chron", "2 chr", "2ch", "ii chronicles", "second chronicles"]},
-  {code: "EZR", label: "Ezra", aliases: ["ezra", "ezr"]},
-  {code: "NEH", label: "Nehemiah", aliases: ["nehemiah", "neh"]},
-  {code: "EST", label: "Esther", aliases: ["esther", "est"]},
-  {code: "JOB", label: "Job", aliases: ["job"]},
-  {code: "PSA", label: "Psalms", aliases: ["psalm", "psalms", "ps", "psa"]},
-  {code: "PRO", label: "Proverbs", aliases: ["proverbs", "prov", "pro"]},
-  {code: "ECC", label: "Ecclesiastes", aliases: ["ecclesiastes", "eccl", "ecc"]},
-  {code: "SNG", label: "Song of Solomon", aliases: ["song of solomon", "song of songs", "song", "songs", "sos"]},
-  {code: "ISA", label: "Isaiah", aliases: ["isaiah", "isa"]},
-  {code: "JER", label: "Jeremiah", aliases: ["jeremiah", "jer"]},
-  {code: "LAM", label: "Lamentations", aliases: ["lamentations", "lam"]},
-  {code: "EZK", label: "Ezekiel", aliases: ["ezekiel", "ezek", "ezk"]},
-  {code: "DAN", label: "Daniel", aliases: ["daniel", "dan"]},
-  {code: "HOS", label: "Hosea", aliases: ["hosea", "hos"]},
-  {code: "JOL", label: "Joel", aliases: ["joel", "jol"]},
-  {code: "AMO", label: "Amos", aliases: ["amos", "amo"]},
-  {code: "OBA", label: "Obadiah", aliases: ["obadiah", "obad", "oba"]},
-  {code: "JON", label: "Jonah", aliases: ["jonah", "jon"]},
-  {code: "MIC", label: "Micah", aliases: ["micah", "mic"]},
-  {code: "NAM", label: "Nahum", aliases: ["nahum", "nah", "nam"]},
-  {code: "HAB", label: "Habakkuk", aliases: ["habakkuk", "hab"]},
-  {code: "ZEP", label: "Zephaniah", aliases: ["zephaniah", "zeph", "zep"]},
-  {code: "HAG", label: "Haggai", aliases: ["haggai", "hag"]},
-  {code: "ZEC", label: "Zechariah", aliases: ["zechariah", "zech", "zec"]},
-  {code: "MAL", label: "Malachi", aliases: ["malachi", "mal"]},
-  {code: "MAT", label: "Matthew", aliases: ["matthew", "matt", "mat", "mt"]},
-  {code: "MRK", label: "Mark", aliases: ["mark", "mrk", "mk"]},
-  {code: "LUK", label: "Luke", aliases: ["luke", "luk", "lk"]},
-  {code: "JHN", label: "John", aliases: ["john", "jhn", "jn"]},
-  {code: "ACT", label: "Acts", aliases: ["acts", "act"]},
-  {code: "ROM", label: "Romans", aliases: ["romans", "rom"]},
-  {code: "1CO", label: "1 Corinthians", aliases: ["1 corinthians", "1 cor", "1co", "i corinthians", "first corinthians"]},
-  {code: "2CO", label: "2 Corinthians", aliases: ["2 corinthians", "2 cor", "2co", "ii corinthians", "second corinthians"]},
-  {code: "GAL", label: "Galatians", aliases: ["galatians", "gal"]},
-  {code: "EPH", label: "Ephesians", aliases: ["ephesians", "eph"]},
-  {code: "PHP", label: "Philippians", aliases: ["philippians", "phil", "php"]},
-  {code: "COL", label: "Colossians", aliases: ["colossians", "col"]},
-  {code: "1TH", label: "1 Thessalonians", aliases: ["1 thessalonians", "1 thess", "1 thes", "1th", "i thessalonians", "first thessalonians"]},
-  {code: "2TH", label: "2 Thessalonians", aliases: ["2 thessalonians", "2 thess", "2 thes", "2th", "ii thessalonians", "second thessalonians"]},
-  {code: "1TI", label: "1 Timothy", aliases: ["1 timothy", "1 tim", "1ti", "i timothy", "first timothy"]},
-  {code: "2TI", label: "2 Timothy", aliases: ["2 timothy", "2 tim", "2ti", "ii timothy", "second timothy"]},
-  {code: "TIT", label: "Titus", aliases: ["titus", "tit"]},
-  {code: "PHM", label: "Philemon", aliases: ["philemon", "phlm", "phm"]},
-  {code: "HEB", label: "Hebrews", aliases: ["hebrews", "heb"]},
-  {code: "JAS", label: "James", aliases: ["james", "jas", "jm"]},
-  {code: "1PE", label: "1 Peter", aliases: ["1 peter", "1 pet", "1pe", "i peter", "first peter"]},
-  {code: "2PE", label: "2 Peter", aliases: ["2 peter", "2 pet", "2pe", "ii peter", "second peter"]},
-  {code: "1JN", label: "1 John", aliases: ["1 john", "1 jn", "1jn", "i john", "first john"]},
-  {code: "2JN", label: "2 John", aliases: ["2 john", "2 jn", "2jn", "ii john", "second john"]},
-  {code: "3JN", label: "3 John", aliases: ["3 john", "3 jn", "3jn", "iii john", "third john"]},
-  {code: "JUD", label: "Jude", aliases: ["jude", "jud"]},
-  {code: "REV", label: "Revelation", aliases: ["revelation", "revelations", "rev"]},
-];
 
 const BOOK_LOOKUP = buildBookLookup_();
 const BOOK_KEYS = Object.keys(BOOK_LOOKUP).sort((a, b) => b.length - a.length);
@@ -177,66 +115,56 @@ function loadPreference() {
   }
 }
 
-function ChapterText({version, book, chapter}) {
-  const [passage, setPassage] = useState(null);
-  const [error, setError] = useState("");
+function ChapterText({version, book, chapter, label, sections, page}) {
+  const [chapters, setChapters] = useState(null);
+  const [error, setError] = useState(null);
   const [attempt, setAttempt] = useState(0);
+  const bookName = BOOKS.find(item => item.code === book).label;
+  const reference = label || bookName + " " + chapter;
 
   useEffect(() => {
     const request = new AbortController();
-    const query = new URLSearchParams({version, book, chapter});
-    const unavailable = `We couldn’t load ${version}. Try again or choose another translation.`;
-    async function load() {
-      try {
-        const response = await fetch(`/api/bible-chapter?${query}`, {
-          signal: request.signal,
-          cache: "no-store",
-        });
-        const data = await response.json();
-        if (request.signal.aborted) return;
-        if (!response.ok || !Array.isArray(data.verses) || !data.verses.length) {
-          setError({
-            message: typeof data.error === "string" && data.error || unavailable,
-            limit: data.code === "ESV_DISPLAY_LIMIT",
-          });
-          return;
-        }
-        setPassage(data);
-      } catch {
-        if (!request.signal.aborted) setError({message: unavailable});
-      }
-    }
-    load();
+    const visible = page != null ? [sections[page]] : sections || [{book, chapter}];
+    fetchPassage({sections: visible, version, signal: request.signal}).then(data => {
+      if (!request.signal.aborted) setChapters(data);
+    }).catch(reason => {
+      if (!request.signal.aborted) setError(reason);
+    });
     return () => request.abort();
-  }, [version, book, chapter, attempt]);
+  }, [version, book, chapter, sections, page, attempt]);
 
   if (error) {
     return (
       <div className="cp-chapter-status" role="alert">
         <p>{error.message}</p>
         {error.limit ? (
-          <a data-analytics-ignore="" href={`https://www.esv.org/${encodeURIComponent(BOOKS.find((b) => b.code === book).label + " " + chapter)}/`}
+          <a data-analytics-ignore="" href={`https://www.esv.org/${encodeURIComponent(reference)}/`}
             target="_blank" rel="noopener noreferrer">Read on ESV.org</a>
         ) : (
           <button type="button" onClick={() => {
-            setError("");
+            setError(null);
             setAttempt(attempt + 1);
           }}>Try again</button>
         )}
       </div>
     );
   }
-  if (!passage) return <div className="cp-chapter-status" role="status">Loading {version}…</div>;
+  if (!chapters) return <div className="cp-chapter-status" role="status">Loading {version}…</div>;
 
-  const reference = `${BOOKS.find((item) => item.code === book).label} ${chapter} (${version})`;
   return (
-    <article data-nosnippet="" translate="no" className="cp-chapter-text" tabIndex={0} aria-label={reference}>
-      <h3>{reference}</h3>
-      <p>{passage.verses.map(({number, text}, index) => (
-        <span key={index}><sup>{number}</sup> {text} </span>
-      ))}</p>
+    <article data-nosnippet="" translate="no" className="cp-chapter-text"
+      tabIndex={label ? undefined : 0} aria-label={`${reference} (${version})`}>
+      {!label && <h3>{reference} ({version})</h3>}
+      {chapters.map(row => (
+        <React.Fragment key={row.chapter}>
+          {chapters.length > 1 && <h3>{bookName} {row.chapter}</h3>}
+          <p>{row.verses.map(({number, text}, index) => (
+            <span key={index}><sup>{number}</sup> {text} </span>
+          ))}</p>
+        </React.Fragment>
+      ))}
       <footer>
-        {passage.copyright}{" "}
+        {chapters[0].copyright}{" "}
         {version === "ESV" && <a href="https://www.esv.org/" target="_blank" rel="noopener noreferrer">ESV.org</a>}
         {" · "}<a href="/terms#esv-copyright" target="_blank" rel="noopener noreferrer">Copyright</a>
       </footer>
@@ -284,7 +212,7 @@ function ChapterReader({openPicker, version, book, chapter, setBook, setChapter}
   );
 }
 
-function ScriptureReader({appKey, reference, versionId, title, helperText, theme, everyday, container}) {
+export function ScriptureReader({appKey, reference, versionId, title, helperText, theme, everyday, container}) {
   const [initial] = useState(() =>
     readPosition({everyday, container, reference}, CHAPTERS) ||
     (!everyday && parseReferenceInput_(reference)));
@@ -409,4 +337,146 @@ export function mountYouVersionReader(container, options) {
   return function() {
     root.unmount();
   };
+}
+
+function EsvPassage({passage}) {
+  const [sections] = useState(() => passageSections(passage));
+  const [index, setIndex] = useState(0);
+  const nav = useRef(null);
+  // In short books, a multi-chapter excerpt can exceed the ESV half-book
+  // limit. Use the same single-chapter display as the regular reader there.
+  const paged = sections.length > 1 && CHAPTERS[passage.book] < sections.length * 4;
+  return <>
+    {paged && (
+      <div className="cp-passage-pages" ref={nav} role="group" aria-label="Chapters in this passage">
+        {sections.map(({chapter}, i) => <button key={chapter} type="button"
+          aria-current={i === index ? "page" : undefined} onClick={() => setIndex(i)}>
+          {passage.bookName} {chapter}
+        </button>)}
+      </div>
+    )}
+    <ChapterText key={index} version="ESV" book={passage.book}
+      label={passage.label} sections={sections} page={paged ? index : null} />
+    {paged && index < sections.length - 1 && (
+      <button type="button" className="cp-passage-next" onClick={() => {
+        setIndex(index + 1);
+        nav.current.querySelectorAll("button")[index + 1].focus();
+      }}>Continue to {passage.bookName} {sections[index + 1].chapter} →</button>
+    )}
+  </>;
+}
+
+function SdkPassageError({retry}) {
+  return <div className="cp-chapter-status" role="alert">
+    <p>We couldn’t load this passage. Try again or choose another translation.</p>
+    <button type="button" onClick={retry}>Try again</button>
+  </div>;
+}
+
+function SdkChapter({section, versionId, theme}) {
+  const needsIndex = !chapterReference(section);
+  const index = useVerses(versionId, section.book, section.chapter, {enabled: needsIndex});
+  const reference = chapterReference(section, index.verses?.data);
+  if (needsIndex && index.loading) return <div role="status">Loading verses…</div>;
+  if (!reference || index.error || index.verses?.next_page_token) {
+    return <SdkPassageError retry={index.refetch} />;
+  }
+  return <SdkVerses {...{reference, versionId, theme}} />;
+}
+
+function SdkVerses({reference, versionId, theme}) {
+  const state = usePassage({versionId, usfm: reference});
+  if (state.error || (!state.loading && !state.passage?.content)) {
+    return <SdkPassageError retry={state.refetch} />;
+  }
+  return <BibleTextView {...{reference, versionId, theme}} passageState={state}
+    fontSize={18} lineHeight={1.75} showVerseNumbers renderNotes={false} />;
+}
+
+function SdkPassage({passage, versionId, theme}) {
+  const {version, error, loading, refetch} = useVersion(versionId);
+  if (loading) return <div className="cp-chapter-status" role="status">Loading translation…</div>;
+  if (error || !version) return <SdkPassageError retry={refetch} />;
+  return (
+    <article className="cp-chapter-text" data-nosnippet="" translate="no"
+      aria-label={passage.label + " (" + version.abbreviation + ")"}>
+      {passageSections(passage).map(section => (
+        <React.Fragment key={section.chapter}>
+          {passage.endChapter !== passage.chapter && <h3>{passage.bookName} {section.chapter}</h3>}
+          <div dir="auto" lang={version.language_tag}>
+            <SdkChapter {...{section, versionId, theme}} />
+          </div>
+        </React.Fragment>
+      ))}
+      <footer>
+        {version.copyright || version.localized_title || version.title}{" "}
+        {/^https?:\/\//i.test(version.publisher_url) &&
+          <a data-analytics-ignore="" href={version.publisher_url} target="_blank"
+            rel="noopener noreferrer">Publisher</a>}
+        <div>Provided by <a data-analytics-ignore="" href="https://www.bible.com/"
+          target="_blank" rel="noopener noreferrer">YouVersion</a></div>
+      </footer>
+    </article>
+  );
+}
+
+// The devotional and passage are separate screens. Open the SDK picker only
+// on demand, without mounting a second reader or changing the Bible position.
+function usePassageEdition(appKey) {
+  const [preference, setPreference] = useState(readPassagePreference);
+  const edition = appKey ? preference : passagePreference();
+  function change(id, language, abbreviation) {
+    if (id !== edition.id) {
+      setPreference(savePassagePreference({id, language, abbreviation, recent: edition.recent}));
+    }
+  }
+  return {edition, change};
+}
+
+function PassagePicker({appKey, theme, edition, change}) {
+  const [open, setOpen] = useState(false);
+  const {id, abbreviation, language, recent} = edition;
+  if (!appKey) return <span className="cp-passage-translation">{abbreviation}</span>;
+  const resolvedTheme = theme === "dark" ? "dark" : "light";
+  return <>
+    <button type="button" className="cp-passage-translation" aria-haspopup="dialog"
+      aria-label={`Change Bible translation, currently ${abbreviation}`} onClick={() => setOpen(true)}>
+      <bdi>{abbreviation}</bdi>
+      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none"
+        stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M4 6l4 4 4-4"/>
+      </svg>
+    </button>
+    {open && createPortal(
+      <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
+        <BiblePicker initialLanguage={language} theme={resolvedTheme} active={id}
+          recent={recent} choose={(...args) => {
+            setOpen(false);
+            change(...args);
+          }} dismiss={() => setOpen(false)} />
+      </YouVersionProvider>, document.body)}
+  </>;
+}
+
+export function PassageTranslation({appKey, theme}) {
+  const selection = usePassageEdition(appKey);
+  return <PassagePicker {...{appKey, theme}} {...selection} />;
+}
+
+export function PassageReader({appKey, passage, theme}) {
+  const selection = usePassageEdition(appKey);
+  const {id} = selection.edition;
+  const resolvedTheme = theme === "dark" ? "dark" : "light";
+  return <div className="cp-passage">
+    <div className="cp-passage-heading">
+      <h2>{passage.label}</h2>
+      <PassagePicker {...{appKey, theme}} {...selection} />
+    </div>
+    {id === "ESV" ? <EsvPassage key={passage.code} passage={passage} /> : (
+      <YouVersionProvider appKey={appKey} theme={resolvedTheme}>
+        <SdkPassage key={id + ":" + passage.code} versionId={id}
+          passage={passage} theme={resolvedTheme} />
+      </YouVersionProvider>
+    )}
+  </div>;
 }

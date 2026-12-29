@@ -63,7 +63,7 @@
   .everyday-bible .page-heading{margin-bottom:12px}
   .everyday-bible h1{font-size:30px}
   .everyday-bible .lab-study-panel{padding:12px}
-  .everyday-bible .lab-study-bible-mount{height:calc(100dvh - 270px);min-height:300px}
+  .everyday-bible .lab-study-bible-mount{height:calc(100dvh - 270px);min-height:300px;touch-action:auto}
   .navigation a[data-destination="next-steps"]{flex-grow:1.35}
 }
 @media(max-width:370px){

@@ -6266,7 +6266,7 @@
     var view = {root: root, user: user, permission: permission, dirty: false};
     devotionalsView = view;
     var section = new URLSearchParams(window.location.search).get("section");
-    import("/admin-devotionals.js?v=1").then(function(module) {
+    import("/admin-devotionals.js?v=2").then(function(module) {
       if (devotionalsView !== view) return;
       view.cleanup = module.mountDevotionals(root, {
         user: user,

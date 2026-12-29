@@ -95,7 +95,7 @@
 .read-preview h2 {font-size:16px}
 .read-preview>.reels-heading {gap:6px;margin:0 0 13px}
 .read-preview .tabs {border:1px solid #32343a;background:#101114}
-.read-preview .tabs button {padding:6px 10px}
+.read-preview .tabs button {flex:0 0 auto;white-space:nowrap;padding:6px 10px}
 .read-card {
   color-scheme:light;background:white;color:#252527;--muted:#676561;--line:#e5e3e1;
   min-width:0;border-radius:17px;overflow:hidden;box-shadow:0 16px 32px #0002

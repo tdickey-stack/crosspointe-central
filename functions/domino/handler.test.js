@@ -126,3 +126,106 @@ test("contributors save drafts; only publishers can publish, and discard preserv
   assert.deepEqual(result.body.record, {year: 2027, revision: 4, published: calendar, draft: null});
   assert.equal((await f.call("POST", {...save, revision: 4, calendar: {}}, "editor")).statusCode, 400);
 });
+
+const entry = {id: "one", title: "Sunday", kind: "domino",
+  start: "2027-01-03", end: "", parentId: "", notes: ""};
+const calendar = {year: 2027, entries: [entry], schedule: []};
+const step = (changes) => ({entries: [[0, 1, {...entry, ...changes}]], schedule: []});
+const history = {undo: [step({notes: "Private old note"})], redo: [step({title: "New title"})]};
+const save = {action: "save", year: 2027, revision: 0, calendar, history};
+
+test("shared undo and redo are visible only to contributors and follow the draft revision", async () => {
+  const f = fixture();
+  f.user("viewer", "view");
+  f.user("proposer", "propose");
+  f.user("editor", "edit");
+  const published = {...calendar, entries: [{...entry, title: "Published"}]};
+  f.data.set("centralDominoYears/2027", {revision: 1, published});
+  const write = {...save, revision: 1};
+  const result = await f.call("POST", write, "proposer");
+  assert.equal(result.statusCode, 200);
+  const expected = {year: 2027, revision: 2, published, draft: calendar, history};
+  assert.deepEqual(result.body.record, expected);
+  assert.deepEqual((await f.call("GET")).body, {years: [{year: 2027, published}]});
+  assert.equal((await f.call("POST", {action: "workspace"}, "viewer")).statusCode, 403);
+  assert.equal((await f.call("POST", {...save, revision: 2}, "viewer")).statusCode, 403);
+  const stale = {...write, history: {undo: [], redo: [step({title: "Stale edit"})]}};
+  assert.equal((await f.call("POST", stale, "editor")).statusCode, 409);
+  const workspace = await f.call("POST", {action: "workspace"}, "editor");
+  assert.deepEqual(workspace.body.years, [expected]);
+});
+
+test("publishing, discarding and saving without history clear both stacks", async () => {
+  for (const action of ["publish", "discard", "save"]) {
+    const f = fixture();
+    f.user("editor", "edit");
+    const initial = await f.call("POST", save, "editor");
+    assert.deepEqual(initial.body.record.history, history);
+    const next = {action, year: 2027, revision: 1};
+    if (action !== "discard") next.calendar = calendar;
+    const result = await f.call("POST", next, "editor");
+    assert.equal(result.statusCode, 200, action);
+    const expected = {year: 2027, revision: 2, published: action === "publish" ? calendar : null,
+      draft: action === "save" ? calendar : null};
+    assert.deepEqual(result.body.record, expected, action);
+    const workspace = await f.call("POST", {action: "workspace"}, "editor");
+    assert.deepEqual(workspace.body.years, [expected], action);
+    assert.equal(Object.hasOwn(f.data.get("centralDominoYears/2027"), "history"), false, action);
+  }
+});
+
+test("each history stack replays in order starting from the current calendar", async () => {
+  const f = fixture();
+  f.user("editor", "edit");
+  const add = {entries: [[1, 0, {...entry, id: "two"}]], schedule: []};
+  const remove = {entries: [[1, 1]], schedule: []};
+  const clear = {entries: [[0, 1]], schedule: []};
+  const invalid = {undo: [clear, step({title: "Missing entry"})], redo: []};
+  assert.equal((await f.call("POST", {...save, history: invalid}, "editor")).statusCode, 400);
+  const valid = {undo: [add, remove, clear], redo: [step({title: "Revised"})]};
+  const result = await f.call("POST", {...save, history: valid}, "editor");
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.body.record.history, valid);
+});
+
+test("save rejects malformed history and invalid reconstructed calendars in either direction", async () => {
+  const f = fixture();
+  f.user("editor", "edit");
+  const badRow = {id: "plan", title: "Meeting", event: "Sunday",
+    start: entry.start, end: "", entryId: "missing"};
+  const invalid = [
+    {undo: []},
+    {undo: [], redo: "invalid"},
+    {undo: [step({})], redo: []},
+    {undo: [{entries: [[0, 1, "missing"]], schedule: []}], redo: []},
+    {undo: [{entries: [[-1, 1]], schedule: []}], redo: []},
+    {undo: [], redo: [{entries: [], schedule: [[0, 0, badRow]]}]},
+    {undo: [step({start: "2028-01-02"})], redo: []},
+    {undo: [], redo: [step({title: ""})]},
+    {undo: [step({notes: "x".repeat(1001)})], redo: history.redo},
+  ];
+  for (const [index, candidate] of invalid.entries()) {
+    const result = await f.call("POST", {...save, history: candidate}, "editor");
+    assert.equal(result.statusCode, 400, "invalid history " + index);
+  }
+  assert.equal(f.data.has("centralDominoYears/2027"), false);
+});
+
+test("history limits count undo and redo together and measure UTF-8 bytes", async () => {
+  const f = fixture();
+  f.user("editor", "edit");
+  const steps = (prefix, notes = "") => Array.from({length: 25}, (_, i) =>
+    step({title: prefix + i, notes}));
+  const full = {undo: steps("Undo "), redo: steps("Redo ")};
+  const tooMany = {...full, redo: [...full.redo, step({title: "51st edit"})]};
+  const notes = "界".repeat(1000);
+  const tooLarge = {undo: steps("U".repeat(100), notes), redo: steps("R".repeat(100), notes)};
+  assert.ok(JSON.stringify(tooLarge).length < 160000);
+  assert.ok(Buffer.byteLength(JSON.stringify(tooLarge)) > 160000);
+  for (const candidate of [tooMany, tooLarge]) {
+    assert.equal((await f.call("POST", {...save, history: candidate}, "editor")).statusCode, 400);
+  }
+  const result = await f.call("POST", {...save, history: full}, "editor");
+  assert.equal(result.statusCode, 200);
+  assert.deepEqual(result.body.record.history, full);
+});

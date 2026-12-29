@@ -48,14 +48,30 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     for (const uid of users.slice(2)) {
       assert.equal((await call("POST", {action: "workspace"}, uid)).statusCode, 403);
     }
-    const write = {action: "save", year, revision: 0, calendar};
-    const race = await Promise.all([call("POST", write, users[0]), call("POST", write, users[1])]);
+    const step = (title) => ({entries: [[0, 1, {...calendar.entries[0], title}]], schedule: []});
+    const history = {undo: [step("Old title")], redo: [step("Future title")]};
+    const write = {action: "save", year, revision: 0, calendar, history};
+    const competing = {...write, history: {undo: [step("Other editor")], redo: []}};
+    const workspaceYear = async (uid) => {
+      const workspace = await call("POST", {action: "workspace"}, uid);
+      assert.equal(workspace.statusCode, 200);
+      return workspace.body.years.find((record) => record.year === year);
+    };
+    const race = await Promise.all([call("POST", write, users[0]), call("POST", competing, users[1])]);
     assert.deepEqual(race.map((result) => result.statusCode).sort(), [200, 409]);
+    const winner = race.findIndex((result) => result.statusCode === 200);
+    const winningHistory = [write, competing][winner].history;
+    assert.deepEqual(race[winner].body.record.history, winningHistory);
+    assert.deepEqual((await workspaceYear(users[1 - winner])).history, winningHistory);
     assert.equal((await yearRef.get()).get("revision"), 1);
     assert.deepEqual((await call("GET")).body.years, []);
-    assert.equal((await call("POST", {...write, action: "publish", revision: 1}, users[0])).statusCode, 403);
-    assert.equal((await call("POST", {...write, action: "publish", revision: 1}, users[1])).statusCode, 200);
+    const publish = {action: "publish", year, revision: 1, calendar};
+    assert.equal((await call("POST", publish, users[0])).statusCode, 403);
+    assert.deepEqual((await workspaceYear(users[0])).history, winningHistory);
+    assert.equal((await call("POST", publish, users[1])).statusCode, 200);
+    assert.equal(Object.hasOwn(await workspaceYear(users[0]), "history"), false);
     assert.equal((await call("POST", {...write, revision: 2}, users[0])).statusCode, 200);
+    assert.deepEqual((await workspaceYear(users[1])).history, history);
     assert.deepEqual((await call("GET")).body.years, [{year, published: calendar}]);
     const stored = (await yearRef.get()).data();
     assert.equal(stored.revision, 3);
@@ -66,6 +82,9 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
       await assertFails(getDoc(doc(client, "centralDominoYears/" + year)));
       await assertFails(setDoc(doc(client, "centralDominoYears/" + year), {}));
     }
+    const discard = {action: "discard", year, revision: 3};
+    assert.equal((await call("POST", discard, users[0])).statusCode, 200);
+    assert.deepEqual(await workspaceYear(users[1]), {year, revision: 4, published: calendar, draft: null});
   } finally {
     await Promise.all([yearRef.delete(), ...users.map((uid) => userRef(uid).delete())]);
     await environment.cleanup();

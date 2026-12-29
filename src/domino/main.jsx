@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { dateKey, createId } from '../annual-planner/domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
+import { editSnapshot, applyEdit, travelHistory } from './history.js';
 import { createDraftSaver } from './autosave.js';
 import { SEED } from './seed.js';
 import { sorted, dominoes, focusFor, newEntry, openingYear } from './domain.js';
@@ -236,6 +237,12 @@ function withSeed(years) {
   const records = Object.fromEntries(years.map((y) => [y.year, y]));
   const original = records[SEED.year];
   if (!original?.published) records[SEED.year] = { ...original, year: SEED.year, published: SEED };
+  for (const record of Object.values(records)) {
+    const calendar = record.draft || record.published;
+    if (calendar && !record.snapshot) {
+      records[record.year] = { ...record, snapshot: editSnapshot(calendar, record.history) };
+    }
+  }
   return records;
 }
 function defaultYear(records, draftKey) {
@@ -271,9 +278,10 @@ function App({ session }) {
   const [records, setRecords] = useState(() => withSeed(session.years));
   const draftKey = canEdit && user?.uid ? 'central-domino-last-draft:' + user.uid : null;
   const [year, select] = useState(() => defaultYear(records, draftKey));
-  const [draft, setDraft] = useState(() => (canEdit && records[year].draft) || null);
-  const [undoStack, setUndoStack] = useState([]);
-  const [redoStack, setRedoStack] = useState([]);
+  const [editor, setEditor] = useState(() =>
+    canEdit && records[year].draft ? records[year].snapshot : null,
+  );
+  const draft = editor?.calendar;
   const [dialog, open] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -286,7 +294,7 @@ function App({ session }) {
   const years = Object.values(records).filter((r) => r.published || r.draft);
   const calendar = draft || record.published;
   // Edits are immutable. Restoring the saved object also clears the unsaved warning.
-  const dirty = !!draft && draft !== (record?.draft || record?.published);
+  const dirty = !!editor && editor !== record?.snapshot;
   const editing = !!draft;
   const unsaved = dirty || saving;
   const conflict = saveError?.status === 409;
@@ -322,13 +330,13 @@ function App({ session }) {
     };
   }, [editing, year, user]);
   useEffect(() => {
-    if (!draft) return;
+    if (!editor) return;
     saver.current ??= createDraftSaver({
-      saved: record?.draft || record?.published,
+      saved: record?.snapshot,
       revision: record?.revision || 0,
-      write: async (calendar, revision) => {
+      write: async ({ calendar, history }, revision) => {
         validateCalendar(calendar, year);
-        const result = await request(user, { action: 'save', year, revision, calendar });
+        const result = await request(user, { action: 'save', year, revision, calendar, history });
         return result.record;
       },
       onSaving() {
@@ -338,7 +346,14 @@ function App({ session }) {
       onSaved(updated, snapshot) {
         setRecords((current) => ({
           ...current,
-          [year]: { ...current[year], year, revision: updated.revision, draft: snapshot },
+          [year]: {
+            ...current[year],
+            year,
+            revision: updated.revision,
+            draft: snapshot.calendar,
+            history: snapshot.history,
+            snapshot,
+          },
         }));
         setSaving(false);
         showYearInUrl(year);
@@ -348,8 +363,8 @@ function App({ session }) {
         setSaveError(error);
       },
     });
-    saver.current.schedule(draft, { automatic: !saveError });
-  }, [draft, record, user, year, saveError]);
+    saver.current.schedule(editor, { automatic: !saveError });
+  }, [editor, record, user, year, saveError]);
   useEffect(() => {
     if (!saveError || saveError.discard || conflict || !dirty || busy) return;
     const reconnect = () => saver.current?.flush();
@@ -357,39 +372,20 @@ function App({ session }) {
     return () => window.removeEventListener('online', reconnect);
   }, [saveError, conflict, dirty, busy]);
 
-  const clearHistory = () => {
-    setUndoStack([]);
-    setRedoStack([]);
-  };
   const apply = (next, followup = null) => {
     open(followup);
-    if (draft) {
-      if (JSON.stringify(draft) === JSON.stringify(next)) return;
-      setUndoStack((stack) => [...stack.slice(-49), draft]);
-    } else {
-      setUndoStack([]);
-    }
-    setRedoStack([]);
-    setDraft(next);
+    setEditor(applyEdit(editor, next));
     setError('');
     setMessage('');
   };
   const travel = useCallback(
     (redo) => {
-      const stack = redo ? redoStack : undoStack;
-      if (!draft || busy || dialog || !stack.length) return;
-      setDraft(stack.at(-1));
-      if (redo) {
-        setRedoStack(stack.slice(0, -1));
-        setUndoStack([...undoStack, draft]);
-      } else {
-        setUndoStack(stack.slice(0, -1));
-        setRedoStack([...redoStack, draft]);
-      }
+      if (!editor || busy || dialog) return;
+      setEditor(travelHistory(editor, redo));
       setError('');
       setMessage('');
     },
-    [draft, busy, dialog, undoStack, redoStack],
+    [editor, busy, dialog],
   );
 
   useEffect(() => {
@@ -438,9 +434,8 @@ function App({ session }) {
     setSaveError(null);
     const next = records[target];
     select(target);
-    const resume = canEdit && mode !== 'published' && next.draft;
-    setDraft(resume || (mode === 'edit' && canEdit ? next.published : null));
-    clearHistory();
+    const resume = canEdit && mode !== 'published' && (next.draft || mode === 'edit');
+    setEditor(resume ? next.snapshot : null);
     setError('');
     setMessage('');
     showYearInUrl(target);
@@ -463,8 +458,7 @@ function App({ session }) {
       });
       const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
       setRecords(next);
-      setDraft(updated.draft);
-      clearHistory();
+      setEditor(null);
       setSaveError(null);
       const target = next[year].published || next[year].draft ? year : defaultYear(next);
       select(target);
@@ -482,7 +476,7 @@ function App({ session }) {
       if (e.status === 409 || (action === 'discard' && dirty)) {
         setSaveError({ status: e.status, discard: action === 'discard' });
       } else {
-        if (!saveError) saver.current?.schedule(draft);
+        if (!saveError) saver.current?.schedule(editor);
         setError(e.message);
         window.scrollTo(0, 0);
       }
@@ -500,8 +494,7 @@ function App({ session }) {
     if (record?.draft) return save('discard');
     saver.current.cancel();
     setSaveError(null);
-    clearHistory();
-    setDraft(null);
+    setEditor(null);
     setError('');
     setMessage('');
     if (!record?.published) {
@@ -579,7 +572,7 @@ function App({ session }) {
             aria-label="Undo"
             title="Undo last edit (⌘Z or Ctrl+Z)"
             aria-keyshortcuts="Meta+Z Control+Z"
-            disabled={busy || !undoStack.length}
+            disabled={busy || !editor.history.undo.length}
             onClick={() => travel(false)}
           >
             <Icon name="undo" />
@@ -589,7 +582,7 @@ function App({ session }) {
             aria-label="Redo"
             title="Redo last edit (⇧⌘Z or Ctrl+Y)"
             aria-keyshortcuts="Meta+Shift+Z Control+Shift+Z Control+Y"
-            disabled={busy || !redoStack.length}
+            disabled={busy || !editor.history.redo.length}
             onClick={() => travel(true)}
           >
             <Icon name="redo" />

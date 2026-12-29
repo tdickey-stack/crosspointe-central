@@ -1,4 +1,5 @@
 /* eslint-disable require-jsdoc */
+import {validateHistory} from "./history.js";
 import {validateCalendar} from "./calendar.js";
 
 const READ = ["propose", "edit", "approve", "admin"];
@@ -16,6 +17,8 @@ function projection(year, data) {
     revision: data.revision || 0,
     published: data.published || null,
     draft: data.draft || null,
+    ...(data.draft && data.history ?
+      {history: JSON.parse(data.history)} : {}),
   };
 }
 
@@ -82,6 +85,9 @@ export function createDominoHandler({
       if (body.action !== "discard") {
         try {
           validateCalendar(body.calendar, body.year, body.action === "publish");
+          if (body.action === "save" && body.history !== undefined) {
+            validateHistory(body.calendar, body.history);
+          }
         } catch (error) {
           fail(400, error.message || "Invalid calendar.");
         }
@@ -108,6 +114,9 @@ export function createDominoHandler({
           updatedAt: serverTimestamp(),
           updatedByUid: actor.uid,
         };
+        if (next.draft && body.history) {
+          next.history = JSON.stringify(body.history);
+        }
         transaction.set(yearRef, next);
         return projection(body.year, next);
       });

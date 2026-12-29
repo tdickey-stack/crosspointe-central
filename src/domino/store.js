@@ -19,6 +19,7 @@ function previewApi(body) {
     revision: revision + 1,
     published: action === 'publish' ? calendar : current?.published,
     draft: action === 'save' ? calendar : null,
+    ...(action === 'save' && body.history ? { history: body.history } : {}),
   };
   localStorage.setItem(key, JSON.stringify([...years.filter((y) => y.year !== year), record]));
   return { record };

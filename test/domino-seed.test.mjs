@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEED } from '../src/domino/seed.js';
+import { SEED } from '../functions/domino/seed.js';
 
 test('seed preserves the annual calendar and its structured ranges', () => {
   assert.equal(SEED.year, 2027);

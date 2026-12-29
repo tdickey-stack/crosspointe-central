@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { annualEvents, preview } from './store.js';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { annualEvents, preview, request } from './store.js';
 import {
   annualCandidates,
   blank,
@@ -14,6 +14,7 @@ import {
   nextDominoId,
   sorted,
 } from './domain.js';
+import { draftActivity } from '../../functions/domino/activity.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 
 export function Dialog({ title, close, children }) {
@@ -34,6 +35,122 @@ export function Dialog({ title, close, children }) {
       </div>
       {children}
     </dialog>
+  );
+}
+
+const saveTime = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  timeZone: 'America/Chicago',
+});
+
+export function HistoryDialog({ year, user, record, pending, failed, close }) {
+  const [query, setQuery] = useState('');
+  const [latest, setLatest] = useState(null);
+  const [unavailable, setUnavailable] = useState(false);
+  // Read the latest saved activity without advancing the open editor's
+  // revision. Its pending changes must still go through conflict detection.
+  useEffect(() => {
+    let active = true;
+    request(user, { action: 'workspace' })
+      .then((workspace) => {
+        if (!active) return;
+        if (!workspace) setUnavailable(true);
+        else setLatest(workspace.years.find((item) => item.year === year));
+      })
+      .catch(() => {
+        if (active) setUnavailable(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [year, user]);
+  const newer = latest?.revision > (record?.revision || 0);
+  const source = newer ? latest : record;
+  const entries = useMemo(() => draftActivity(source), [source]);
+  const search = query.trim().toLowerCase();
+  const matches = entries.filter(
+    ({ actor, changes }) =>
+      !search || [actor, ...changes].some((text) => text?.toLowerCase().includes(search)),
+  );
+  return (
+    <Dialog title="Draft history" close={close}>
+      <div className="activity">
+        <p>{year} · Newest first · Central time</p>
+        {entries.length > 0 && (
+          <input
+            type="search"
+            aria-label="Search draft history"
+            placeholder="Search by editor or change"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        )}
+        {unavailable && (
+          <p role="alert">Couldn’t check for newer saves. Showing the history already loaded.</p>
+        )}
+        {newer && !pending && (
+          <p role="status">
+            {latest.draft
+              ? 'These saves are newer than the open calendar. Reload to see the latest draft.'
+              : 'This draft has been published or discarded. Reload to update the calendar.'}
+          </p>
+        )}
+        {pending && (
+          <p role={failed ? 'alert' : 'status'}>
+            {failed ? 'Unsaved changes are missing from this list.' : 'Saving your latest changes…'}
+          </p>
+        )}
+        {!matches.length && !pending && !(newer && !latest.draft) && (
+          <p className="empty">
+            {entries.length ? 'No matching changes.' : 'Saved changes will appear here.'}
+          </p>
+        )}
+        <ol className="activity-log" aria-label="Saved changes" key={search}>
+          {matches.map(({ revision, actor, at, changes }, index) => {
+            const [first, ...more] = changes;
+            const initials = actor
+              ?.split(/\s+/)
+              .slice(0, 2)
+              .map((part) => part[0])
+              .join('')
+              .toUpperCase();
+            return (
+              <li key={revision ?? 'earlier-' + index}>
+                <div className="activity-who">
+                  <span aria-hidden="true">{initials || '–'}</span>
+                  <strong>{actor || 'Earlier edit'}</strong>
+                  {at ? (
+                    <time dateTime={at}>{saveTime.format(new Date(at))}</time>
+                  ) : (
+                    <small>Editor and time unavailable</small>
+                  )}
+                </div>
+                <div className="activity-change">
+                  {first}
+                  {more.length > 0 && (
+                    <details open={!!search && more.some((line) => line.toLowerCase().includes(search))}>
+                      <summary>
+                        {more.length} more {more.length === 1 ? 'change' : 'changes'}
+                      </summary>
+                      <ul>
+                        {more.map((text, n) => (
+                          <li key={n}>{text}</li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      </div>
+    </Dialog>
   );
 }
 

@@ -38,10 +38,11 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     return response;
   };
   const users = ["domino-proposer", "domino-editor", "domino-viewer", "domino-inactive"];
+  const names = ["Casey Morgan", "Jordan Lee"];
   try {
     await Promise.all([
-      userRef(users[0]).set({active: true, pageAccess: {planner: "propose"}}),
-      userRef(users[1]).set({active: true, pageAccess: {planner: "edit"}}),
+      userRef(users[0]).set({active: true, displayName: names[0], pageAccess: {planner: "propose"}}),
+      userRef(users[1]).set({active: true, displayName: names[1], pageAccess: {planner: "edit"}}),
       userRef(users[2]).set({active: true, pageAccess: {planner: "view"}}),
       userRef(users[3]).set({active: false, pageAccess: {planner: "admin"}}), yearRef.delete(),
     ]);
@@ -50,7 +51,9 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     }
     const step = (title) => ({entries: [[0, 1, {...calendar.entries[0], title}]], schedule: []});
     const history = {undo: [step("Old title")], redo: [step("Future title")]};
-    const write = {action: "save", year, revision: 0, calendar, history};
+    const fake = {revision: 99, actor: "Forged actor", at: "2001-01-01T00:00:00.000Z",
+      changes: ["Forged change"]};
+    const write = {action: "save", year, revision: 0, calendar, history, activity: [fake]};
     const competing = {...write, history: {undo: [step("Other editor")], redo: []}};
     const workspaceYear = async (uid) => {
       const workspace = await call("POST", {action: "workspace"}, uid);
@@ -62,16 +65,25 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     const winner = race.findIndex((result) => result.statusCode === 200);
     const winningHistory = [write, competing][winner].history;
     assert.deepEqual(race[winner].body.record.history, winningHistory);
-    assert.deepEqual((await workspaceYear(users[1 - winner])).history, winningHistory);
+    const activity = race[winner].body.record.activity;
+    assert.equal(activity.length, 1);
+    assert.equal(activity[0].actor, names[winner]);
+    assert.equal(activity[0].revision, 1);
+    assert.doesNotMatch(JSON.stringify(activity), /Forged/);
+    const shared = await workspaceYear(users[1 - winner]);
+    assert.deepEqual(shared.history, winningHistory);
+    assert.deepEqual(shared.activity, activity);
     assert.equal((await yearRef.get()).get("revision"), 1);
     assert.deepEqual((await call("GET")).body.years, []);
     const publish = {action: "publish", year, revision: 1, calendar};
     assert.equal((await call("POST", publish, users[0])).statusCode, 403);
-    assert.deepEqual((await workspaceYear(users[0])).history, winningHistory);
+    assert.deepEqual(await workspaceYear(users[0]), shared);
     assert.equal((await call("POST", publish, users[1])).statusCode, 200);
-    assert.equal(Object.hasOwn(await workspaceYear(users[0]), "history"), false);
+    assert.deepEqual(await workspaceYear(users[0]), {year, revision: 2, published: calendar, draft: null});
     assert.equal((await call("POST", {...write, revision: 2}, users[0])).statusCode, 200);
-    assert.deepEqual((await workspaceYear(users[1])).history, history);
+    const reopened = await workspaceYear(users[1]);
+    assert.deepEqual(reopened.history, history);
+    assert.deepEqual(reopened.activity.map(({actor, revision}) => [actor, revision]), [[names[0], 3]]);
     assert.deepEqual((await call("GET")).body.years, [{year, published: calendar}]);
     const stored = (await yearRef.get()).data();
     assert.equal(stored.revision, 3);

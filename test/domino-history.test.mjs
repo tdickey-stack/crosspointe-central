@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { SEED } from '../src/domino/seed.js';
+import { SEED } from '../functions/domino/seed.js';
 import { blank, changeEntry } from '../src/domino/domain.js';
 import { applyEdit, editSnapshot, travelHistory } from '../src/domino/history.js';
 import { historyBytes, MAX_BYTES, validateHistory } from '../functions/domino/history.js';

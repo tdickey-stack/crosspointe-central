@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { validateCalendar } from '../functions/domino/calendar.js';
 import { createDemoEvents } from '../src/annual-planner/seed-data.js';
 import { dateKey } from '../src/annual-planner/domain.js';
-import { SEED } from '../src/domino/seed.js';
+import { SEED } from '../functions/domino/seed.js';
 import {
   annualCandidates,
   blank,

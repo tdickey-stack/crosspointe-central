@@ -1,3 +1,4 @@
+import { recordSave } from '../../functions/domino/activity.js';
 import { createAnnualStore } from '../annual-planner/persistence.js';
 import { createDemoEvents } from '../annual-planner/seed-data.js';
 
@@ -21,6 +22,9 @@ function previewApi(body) {
     draft: action === 'save' ? calendar : null,
     ...(action === 'save' && body.history ? { history: body.history } : {}),
   };
+  if (record.draft) {
+    record.activity = recordSave(current || {}, calendar, 'Local preview', record.revision);
+  }
   localStorage.setItem(key, JSON.stringify([...years.filter((y) => y.year !== year), record]));
   return { record };
 }

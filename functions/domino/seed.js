@@ -1,3 +1,4 @@
+/* eslint-disable comma-dangle, max-len */
 // Initial calendar data, transcribed from the 2027 annual plan.
 export const SEED = {
   "year": 2027,

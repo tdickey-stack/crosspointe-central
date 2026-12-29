@@ -1,4 +1,5 @@
 /* eslint-disable require-jsdoc */
+import {recordSave} from "./activity.js";
 import {validateHistory} from "./history.js";
 import {validateCalendar} from "./calendar.js";
 
@@ -17,6 +18,8 @@ function projection(year, data) {
     revision: data.revision || 0,
     published: data.published || null,
     draft: data.draft || null,
+    ...(data.draft && data.activity ?
+      {activity: JSON.parse(data.activity)} : {}),
     ...(data.draft && data.history ?
       {history: JSON.parse(data.history)} : {}),
   };
@@ -116,6 +119,16 @@ export function createDominoHandler({
         };
         if (next.draft && body.history) {
           next.history = JSON.stringify(body.history);
+        }
+        if (next.draft) {
+          const profile = user.data();
+          const name = [profile.displayName, profile.name, actor.name,
+            actor.email, profile.email, actor.uid].find((value) =>
+            typeof value === "string" && value.trim());
+          // Never trust client-supplied actors, timestamps or log entries.
+          next.activity = JSON.stringify(recordSave(
+              projection(body.year, data), next.draft,
+              name.trim().slice(0, 150), next.revision));
         }
         transaction.set(yearRef, next);
         return projection(body.year, next);

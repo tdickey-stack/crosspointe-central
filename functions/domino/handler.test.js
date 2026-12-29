@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {createDominoHandler} from "./handler.js";
 import {getAnnualPlannerPageAccess_} from "../team-permissions.js";
 
-function fixture() {
+function fixture(claims = {}) {
   const data = new Map();
   const snapshot = (path) => ({exists: data.has(path), data: () => data.get(path)});
   const ref = (path) => ({path, get: async () => snapshot(path)});
@@ -29,7 +29,7 @@ function fixture() {
   const handler = createDominoHandler({firestore,
     verifyToken: async (token) => {
       if (token === "bad") throw new Error("bad token");
-      return {uid: token};
+      return {uid: token, ...claims[token]};
     },
     permissionFor: getAnnualPlannerPageAccess_,
     serverTimestamp: () => "server-time",
@@ -47,9 +47,21 @@ function fixture() {
     await handler({method, body, get: () => token ? `Bearer ${token}` : ""}, response);
     return response;
   };
-  const user = (uid, permission, active = true) => data.set(`centralAdmin/root/users/${uid}`,
-      {active, pageAccess: {planner: permission}});
+  const user = (uid, permission, active = true, profile = {}) => data.set(`centralAdmin/root/users/${uid}`,
+      {active, pageAccess: {planner: permission}, ...profile});
   return {data, call, user};
+}
+
+function assertActivity(record, expected) {
+  assert.ok(Array.isArray(record.activity));
+  assert.deepEqual(record.activity.map(({revision, actor}) => [revision, actor]), expected);
+  for (const item of record.activity) {
+    assert.deepEqual(Object.keys(item).sort(), ["actor", "at", "changes", "revision"]);
+    assert.equal(new Date(item.at).toISOString(), item.at);
+    assert.ok(Array.isArray(item.changes) && item.changes.length > 0);
+    assert.ok(item.changes.every((change) => typeof change === "string" && change.trim()));
+  }
+  return record.activity;
 }
 
 test("public output contains published calendars only and no private metadata", async () => {
@@ -113,7 +125,8 @@ test("contributors save drafts; only publishers can publish, and discard preserv
   const save = {action: "save", year: 2027, revision: 0, calendar};
   let result = await f.call("POST", save, "proposer");
   assert.equal(result.statusCode, 200);
-  assert.deepEqual(result.body.record, {year: 2027, revision: 1, published: null, draft: calendar});
+  const activity = assertActivity(result.body.record, [[1, "proposer"]]);
+  assert.deepEqual(result.body.record, {year: 2027, revision: 1, published: null, draft: calendar, activity});
   assert.deepEqual((await f.call("GET")).body.years, []);
   result = await f.call("POST", {...save, action: "publish", revision: 1}, "proposer");
   assert.equal(result.statusCode, 403);
@@ -131,8 +144,43 @@ const entry = {id: "one", title: "Sunday", kind: "domino",
   start: "2027-01-03", end: "", parentId: "", notes: ""};
 const calendar = {year: 2027, entries: [entry], schedule: []};
 const step = (changes) => ({entries: [[0, 1, {...entry, ...changes}]], schedule: []});
-const history = {undo: [step({notes: "Private old note"})], redo: [step({title: "New title"})]};
+const history = {undo: [step({notes: "Private old note"})], redo: [step({title: "Unapplied brunch"})]};
 const save = {action: "save", year: 2027, revision: 0, calendar, history};
+
+test("activity uses trusted identities, time and actual edits, ignoring supplied activity and stale writes", async () => {
+  const f = fixture({proposer: {name: "Token name", email: "token@example.org"},
+    editor: {name: "Jordan Lee", email: "editor@example.org"}});
+  f.user("proposer", "propose", true, {displayName: "Casey Morgan"});
+  f.user("editor", "edit");
+  const fake = {revision: 99, actor: "Forged actor", at: "2001-01-01T00:00:00.000Z",
+    changes: ["Forged change"]};
+  const before = Date.now();
+  const first = await f.call("POST", {...save, activity: [fake]}, "proposer");
+  assert.equal(first.statusCode, 200);
+  const [initial] = assertActivity(first.body.record, [[1, "Casey Morgan"]]);
+  assert.ok(Date.parse(initial.at) >= before && Date.parse(initial.at) <= Date.now());
+  const revised = {...calendar, entries: [{...entry, title: "Family weekend"}]};
+  const edit = {...save, calendar: revised, revision: 1, activity: [{...fake, revision: 1}]};
+  const second = await f.call("POST", edit, "editor");
+  assert.equal(second.statusCode, 200);
+  const activity = assertActivity(second.body.record, [[2, "Jordan Lee"], [1, "Casey Morgan"]]);
+  assert.deepEqual(activity[1], initial);
+  assert.equal(activity[0].changes.length, 1);
+  assert.match(activity[0].changes[0], /Sunday.*Family weekend/);
+  assert.doesNotMatch(JSON.stringify(activity), /Forged|Private old note|Unapplied brunch/);
+  assert.equal((await f.call("POST", edit, "proposer")).statusCode, 409);
+  const workspace = await f.call("POST", {action: "workspace"}, "proposer");
+  assert.deepEqual(workspace.body.years[0].activity, activity);
+  assert.deepEqual((await f.call("GET")).body, {years: []});
+});
+
+test("an authenticated email identifies activity when the editor has no name", async () => {
+  const f = fixture({editor: {email: "editor@example.org"}});
+  f.user("editor", "edit");
+  const result = await f.call("POST", save, "editor");
+  assert.equal(result.statusCode, 200);
+  assertActivity(result.body.record, [[1, "editor@example.org"]]);
+});
 
 test("shared undo and redo are visible only to contributors and follow the draft revision", async () => {
   const f = fixture();
@@ -144,7 +192,8 @@ test("shared undo and redo are visible only to contributors and follow the draft
   const write = {...save, revision: 1};
   const result = await f.call("POST", write, "proposer");
   assert.equal(result.statusCode, 200);
-  const expected = {year: 2027, revision: 2, published, draft: calendar, history};
+  const activity = assertActivity(result.body.record, [[2, "proposer"]]);
+  const expected = {year: 2027, revision: 2, published, draft: calendar, history, activity};
   assert.deepEqual(result.body.record, expected);
   assert.deepEqual((await f.call("GET")).body, {years: [{year: 2027, published}]});
   assert.equal((await f.call("POST", {action: "workspace"}, "viewer")).statusCode, 403);
@@ -167,6 +216,12 @@ test("publishing, discarding and saving without history clear both stacks", asyn
     assert.equal(result.statusCode, 200, action);
     const expected = {year: 2027, revision: 2, published: action === "publish" ? calendar : null,
       draft: action === "save" ? calendar : null};
+    if (action === "save") {
+      expected.activity = assertActivity(result.body.record, [[2, "editor"], [1, "editor"]]);
+      assert.deepEqual(expected.activity[1], initial.body.record.activity[0]);
+    } else {
+      assert.equal(Object.hasOwn(f.data.get("centralDominoYears/2027"), "activity"), false, action);
+    }
     assert.deepEqual(result.body.record, expected, action);
     const workspace = await f.call("POST", {action: "workspace"}, "editor");
     assert.deepEqual(workspace.body.years, [expected], action);

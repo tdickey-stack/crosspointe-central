@@ -4,13 +4,14 @@ import { dateKey, createId } from '../annual-planner/domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 import { editSnapshot, applyEdit, travelHistory } from './history.js';
 import { createDraftSaver } from './autosave.js';
-import { SEED } from './seed.js';
+import { SEED } from '../../functions/domino/seed.js';
 import { sorted, dominoes, focusFor, newEntry, openingYear } from './domain.js';
 import { connect, signIn, request, preview } from './store.js';
-import { Dialog, EditDialog, Maker } from './dialogs.jsx';
+import { Dialog, EditDialog, Maker, HistoryDialog } from './dialogs.jsx';
 import './domino.css';
 
 const icons = {
+  history: 'M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2',
   undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12',
   redo: 'M15 4l6 6-6 6M21 10H10a6 6 0 0 0 0 12',
   pen: 'M14 5l5 5M4 20l4-1L21 6a2 2 0 0 0-3-3L5 16z',
@@ -352,6 +353,7 @@ function App({ session }) {
             revision: updated.revision,
             draft: snapshot.calendar,
             history: snapshot.history,
+            activity: updated.activity,
             snapshot,
           },
         }));
@@ -588,6 +590,10 @@ function App({ session }) {
             <Icon name="redo" />
             <span>Redo</span>
           </button>
+          <button aria-label="History" title="Draft history" disabled={busy} onClick={() => open('history')}>
+            <Icon name="history" />
+            <span>History</span>
+          </button>
           <button
             className="link"
             disabled={busy}
@@ -666,6 +672,16 @@ function App({ session }) {
       )}
       {dialog?.initial && (
         <EditDialog key={dialog.initial.id} {...dialog} calendar={calendar} close={close} apply={apply} />
+      )}
+      {dialog === 'history' && (
+        <HistoryDialog
+          user={user}
+          year={year}
+          record={record}
+          close={close}
+          pending={unsaved}
+          failed={!!saveError}
+        />
       )}
       {dialog === 'publish' && (
         <Dialog title={'Publish ' + year + ' calendar?'} close={close}>

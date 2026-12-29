@@ -549,7 +549,93 @@ dialog .duplicate {
   width: 120px;
   flex: none;
 }
-@media (max-width: 960px) {
+dialog:has(.activity) {
+  width: min(94vw, 610px);
+}
+.activity {
+  overflow-wrap: anywhere;
+}
+.activity > p:first-child {
+  margin: -10px 0 16px;
+  font-size: 13px;
+}
+.activity > input {
+  width: 100%;
+  margin-bottom: 10px;
+  background: #faf9f6;
+}
+.activity-log {
+  max-height: 55dvh;
+  overflow: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.activity-log > li {
+  border-top: 1px solid var(--rule);
+  padding: 16px 6px 16px 0;
+}
+.activity-log > li:first-child {
+  border: 0;
+}
+.activity-who {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  font-size: 14px;
+}
+.activity-who > span {
+  background: #f8e8df;
+  color: #873023;
+  font-weight: 700;
+  font-size: 12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  height: 32px;
+}
+.activity-who time,
+.activity-who small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.activity-change {
+  margin: 2px 0 0 42px;
+  font-size: 14px;
+}
+.activity-change details {
+  margin: 6px 0 0;
+  border: 0;
+  padding: 0;
+}
+.activity-change summary {
+  font-size: 13px;
+  color: #923b31;
+}
+.activity-change ul {
+  padding-left: 18px;
+  margin: 6px 0 0;
+  color: var(--sub);
+}
+.activity-change li + li {
+  margin-top: 4px;
+}
+@media (max-width: 560px) {
+  .activity-who {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+  .activity-who > span {
+    grid-row: span 2;
+  }
+  .activity-change {
+    margin-top: 7px;
+  }
+  .activity > input {
+    font-size: 16px;
+  }
+}
+@media (max-width: 1050px) {
   .bar-actions {
     flex-basis: 100%;
     justify-content: flex-end;

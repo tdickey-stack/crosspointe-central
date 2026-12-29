@@ -125,7 +125,8 @@ export function combine(range, social, sms, outcomes, canManageKeywords,
     saved = []) {
   const catalog = new Map((sms?.rows || []).map((r) => [r.keyword, r]));
   const goals = new Map((outcomes?.rows || []).map((r) => [r.keyword, r]));
-  const names = new Set(["SERMON", ...saved, ...catalog.keys(), ...goals.keys(),
+  const names = new Set(["SERMON", "READ", ...saved, ...catalog.keys(),
+    ...goals.keys(),
     ...Array.from(social?.lookup.keys() || [], (s) => s.split(":")[0])]);
   const channels = {sms: smsValues(sms)};
   for (const p of platforms) {

@@ -11,6 +11,7 @@ import {
 } from "./sermon-reply.js";
 import {effectiveVideoId, readRoutes, routeKey} from "./sermon-routes.js";
 import {workflowLookup, workflowMode} from "./keyword-workflows.js";
+import {devotionalWorkflow} from "./devotionals.js";
 
 const collection = "centralSermonReceipts";
 
@@ -81,6 +82,11 @@ function resolveReceipts(candidates, env, routes, workflows, defaults) {
   const receipts = [];
   for (const match of candidates) {
     const {platform, mediaId, keyword} = match;
+    if (keyword === "READ") {
+      // Resolve against the published plan while claiming the receipt.
+      receipts.push(match);
+      continue;
+    }
     if (keyword !== "SERMON") {
       const workflow = workflows?.get(keyword);
       if (workflow) receipts.push({...match, workflow});
@@ -148,10 +154,13 @@ export function sermonRecorder({
     times: instagramTimes(fetchImpl)};
   let sermonReply;
   async function record(match) {
-    const {key, platform, mediaId, sermonUrl, workflow} = match;
+    const {key, platform, mediaId, sermonUrl} = match;
+    const read = match.keyword === "READ";
+    let {workflow} = match;
     const ref = db.collection(collection).doc(key);
-    const eligible = eligibleForReply(match, env, now());
-    if ((workflow || match.direct) && !eligible) return;
+    const eligible = read ? eligibleCandidate(match, env, now()) :
+      eligibleForReply(match, env, now());
+    if ((read || workflow || match.direct) && !eligible) return;
     const token = eligible ? pageToken() : "";
     if (eligible && (!token || now() >= context.deadline)) {
       throw new Error("Reply service unavailable");
@@ -159,17 +168,22 @@ export function sermonRecorder({
     const receipt = {platform, receivedAt: new Date(now())};
     if (match.direct) receipt.source = "dm";
     else receipt.mediaId = mediaId;
-    if (workflow) {
-      receipt.keyword = workflow.keyword;
-      receipt.revision = workflow.revision;
-    } else {
-      receipt.sermonUrl = sermonUrl;
-    }
     if (eligible) receipt.reply = {status: "claimed"};
     try {
       // This single atomic create is also the permission to attempt a send.
       // Replays of test, ignored and historical receive-only matches stop here.
-      if (workflow) {
+      if (read) {
+        workflow = await db.runTransaction(async (tx) => {
+          const plan = await devotionalWorkflow(db, tx, match);
+          if (!plan || !eligibleForReply({...match, workflow: plan},
+              env, now())) return;
+          tx.create(ref, {...receipt, keyword: "READ", planId: plan.planId,
+            revision: plan.revision});
+          return plan;
+        });
+        if (!workflow) return;
+        match = {...match, workflow};
+      } else if (workflow) {
         // A keyword can be deleted or edited between matching the webhook
         // and claiming the reply. Only the current revision may claim it.
         const route = db.collection("centralSocialWorkflows")
@@ -178,12 +192,13 @@ export function sermonRecorder({
           const current = (await tx.get(route)).data();
           if (current?.active !== true || current.deleted ||
               current.revision !== workflow.revision) return false;
-          tx.create(ref, receipt);
+          tx.create(ref, {...receipt, keyword: workflow.keyword,
+            revision: workflow.revision});
           return true;
         });
         if (!claimed) return;
       } else {
-        await ref.create(receipt);
+        await ref.create({...receipt, sermonUrl});
       }
     } catch (error) {
       if (error.code === 6) return "duplicate";
@@ -273,8 +288,8 @@ export function createSermonWebhook({
     const candidates = commentCandidates(payload, keywords)
         .filter((m) => m.keyword === "SERMON" ||
           eligibleCandidate(m, env, now()));
-    // Only SERMON comments have clip routes. Direct SERMON requests go to
-    // the playlist independently of the fallback switch for unlinked posts.
+    // Direct SERMON requests use the playlist independently of the fallback
+    // switch for unlinked posts. READ never uses the playlist or fallback.
     const direct = useRoutes ? directCandidates(payload, env, now()) : [];
     candidates.push(...direct.filter((m) => m.keyword !== "SERMON"));
     let routes;
@@ -285,7 +300,8 @@ export function createSermonWebhook({
     if (useRoutes) {
       try {
         const sermons = candidates.filter((m) => m.keyword === "SERMON");
-        const other = candidates.filter((m) => m.keyword !== "SERMON");
+        const other = candidates.filter((m) =>
+          m.keyword !== "SERMON" && m.keyword !== "READ");
         [routes, workflows] = await Promise.all([
           readRoutes(db, sermons), lookup(other),
         ]);

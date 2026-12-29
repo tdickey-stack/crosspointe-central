@@ -346,3 +346,85 @@ dialog.cp-versions[data-theme="dark"] {
   .cp-versions > div { height: min(78dvh, 620px); }
   .cp-versions footer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 }
+
+.cp-passage {
+  --reader-secondary: var(--cp-muted, var(--muted, GrayText));
+  --reader-border: var(--cp-border, var(--border, #ddd));
+  color: var(--cp-text, var(--text, CanvasText));
+  min-width: 0;
+}
+
+.cp-passage-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-bottom: 22px;
+}
+
+.cp-passage-heading h2 {
+  margin: 0;
+  font-size: clamp(1.35rem, 4vw, 1.85rem);
+  line-height: 1.22;
+  overflow-wrap: anywhere;
+}
+
+.cp-passage-translation,
+.cp-passage-pages button,
+.cp-passage-next,
+.cp-passage .cp-chapter-status button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  max-width: 100%;
+  border-radius: 24px;
+  border: 1px solid var(--cp-border, var(--border, #ddd));
+  padding: 8px 15px;
+  background: var(--cp-input-bg, var(--soft, Canvas));
+  color: var(--cp-text, var(--text, CanvasText));
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.cp-passage-translation svg { flex: none; width: 14px; height: 14px; }
+button.cp-passage-translation:is(:hover, :focus-visible),
+.cp-passage-pages button[aria-current],
+.cp-passage button:is(:hover, :focus-visible) {
+  color: var(--red, #b6231a);
+  background: var(--tint, #fff4f2);
+  border-color: currentColor;
+}
+
+.cp-passage-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.cp-passage .cp-chapter-text {
+  padding: 0;
+  overflow: visible;
+}
+
+.cp-passage .cp-chapter-text h3 {
+  margin: 24px 0 10px;
+  font-size: .95rem;
+  color: var(--reader-secondary);
+  letter-spacing: normal;
+}
+
+.cp-passage .cp-chapter-text h3:first-child { margin-top: 0; }
+.cp-passage .cp-chapter-text a,
+.cp-passage .cp-chapter-status a { color: inherit; text-decoration: underline; }
+.cp-passage .cp-chapter-status p { margin: 0 0 12px; }
+.cp-passage .cp-chapter-text footer { padding-bottom: 0; }
+.cp-passage-next { margin-top: 20px; }

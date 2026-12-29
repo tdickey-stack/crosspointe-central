@@ -1,0 +1,185 @@
+@font-face {
+  font-family: "Central Devotional Display";
+  src: url("/studio-assets/cp27/BarlowCondensed-ExtraBold.ttf") format("truetype");
+  font-weight: 800;
+  font-display: swap;
+}
+
+/* The shell already supplies the logo, theme, level-one heading and navigation. */
+#bible .everyday-bible { max-width: 1040px; padding-bottom: 48px; }
+#bible .everyday-bible .page-heading, .dv-sr {
+  position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;
+  white-space:nowrap;margin:0;padding:0;
+}
+.dv-shell { color:var(--text); padding-top:22px; min-width:0; font-size:1rem; }
+.dv-shell button, .dv-shell a { -webkit-tap-highlight-color:transparent; }
+.dv-shell :is(a,button):focus-visible { outline:3px solid var(--red);outline-offset:3px; }
+.dv-page:focus, .dv-chapter:focus { outline:none; }
+.dv-tabs {
+  margin:0 auto 22px; display:flex; padding:4px; max-width:340px;
+  border:1px solid var(--border); background:var(--soft); border-radius:14px;
+}
+.dv-tabs a {
+  flex:1; text-align:center; color:var(--muted); font-size:.875rem; font-weight:700;
+  border-radius:10px; padding:10px 8px; line-height:1.5;
+}
+.dv-tabs a[aria-current] { background:var(--surface); color:var(--red); box-shadow:0 2px 7px #00000012; }
+.dv-tabs a:hover:not([aria-current]) { color:var(--text); }
+.dv-standalone, .dv-feature, .dv-passage { max-width:800px; margin-inline:auto; }
+.dv-shell .dv-standalone { padding:14px; }
+.dv-feature,.dv-old {
+  display:flex; align-items:center;gap:16px;
+  border:1px solid var(--border); border-radius:16px; padding:10px 18px 10px 10px;
+  margin-bottom:15px; background:var(--surface); font-size:.93rem; font-weight:600;
+}
+.dv-thumb {
+  display:block;position:relative;width:95px;height:60px;border-radius:10px;
+  flex-shrink:0;overflow:hidden;background:linear-gradient(115deg,#251d19,#a3382a);
+}
+.dv-art { position:absolute;inset:0; width:100%;height:100%;object-fit:cover;object-position:center 32%; }
+.dv-thumb .dv-art { object-position:92% 30%; }
+.dv-feature small,.dv-old small { display:block; color:var(--muted); font-size:.75rem; font-weight:550; }
+.dv-feature-name, .dv-old>span:nth-child(2) { min-width:0;overflow-wrap:anywhere;line-height:1.45; }
+.dv-feature-name strong { font-size:1.08rem; }
+.dv-feature-cta,.dv-text,.dv-end button,.dv-start,.dv-extra {
+  display:inline-flex;align-items:center;justify-content:center; gap:8px; font-size:.875rem;
+  font-weight:700;line-height:1.35; padding:0; min-height:44px; background:none; color:var(--red);
+}
+.dv-feature-cta { flex:none; margin-left:auto; }
+.dv-text svg,.dv-feature svg,.dv-ref svg,.dv-extra svg,.dv-end svg {flex-shrink:0;}
+:is(.dv-old,.dv-feature,.dv-ref,.dv-secondary):hover { border-color:var(--red); }
+.dv-text:hover, .dv-extra:hover { text-decoration:underline; text-underline-offset:3px; }
+.dv-controls {display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:12px;}
+.dv-controls .dv-text { color:var(--text); }
+.dv-controls .dv-size { margin-left:auto; font-family:Georgia,serif; font-size:1.15rem; padding:0 8px; }
+.dv-controls .dv-size[aria-pressed=true] { color:var(--red); background:var(--tint); border-radius:10px; }
+.dv-share { display:flex;align-items:center;flex-wrap:wrap;gap:6px; }
+.dv-share input { width:132px;max-width:100%; font-size:16px; }
+.dv-paper {padding:clamp(16px,4vw,40px);background:var(--surface);border:1px solid var(--border);border-radius:18px;}
+.dv-cover {
+  container-type:inline-size; position:relative; isolation:isolate; overflow:hidden;
+  border-radius:20px;background:linear-gradient(115deg,#171515 0%,#321d18 52%,#9e3425);
+  color:#fff4de; display:flex; align-items:center;
+}
+.dv-cover .dv-art { z-index:-2; }
+.dv-cover::before {
+  content:"";position:absolute;inset:0;z-index:-1;
+  background:linear-gradient(90deg,#16141288,#16141233 39%,transparent 57%);
+}
+.dv-cover-copy { padding:clamp(25px,5cqw,60px) 5.25%; min-height:35cqw; display:flex; flex-direction:column;
+  align-items:start;justify-content:center; width:100%; overflow-wrap:anywhere; }
+.dv-kicker,.dv-label {
+  display:flex;align-items:center;gap:10px;text-transform:uppercase;letter-spacing:.12em;
+  font-size:.76rem;font-weight:750;line-height:1.4;
+}
+.dv-kicker::before {content:"";width:28px;height:3px;background:#ef3b2d;}
+.dv-cover h2 {
+  font:800 clamp(40px,8.25cqw,86px)/.98 "Central Devotional Display",Impact,sans-serif;
+  text-transform:uppercase;letter-spacing:-.014em;margin:12px 0 14px;max-width:49%;color:inherit;
+}
+.dv-cover.dv-long h2 {font-size:clamp(24px,5.8cqw,58px);max-width:46%;}
+.dv-cover p {max-width:40%;font-weight:520;line-height:1.52;white-space:pre-line;text-wrap:pretty;
+  font-size:clamp(.92rem,1.65cqw,1.13rem); margin:0;color:inherit;}
+.dv-cover .dv-start { background:#fff5e4;color:#221f1d;border-radius:10px;padding:12px 19px;margin-top:21px;}
+.dv-start:hover { background:white; }
+.dv-cover small {margin-top:12px;font-weight:600;font-size:.8rem;}
+.dv-archive {margin-top:36px;}
+.dv-archive h2 {font-size:1.4rem;letter-spacing:-.035em;margin-bottom:18px;}
+.dv-layout {display:grid;grid-template-columns:260px minmax(0,1fr); gap:clamp(34px,5vw,70px);
+  align-items:start; margin:38px 3.2% 0 1%;}
+.dv-days {position:sticky;top:105px;min-width:0;}
+.dv-flex {display:flex; align-items:center;justify-content:space-between;gap:10px;}
+.dv-days small,.dv-days p,.dv-foot { font-size:.775rem; font-weight:550; color:var(--muted); }
+.dv-days progress {display:block;width:100%;height:5px;margin:14px 0 18px;border:0;
+  border-radius:8px;overflow:hidden;accent-color:#ef3b2d;background:var(--border);}
+.dv-days progress::-webkit-progress-bar {background:var(--border);}
+.dv-days progress::-webkit-progress-value {background:#ef3b2d;}
+.dv-daylist {display:grid;position:relative;gap:6px;max-height:55vh;overflow-y:auto;}
+.dv-daylist button {
+  display:flex;align-items:center;gap:13px;text-align:left;
+  padding:14px;border-radius:12px;background:none;font-weight:700;line-height:1.35;
+  font-size:.95rem; color:var(--text);overflow-wrap:anywhere;
+}
+.dv-daylist button:hover {background:var(--soft);}
+.dv-daylist button:focus-visible {outline-offset:-3px;}
+.dv-daylist button[aria-current] {background:var(--tint);color:var(--red);}
+.dv-daylist small {display:block;margin-bottom:3px;}
+.dv-daylist button[aria-current] small {color:inherit;}
+.dv-dot {display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;
+  color:var(--muted);background:var(--surface);border:1px solid var(--border);font-size:.84rem;}
+[aria-current]>.dv-dot {color:white;background:#ba3024;border-color:transparent;}
+.dv-dot.is-done {background:#237759;color:white;border-color:transparent;}
+.dv-days p {border-top:1px solid var(--border);padding-top:18px;margin:21px 0 0;}
+.dv-foot {display:none;}
+.dv-chapter {min-width:0;overflow-wrap:anywhere;--dv-prose:1.25rem;}
+.dv-chapter.dv-large {--dv-prose:1.5rem;}
+.dv-label {color:var(--red);margin:0;}
+.dv-chapter h2 {font-size:clamp(2rem,3vw,2.65rem);font-weight:770;line-height:1.14;
+  letter-spacing:-.042em;margin:8px 0 18px;}
+.dv-ref {display:flex;align-items:center;gap:12px;margin-top:10px;border-radius:12px;padding:14px 17px;
+  background:var(--soft); border:1px solid var(--border);font-size:1rem;}
+.dv-ref span {display:grid;place-items:center;color:var(--red);border-radius:50%;background:var(--surface);
+  width:38px;height:38px;flex:none;}
+.dv-ref>svg {margin-left:auto;color:var(--red);}
+.dv-copy,.dv-respond,.dv-reflect {margin-top:25px;}
+.dv-chapter p {font:400 var(--dv-prose)/1.66 Georgia,serif;white-space:pre-line;
+  margin:0;text-wrap:pretty;}
+.dv-chapter p+p { margin-top:1em; }
+.dv-reflect {padding:21px 24px;background:var(--tint);border-radius:14px;}
+.dv-label+p {margin-top:7px;}
+.dv-extra {margin:10px 14px 0 0;}
+.dv-end {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;
+  padding-top:22px;margin-top:28px;border-top:1px solid var(--border);}
+.dv-end .dv-dark,.dv-end .dv-secondary {padding:13px 19px;border-radius:11px;}
+.dv-end .dv-dark {background:var(--text);color:var(--surface);}
+.dv-end .dv-secondary {border:1px solid var(--border); color:var(--text);}
+.dv-complete {margin-top:22px;padding:22px;border-radius:16px;background:var(--soft);}
+.dv-complete p {font-size:1.12rem;margin-top:8px;}
+@media (max-width:840px) {
+  .dv-layout {grid-template-columns:minmax(0,1fr);gap:22px;margin:24px auto 0;}
+  .dv-days {position:static;}
+  .dv-days progress {margin:10px 0 14px;}
+  .dv-daylist {display:flex;max-height:none;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;}
+  .dv-daylist button {flex:1 0 30%;gap:7px;padding:10px 6px;min-width:105px;font-size:.84rem;}
+  .dv-daylist small {font-size:.7rem;}
+  .dv-dot {width:25px;height:25px;font-size:.72rem;}
+  .dv-dot svg {width:15px;}
+  .dv-days p {display:none;}
+  .dv-foot {display:block;margin-top:21px;}
+}
+@media (max-width:760px) {
+  .dv-shell {padding-top:0;}
+  .dv-tabs {max-width:none;margin-bottom:14px;}
+  .dv-controls {margin-bottom:6px;gap:8px;}
+  .dv-controls .dv-text {font-size:.8rem;gap:5px;}
+  .dv-feature,.dv-old {gap:10px;margin-bottom:12px;padding:8px 10px 8px 8px;}
+  .dv-thumb {width:68px;height:50px;}
+  .dv-feature small,.dv-old small {font-size:.7rem;}
+  .dv-feature-name strong,.dv-old strong {font-size:.92rem;}
+  .dv-feature-cta {font-size:.75rem;gap:2px;}
+  .dv-cover {border-radius:15px;}
+  .dv-cover-copy {padding:7% 5.3%;min-height:45cqw;}
+  .dv-kicker {font-size:clamp(.57rem,1.8cqw,.7rem);gap:6px;letter-spacing:.1em;}
+  .dv-kicker::before {width:17px;}
+  .dv-cover h2 {margin:9px 0;font-size:9.3cqw;max-width:52%;}
+  .dv-cover p {max-width:46%;font-size:clamp(.8rem,2.35cqw,1rem);line-height:1.4;}
+  .dv-cover::before {background:linear-gradient(90deg,#161412fa 0%,#161412bb 41%,transparent 65%);}
+  .dv-cover .dv-start {margin-top:16px;font-size:.8rem;padding:10px 13px;}
+  .dv-ref {font-size:.94rem;padding:12px;gap:9px;}
+  .dv-reflect {padding:18px;}
+  .dv-chapter {--dv-prose:1.16rem;}
+  .dv-end button {font-size:.84rem;}
+  .dv-paper {padding:16px 14px;}
+  .dv-shell .dv-standalone {padding:8px;}
+  #bible .dv-standalone .lab-study-bible-mount {height:calc(100dvh - 340px);min-height:340px;}
+}
+@media (max-width:420px) {
+  .dv-daylist button {min-width:92px;padding:10px 4px;font-size:.745rem;gap:5px;}
+  .dv-feature-cta {font-size:.71rem;}
+  .dv-thumb {width:55px;}
+  .dv-old .dv-feature-cta {font-size:0;}
+  .dv-days strong {font-size:.92rem;}
+  .dv-cover .dv-art {object-position:50% 32%;}
+  .dv-cover-copy {padding:8% 5.3%;}
+  .dv-cover p {max-width:48%;}
+}

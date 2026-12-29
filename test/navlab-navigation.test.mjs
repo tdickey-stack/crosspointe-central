@@ -6,11 +6,11 @@ import test from "node:test";
 const source = readFileSync(new URL("../public/navlab.js", import.meta.url), "utf8")
     .replace(/^import .*;$/gm, "");
 
-function preview(hash = "#home", {mobile = true, reducedMotion = false, production = false} = {}) {
+function preview(hash = "#home", {mobile = true, reducedMotion = false, production = false, pathname = "/"} = {}) {
   const node = (id) => ({
     id, dataset: {}, style: {setProperty() {}}, listeners: {}, attributes: {},
     addEventListener(type, callback) { (this.listeners[type] ||= []).push(callback); },
-    emit(type, target = this) { this.listeners[type]?.forEach((fn) => fn({target})); },
+    emit(type, target = this, props = {}) { this.listeners[type]?.forEach((fn) => fn({target, ...props})); },
     setAttribute(key, value) { this.attributes[key] = value; },
     removeAttribute(key) { delete this.attributes[key]; },
     append(child) { child.parentElement = this; },
@@ -51,8 +51,9 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
     querySelector: (selector) => selector === "dialog[open]" ? null : byId(selector),
   });
   document.documentElement.dataset.productionShell = String(production);
-  const location = {hash};
-  const history = {pushState: (_, __, value) => { location.hash = value; }};
+  const location = {hash, pathname};
+  const history = {pushState: (_, __, value) => { if (value.startsWith("/#")) location.pathname = "/";
+    location.hash = value.slice(value.indexOf("#")); }};
   const media = new Map();
   const matchMedia = (query) => {
     if (!media.has(query)) {
@@ -68,7 +69,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
   let frameId = 0;
   const window = Object.assign(node("window"), {
     scrollY: 0,
-    dispatchEvent() {},
+    dispatchEvent(event) { this.emit(event.type); },
     matchMedia,
     scrollTo(options) { this.scrollY = options.top; },
     requestAnimationFrame(callback) { const id = ++frameId; frames.set(id, callback); return id; },
@@ -83,7 +84,7 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
   // Keep both requests unresolved to verify that startup/navigation never waits.
   const pending = new Promise(() => {});
   vm.runInNewContext(source, {
-    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+    CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     document, location, history, window, setTimeout: () => 1, clearTimeout() {},
     ResizeObserver: class { observe() {} },
     mountGroupDirectory() { loads.groups++; return pending; },
@@ -110,6 +111,13 @@ function preview(hash = "#home", {mobile = true, reducedMotion = false, producti
   const settle = (left) => { pager.scrollLeft = left; pager.emit("scrollend"); };
   return {goTo, pager, location, byId, settle, loads, studyCalls, bibleCalls, playerViews,
     receiveData, toggle: () => byId("sunday-toggle").emit("click"),
+    clickTab(destination) {
+      const link = byId(`${destination}-link`);
+      link.hash = `#${destination}`;
+      let prevented = false;
+      document.emit("click", {closest: () => link}, {preventDefault() { prevented = true; }});
+      assert.equal(prevented, true);
+    },
     selected: () => links.find((link) => link.attributes["aria-current"])?.dataset.destination,
     animations, window, runFrames,
     finishDesktopMotion: () => animations.at(-1)?.handle.finish(),
@@ -470,4 +478,125 @@ test("switching between notes and everyday reading keeps one active reader and t
   assert.equal(page.studyCalls[0].active, true);
   assert.equal(page.studyCalls.length, 1);
   assert.equal(page.byId("bible").hidden, true);
+});
+
+test("mobile tab clicks away from Bible survive a late snap to the old reader", () => {
+  for (const enabled of [false, true]) {
+    const tabs = enabled ? ["home", "notes", "next-steps", "groups", "events"] :
+      ["home", "next-steps", "groups", "events"];
+    const page = preview("#bible", {production: true});
+    page.receiveData({sundayMode: {enabled}});
+    const bibleLeft = tabs.length * page.pager.clientWidth;
+    for (const [index, tab] of tabs.entries()) {
+      assert.equal(page.pager.scrollLeft, bibleLeft);
+      page.clickTab(tab);
+      page.runFrames(0, 210, 420);
+      assert.equal(page.bibleCalls.at(-1).destroyed, true);
+      const target = index * page.pager.clientWidth;
+      assert.equal(page.pager.scrollLeft, target);
+
+      // The browser can re-snap after mandatory snapping is restored.
+      page.pager.scrollLeft = bibleLeft;
+      page.pager.emit("scroll");
+      assert.equal(page.selected(), tab);
+      assert.equal(page.pager.scrollLeft, target);
+      page.pager.emit("scrollend");
+      assert.equal(page.location.hash, `#${tab}`);
+      assert.equal(page.pager.scrollLeft, target);
+      assert.equal(page.byId(tab).inert, false);
+      assert.equal(page.bibleCalls.length, index + 1);
+      page.clickTab("bible");
+      page.runFrames(0, 420);
+    }
+  }
+});
+
+test("a mobile swipe away from Bible survives a delayed scrollend and allows a new gesture", () => {
+  for (const enabled of [false, true]) {
+    const page = preview("#bible", {production: true});
+    page.receiveData({sundayMode: {enabled}});
+    const bibleLeft = page.pager.scrollLeft;
+    const eventsLeft = bibleLeft - page.pager.clientWidth;
+    page.pager.emit("touchstart");
+    page.settle(eventsLeft);
+    assert.equal(page.bibleCalls[0].destroyed, true);
+    page.settle(bibleLeft);
+    assert.equal(page.location.hash, "#events");
+    assert.equal(page.pager.scrollLeft, eventsLeft);
+    page.pager.emit("touchstart");
+    page.settle(bibleLeft);
+    assert.equal(page.location.hash, "#bible");
+    assert.equal(page.bibleCalls.length, 2);
+    page.pager.emit("keydown", page.pager, {key: "ArrowLeft"});
+    page.settle(eventsLeft);
+    assert.equal(page.selected(), "events");
+    page.pager.emit("keydown", page.pager, {key: "ArrowRight"});
+    page.settle(bibleLeft);
+    assert.equal(page.selected(), "bible");
+  }
+});
+
+test("resizing during Bible exit keeps the new tab through late data and scroll events", () => {
+  const page = preview("#bible", {production: true});
+  page.clickTab("groups");
+  page.runFrames(0, 120);
+  page.pager.clientWidth = 540;
+  page.window.emit("resize");
+  page.receiveData({sundayMode: {enabled: true}});
+  page.runFrames(420);
+  page.settle(5 * page.pager.clientWidth);
+  assert.equal(page.location.hash, "#groups");
+  assert.equal(page.pager.scrollLeft, 3 * page.pager.clientWidth);
+  assert.equal(page.bibleCalls.length, 0);
+});
+
+test("mobile Bible exit still allows regular snaps and history navigation with reduced motion", () => {
+  const page = preview("#bible", {production: true, reducedMotion: true});
+  page.receiveData({});
+  page.clickTab("events");
+  page.settle(4 * page.pager.clientWidth);
+  assert.equal(page.selected(), "events");
+  page.settle(2 * page.pager.clientWidth);
+  assert.equal(page.selected(), "groups");
+  page.location.hash = "#bible";
+  page.window.emit("popstate");
+  assert.equal(page.selected(), "bible");
+  assert.equal(page.pager.scrollLeft, 4 * page.pager.clientWidth);
+  assert.equal(page.bibleCalls.length, 2);
+});
+
+test("only the standalone mobile reader overrides the study panel's vertical touch restriction", () => {
+  const css = readFileSync(new URL("../public/navlab-study.css", import.meta.url), "utf8");
+  assert.match(css, /^\.lab-study-bible-mount\s*\{[^}]*touch-action:\s*pan-y\b/m);
+  const mobileRules = css.match(/@media\s*\(max-width:\s*760px\)\s*\{[\s\S]*?^\}/gm);
+  assert.match(mobileRules.join("\n"), /\.everyday-bible \.lab-study-bible-mount\s*\{[^}]*touch-action:\s*auto\b/);
+});
+
+test("direct /bible links enter Bible once and don't reopen the deep link on a later tab click", () => {
+  for (const mobile of [true,false]) {
+    const page = preview("", {production:true, pathname:"/bible", mobile, reducedMotion:true});
+    page.receiveData({});
+    assert.equal(page.selected(),"bible");
+    assert.equal(page.bibleCalls.length,1);
+    page.clickTab("home");
+    assert.equal(page.bibleCalls[0].destroyed,true);
+    assert.equal(page.location.pathname,"/");
+    assert.equal(page.location.hash,"#home");
+    assert.equal(page.selected(),"home");
+    page.clickTab("bible");
+    assert.equal(page.selected(),"bible");
+    assert.equal(page.location.pathname,"/");
+  }
+});
+
+test("reselecting Bible from a deep link resets the mounted reader", () => {
+  const page = preview("", {production:true, pathname:"/bible", reducedMotion:true});
+  page.receiveData({});
+  let resets = 0;
+  page.window.addEventListener("central:bible-route", () => resets++);
+  page.clickTab("bible");
+  assert.equal(page.location.pathname,"/");
+  assert.equal(page.location.hash,"#bible");
+  assert.equal(resets,1);
+  assert.equal(page.bibleCalls.length,1);
 });

@@ -9,6 +9,7 @@ import {setupSermonText} from "./sermon-text.js";
 function validate(body) {
   const {action, keyword, revision, confirm, shortenLink} = body || {};
   if (action !== "createSms" || typeof keyword !== "string" ||
+      keyword === "READ" ||
       !/^[A-Z][A-Z0-9]{3,23}$/.test(keyword) || confirm !== keyword ||
       !Number.isSafeInteger(revision) ||
       (keyword === "SERMON" ? revision !== 0 : revision < 1) ||

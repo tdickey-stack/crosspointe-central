@@ -33,7 +33,7 @@ function VersionList({language, search, recent, active, choose}) {
   function row(v) {
     const publisher = v === ESV ? "Crossway" : organizations.get(v.organization_id)?.name;
     return (
-      <button key={v.id} type="button" aria-pressed={v.id === active} onClick={() => choose(v.id, language)}>
+      <button key={v.id} type="button" aria-pressed={v.id === active} onClick={() => choose(v.id, language, v.localized_abbreviation || v.abbreviation)}>
         <strong>{v.localized_abbreviation || v.abbreviation}</strong>
         <span>{publisher && <small>{publisher}</small>}{v.localized_title || v.title}</span>
       </button>

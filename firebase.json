@@ -340,6 +340,15 @@
         ]
       },
       {
+        "source": "/admin-devotionals.js",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-store"
+          }
+        ]
+      },
+      {
         "source": "/admin.js",
         "headers": [
           {

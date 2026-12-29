@@ -234,7 +234,7 @@ export function EverydayBible({initialCatalog = null, ...props}) {
         if (!res.ok) throw Error("Unable to load devotionals.");
         const data = await res.json();
         const current = data.plans.find(p => p.id === data.currentId);
-        if (!current?.days?.length) throw Error("No devotional available.");
+        if (data.plans.length && !current?.days?.length) throw Error("Invalid devotional catalog.");
         if (mounted) setCatalog({plans:data.plans,current});
       } catch {
         if (mounted) setFailed(true);
@@ -289,7 +289,7 @@ export function EverydayBible({initialCatalog = null, ...props}) {
     </nav>
     <div className="dv-page" ref={pageRoot} tabIndex="-1">
       {standalone && <>
-        {catalog && <Feature plan={catalog.current} go={go}/>}
+        {catalog?.current && <Feature plan={catalog.current} go={go}/>}
         <div className="lab-study-panel dv-standalone"><div className="lab-study-bible-mount">
           <ScriptureReader {...props} />
         </div></div>
@@ -314,7 +314,8 @@ export function EverydayBible({initialCatalog = null, ...props}) {
       {missing && <div className="dv-paper" role="status">
         We couldn’t find this devotional or day. <RouteLink go={go} href={libraryURL} className="dv-text">Browse devotionals</RouteLink>
       </div>}
-      {screen === "library" && catalog && <Library catalog={catalog} go={go} />}
+      {screen === "library" && catalog && (catalog.current ? <Library catalog={catalog} go={go} /> :
+        <div className="dv-paper" role="status">No devotionals are available yet. <RouteLink go={go} href="/bible" className="dv-text">Open the Bible</RouteLink></div>)}
       {isPlan && plan && !missing && <Plan key={plan.id} {...{go,plan,reader}} number={day} />}
     </div>
   </div>;

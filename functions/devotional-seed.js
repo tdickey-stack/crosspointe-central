@@ -1,4 +1,4 @@
-// The launch plan stays available at its original URL after the next publication.
+// Staff template only. Never serve this plan until an editor publishes it.
 export const seedPlan = {
   "id": "unashamed",
   "title": "Unashamed",

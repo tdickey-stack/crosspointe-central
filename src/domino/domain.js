@@ -26,11 +26,11 @@ export function focusFor(calendar, today) {
   };
 }
 
-// Use the same interval for the confirmation preview and the committed edit.
-export function promotionKeys(calendar, item) {
+// New entries and promotions use the same interval for preview and save.
+export function keysForNewDomino(calendar, item) {
   if (item.kind !== 'domino' || !item.start) return [];
   const original = calendar.entries.find((e) => e.id === item.id);
-  if (!['key', 'admin'].includes(original?.kind)) return [];
+  if (original && !['key', 'admin'].includes(original.kind)) return [];
   const prior = dominoes(calendar)
     .filter((d) => d.start < item.start)
     .at(-1);
@@ -101,7 +101,7 @@ export function changeEntry(calendar, item, { remove = false, moveTo = '', paren
   }
   const moving = new Map();
   if (!remove) {
-    for (const key of promotionKeys(calendar, item)) moving.set(key.id, item.id);
+    for (const key of keysForNewDomino(calendar, item)) moving.set(key.id, item.id);
     for (const { entry, to } of rescheduleMoves(calendar, item, parentOverride)) moving.set(entry.id, to.id);
   }
   const destination = item.kind === 'domino' ? moveTo : item.parentId;

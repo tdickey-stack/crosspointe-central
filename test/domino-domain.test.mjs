@@ -12,6 +12,7 @@ import {
   dominoes,
   focusFor,
   fromAnnual,
+  keysForNewDomino,
   rescheduleMoves,
 } from '../src/domino/domain.js';
 
@@ -50,6 +51,43 @@ const entry = (id, kind, start, parentId = '') => ({
   end: '',
   notes: '',
   parentId,
+});
+
+test('adding a Domino previews and moves only the keys between the two starts', () => {
+  const item = entry('spring', 'domino', '2027-04-23');
+  const expected = ['starting-pointe-cycle-1', 'beth-moore-simulcast', 'owac-conference'];
+  assert.deepEqual(
+    keysForNewDomino(SEED, item).map((e) => e.id),
+    expected,
+  );
+  const result = changeEntry(SEED, item);
+  assert.equal(result.entries.length, SEED.entries.length + 1);
+  assert.deepEqual(result.schedule, SEED.schedule);
+  for (const original of SEED.entries) {
+    const parentId = expected.includes(original.id) ? item.id : original.parentId;
+    assert.deepEqual(find(result, original.id), { ...original, parentId });
+  }
+  assert.deepEqual(keysForNewDomino(result, item), []);
+});
+
+test('new first and last Domino dates collect earlier keys, excluding boundaries and notes', () => {
+  const calendar = {
+    year: 2027,
+    schedule: [],
+    entries: [
+      entry('middle', 'domino', '2027-04-01'),
+      entry('early', 'admin', '2027-01-01', 'middle'),
+      entry('lower', 'key', '2027-04-01', 'middle'),
+      entry('later', 'key', '2027-05-01', 'middle'),
+      entry('note', 'note', '', 'middle'),
+    ],
+  };
+  const first = changeEntry(calendar, entry('first', 'domino', '2027-02-01'));
+  const last = changeEntry(first, entry('last', 'domino', '2027-06-01'));
+  assert.equal(find(last, 'early').parentId, 'first');
+  assert.equal(find(last, 'later').parentId, 'last');
+  assert.equal(find(last, 'lower').parentId, 'middle');
+  assert.equal(find(last, 'note').parentId, 'middle');
 });
 
 test('promotion uses strict start-date boundaries across parents and ignores notes', () => {

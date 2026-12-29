@@ -7,7 +7,7 @@ import {
   dominoes,
   fromAnnual,
   changeEntry,
-  promotionKeys,
+  keysForNewDomino,
   rescheduleMoves,
   demotionParent,
   sorted,
@@ -93,7 +93,7 @@ export function EditDialog({ calendar, initial, promote, demote, planning, close
     ? moves.map((m) => m.entry)
     : demoting
       ? sorted([...supporting, value])
-      : promotionKeys(calendar, value);
+      : keysForNewDomino(calendar, value);
   function finish(remove) {
     setError('');
     try {

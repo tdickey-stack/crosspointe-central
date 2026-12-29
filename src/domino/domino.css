@@ -585,7 +585,14 @@ dialog:has(.activity) {
   color: #232426;
   box-shadow: 0 1px 4px #0001;
 }
+.version-name {
+  display: block;
+  font-size: 16px;
+  color: var(--red);
+  margin-bottom: 4px;
+}
 .version-options {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   gap: 10px;
@@ -595,6 +602,8 @@ dialog:has(.activity) {
 .version-options button {
   font-size: 13px;
   padding: 5px 11px;
+}
+.version-options button:first-of-type {
   margin-left: auto;
 }
 .version-counts {
@@ -678,6 +687,15 @@ dialog:has(.activity) {
   margin-top: 4px;
 }
 @media (max-width: 560px) {
+  .version-tabs button {
+    flex: auto;
+  }
+  .version-options {
+    gap: 6px;
+  }
+  .version-options button {
+    padding: 5px 8px;
+  }
   .activity-who {
     grid-template-columns: 32px minmax(0, 1fr);
   }

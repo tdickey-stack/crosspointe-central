@@ -1,4 +1,4 @@
-import { readVersion, saveDraft } from '../../functions/domino/versions.js';
+import { nameVersion, readVersion, saveDraft } from '../../functions/domino/versions.js';
 import { createAnnualStore } from '../annual-planner/persistence.js';
 import { createDemoEvents } from '../annual-planner/seed-data.js';
 
@@ -11,17 +11,26 @@ function previewApi(body) {
   if (!body)
     return { years: years.filter((r) => r.published).map(({ year, published }) => ({ year, published })) };
   if (body.action === 'workspace')
-    return { years: years.map(({ archive, ...record }) => record), canPublish: true };
+    return { years: years.map(({ archive, pins, ...record }) => record), canPublish: true };
   const { year, action, calendar, revision } = body;
   const current = years.find((y) => y.year === year);
   if ((current?.revision || 0) !== revision)
     throw Object.assign(Error('This calendar changed. Refresh and try again.'), { status: 409 });
-  const previous = current || { year, revision: 0 };
-  if (action === 'version') return { calendar: readVersion(previous, previous.archive || [], body) };
+  const { archive: steps = [], pins = {}, ...previous } = current || { year, revision: 0 };
+  const pinned = pins[body.targetRevision];
+  if (action === 'version') return { calendar: readVersion(previous, steps, body, pinned) };
   let record;
   let archive;
-  if (action === 'save' || action === 'restore') {
-    ({ record, archive } = saveDraft(previous, previous.archive || [], body, 'Local preview'));
+  if (action === 'nameVersion') {
+    const named = nameVersion(previous, steps, body);
+    record = previous;
+    archive = steps;
+    if (named.namedVersions.length) record.namedVersions = named.namedVersions;
+    else delete record.namedVersions;
+    if (named.calendar) pins[body.targetRevision] = named.calendar;
+    else if (body.name === null) delete pins[body.targetRevision];
+  } else if (action === 'save' || action === 'restore') {
+    ({ record, archive } = saveDraft(previous, steps, body, 'Local preview', pinned));
   } else {
     record = {
       year,
@@ -32,7 +41,10 @@ function previewApi(body) {
   }
   localStorage.setItem(
     key,
-    JSON.stringify([...years.filter((y) => y.year !== year), { ...record, archive }]),
+    JSON.stringify([
+      ...years.filter((y) => y.year !== year),
+      { ...record, archive, pins: record.namedVersions ? pins : undefined },
+    ]),
   );
   return { record };
 }

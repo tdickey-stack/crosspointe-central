@@ -15,6 +15,7 @@ import {
   sorted,
 } from './domain.js';
 import { describe, draftActivity, undoPoints } from '../../functions/domino/activity.js';
+import { MAX_NAME, MAX_NAMED } from '../../functions/domino/versions.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 
 export function Dialog({ title, close, children, locked = false }) {
@@ -57,18 +58,38 @@ function editsBack(count) {
 }
 
 function savedVersions(record) {
+  if (!record?.draft) return [];
   const entries = draftActivity(record);
-  // The activity log and version archive have separate storage limits.
-  const listed = new Set(entries.map((entry) => entry.revision));
-  const missing = (record?.versions || []).filter((revision) => !listed.has(revision));
-  return [...entries, ...missing.map((revision) => ({ revision, changes: ['Saved draft'] }))];
+  // A named snapshot can outlast both the activity log and the rolling archive.
+  const named = new Map(record.namedVersions?.map((item) => [item.revision, item]));
+  const revisions = new Set([record.revision, ...(record.versions || []), ...named.keys()]);
+  const rows = entries.map((entry) => {
+    revisions.delete(entry.revision);
+    return { ...entry, versionName: named.get(entry.revision)?.name };
+  });
+  for (const revision of revisions) {
+    if (!revision) continue;
+    const saved = named.get(revision);
+    rows.push({
+      revision,
+      actor: saved?.actor,
+      at: saved?.at,
+      versionName: saved?.name,
+      changes: ['Saved draft'],
+    });
+  }
+  return rows.sort((a, b) => (b.revision || 0) - (a.revision || 0));
 }
 
-export function HistoryDialog({ year, user, record, pending, failed, close, restored }) {
+export function HistoryDialog({ year, user, record, pending, failed, close, restored, onNames }) {
   const [selected, setSelected] = useState(null);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState('');
-  const [showUndo, setShowUndo] = useState(false);
+  const [tab, setTab] = useState('saved');
+  const showUndo = tab === 'undo';
+  const showNamed = tab === 'named';
+  const [naming, setNaming] = useState(null);
+  const [name, setName] = useState('');
   const [query, setQuery] = useState('');
   const [latest, setLatest] = useState(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -90,14 +111,17 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
     };
   }, [year, user]);
   const newer = latest?.revision > (record?.revision || 0);
-  const source = newer ? latest : record;
+  const source = latest && latest.revision >= (record?.revision || 0) ? latest : record;
   const entries = useMemo(() => {
-    if (!showUndo) return savedVersions(source);
+    if (!showUndo) {
+      const versions = savedVersions(source);
+      return showNamed ? versions.filter((entry) => entry.versionName) : versions;
+    }
     return undoPoints(source).map((entry, i) => ({
       ...entry,
       undoSteps: i + 1,
     }));
-  }, [source, showUndo]);
+  }, [source, showUndo, showNamed]);
   const blocked = pending || failed || unavailable || newer || working || latest === null;
 
   async function review(entry) {
@@ -138,6 +162,104 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
     }
   }
 
+  async function saveName(value) {
+    if (blocked) return;
+    if (
+      value === null &&
+      naming.revision !== source.revision &&
+      !source.versions?.includes(naming.revision) &&
+      !confirm('Removing this name will permanently remove this saved version. Continue?')
+    )
+      return;
+    setWorking(true);
+    setError('');
+    try {
+      const result = await request(user, {
+        action: 'nameVersion',
+        year,
+        revision: record.revision,
+        targetRevision: naming.revision,
+        expectedName: naming.versionName || null,
+        name: value,
+      });
+      setLatest(result.record);
+      onNames(result.record.namedVersions);
+      setTab(value ? 'named' : 'saved');
+      setQuery('');
+      setNaming(null);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  if (naming) {
+    const back = () => {
+      setNaming(null);
+      setError('');
+    };
+    return (
+      <Dialog
+        key="name"
+        title={naming.versionName ? 'Rename version' : 'Name version'}
+        close={back}
+        locked={working}
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveName(name.trim());
+          }}
+        >
+          <div className="moving">
+            <strong>
+              {year} · Version {naming.revision}
+            </strong>
+            {naming.at && (
+              <small>
+                {naming.actor} · {saveTime.format(new Date(naming.at))} CT
+              </small>
+            )}
+          </div>
+          <label>
+            Version name
+            <input
+              data-focus=""
+              required
+              maxLength={MAX_NAME}
+              placeholder="e.g. Staff review"
+              value={name}
+              disabled={working}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <div className="group-hint">
+            Keep up to {MAX_NAMED} named versions for your team. Each stays available until you remove its
+            name, publish or discard the draft.
+          </div>
+          {error && <p role="alert">{error}</p>}
+          <div className="actions">
+            {naming.versionName && (
+              <button type="button" className="link danger" disabled={blocked} onClick={() => saveName(null)}>
+                Remove name
+              </button>
+            )}
+            <button type="button" disabled={working} onClick={back}>
+              Cancel
+            </button>
+            <button
+              className="primary"
+              disabled={blocked || !name.trim() || name.trim() === naming.versionName}
+            >
+              Save name
+            </button>
+          </div>
+        </form>
+      </Dialog>
+    );
+  }
+
   if (selected) {
     const { entry, calendar, changes } = selected;
     const count = dominoes(calendar).length;
@@ -149,6 +271,7 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
             {year} · {entry.undoSteps ? editsBack(entry.undoSteps) : 'Version ' + entry.revision}
             {entry.at && ' · ' + entry.actor + ' · ' + saveTime.format(new Date(entry.at)) + ' CT'}
           </p>
+          {entry.versionName && <strong className="version-name">{entry.versionName}</strong>}
           <div className="version-counts">
             <span>
               <b>{count}</b> Domino {count === 1 ? 'date' : 'dates'}
@@ -199,36 +322,42 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
   }
   const search = query.trim().toLowerCase();
   const matches = entries.filter(
-    ({ actor, changes, revision, undoSteps }) =>
+    ({ actor, changes, revision, undoSteps, versionName }) =>
       !search ||
-      [actor, revision && 'Version ' + revision, undoSteps && editsBack(undoSteps), ...changes].some((text) =>
-        text?.toLowerCase().includes(search),
-      ),
+      [
+        versionName,
+        actor,
+        revision && 'Version ' + revision,
+        undoSteps && editsBack(undoSteps),
+        ...changes,
+      ].some((text) => text?.toLowerCase().includes(search)),
   );
   return (
     <Dialog key="history" title="Draft history" close={close}>
       <div className="activity">
         <p>{year} · Newest first · Central time</p>
-        {!!source?.history?.undo?.length && (
+        {source?.draft && (
           <div className="version-tabs" role="group" aria-label="History type">
-            <button
-              aria-pressed={!showUndo}
-              onClick={() => {
-                setShowUndo(false);
-                setQuery('');
-              }}
-            >
-              Saved versions
-            </button>
-            <button
-              aria-pressed={showUndo}
-              onClick={() => {
-                setShowUndo(true);
-                setQuery('');
-              }}
-            >
-              Undo points
-            </button>
+            {[
+              ['saved', 'Saved versions'],
+              ['named', 'Named'],
+              ['undo', 'Undo points'],
+            ].map(
+              ([key, label]) =>
+                (key !== 'undo' || !!source.history?.undo?.length) && (
+                  <button
+                    key={key}
+                    aria-pressed={tab === key}
+                    onClick={() => {
+                      setTab(key);
+                      setQuery('');
+                      setError('');
+                    }}
+                  >
+                    {label}
+                  </button>
+                ),
+            )}
           </div>
         )}
         {showUndo && <p>Choose the point just before an edit. A single save can include several edits.</p>}
@@ -237,7 +366,7 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
           <input
             type="search"
             aria-label="Search draft history"
-            placeholder={showUndo ? 'Search earlier edits' : 'Search by editor, version or change'}
+            placeholder={showUndo ? 'Search earlier edits' : 'Search by name, editor or change'}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -259,14 +388,19 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
         )}
         {!matches.length && !pending && !(newer && !latest.draft) && (
           <p className="empty">
-            {entries.length ? 'No matching changes.' : 'Saved changes will appear here.'}
+            {entries.length
+              ? 'No matching changes.'
+              : showNamed
+                ? 'Choose Name on a saved version to keep it here.'
+                : 'Saved changes will appear here.'}
           </p>
         )}
         <ol className="activity-log" aria-label="Saved changes" key={search}>
           {matches.map((entry, index) => {
             const { revision, actor, at, changes, undoSteps } = entry;
             const current = revision && revision === source?.revision;
-            const available = undoSteps || source?.versions?.includes(revision);
+            const available =
+              !current && (undoSteps || entry.versionName || source?.versions?.includes(revision));
             const [first, ...more] = changes;
             const initials = actor
               ?.split(/\s+/)
@@ -288,6 +422,7 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
                   )}
                 </div>
                 <div className="activity-change">
+                  {entry.versionName && <strong className="version-name">{entry.versionName}</strong>}
                   {first}
                   {more.length > 0 && (
                     <details open={!!search && more.some((line) => line.toLowerCase().includes(search))}>
@@ -307,6 +442,19 @@ export function HistoryDialog({ year, user, record, pending, failed, close, rest
                         Version {revision}
                         {current ? ' · Current' : ''}
                       </small>
+                    )}
+                    {revision && (available || current) && (
+                      <button
+                        disabled={blocked}
+                        aria-label={(entry.versionName ? 'Rename' : 'Name') + ' version ' + revision}
+                        onClick={() => {
+                          setName(entry.versionName || '');
+                          setNaming(entry);
+                          setError('');
+                        }}
+                      >
+                        {entry.versionName ? 'Rename' : 'Name'}
+                      </button>
                     )}
                     {available ? (
                       <button

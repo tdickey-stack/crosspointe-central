@@ -22,6 +22,8 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
   const year = 2198;
   const yearRef = db.doc("centralDominoYears/" + year);
   const archiveRef = db.doc(yearRef.path + "/history/versions");
+  const namedRef = db.doc(yearRef.path + "/namedVersions/3");
+  const currentRef = db.doc(yearRef.path + "/namedVersions/9");
   const calendar = {year, entries: [{id: "one", title: "Sunday", kind: "domino",
     start: "2198-01-03", end: "", parentId: "", notes: ""}], schedule: []};
   const handler = createDominoHandler({firestore: db, verifyToken: async (uid) => ({uid}),
@@ -46,7 +48,7 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
       userRef(users[1]).set({active: true, displayName: names[1], pageAccess: {planner: "edit"}}),
       userRef(users[2]).set({active: true, pageAccess: {planner: "view"}}),
       userRef(users[3]).set({active: false, pageAccess: {planner: "admin"}}),
-      yearRef.delete(), archiveRef.delete(),
+      yearRef.delete(), archiveRef.delete(), namedRef.delete(), currentRef.delete(),
     ]);
     for (const uid of users.slice(2)) {
       assert.equal((await call("POST", {action: "workspace"}, uid)).statusCode, 403);
@@ -97,13 +99,30 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     assert.equal(saved.statusCode, 200);
     assert.deepEqual(saved.body.record.versions, [3]);
     assert.equal((await archiveRef.get()).exists, true);
+    const nameVersion = {action: "nameVersion", year, revision: 4, targetRevision: 3, name: "Staff review"};
+    for (const uid of users.slice(2)) {
+      assert.equal((await call("POST", nameVersion, uid)).statusCode, 403);
+    }
+    const named = await call("POST", {...nameVersion, calendar: edited}, users[1]);
+    assert.equal(named.statusCode, 200);
+    const {namedVersions, ...unchanged} = named.body.record;
+    assert.deepEqual(unchanged, saved.body.record);
+    assert.equal(namedVersions[0].actor, names[0]);
+    assert.equal((await namedRef.get()).exists, true);
     for (const context of [environment.unauthenticatedContext(), environment.authenticatedContext(users[1])]) {
       const client = context.firestore();
-      for (const ref of [yearRef, archiveRef]) {
+      for (const ref of [yearRef, archiveRef, namedRef]) {
         await assertFails(getDoc(doc(client, ref.path)));
         await assertFails(setDoc(doc(client, ref.path), {}));
       }
     }
+    const rename = {...nameVersion, expectedName: "Staff review"};
+    const renames = await Promise.all([call("POST", {...rename, name: "First choice"}, users[0]),
+      call("POST", {...rename, name: "Second choice"}, users[1])]);
+    assert.deepEqual(renames.map((result) => result.statusCode).sort(), [200, 409]);
+    const renamed = renames.find((result) => result.statusCode === 200).body.record;
+    assert.equal(renamed.revision, 4);
+    assert.equal((await call("POST", {...rename, name: null}, users[0])).statusCode, 409);
     const preview = {action: "version", year, revision: 4, targetRevision: 3};
     const restore = {...preview, action: "restore"};
     for (const request of [preview, restore]) {
@@ -112,7 +131,7 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
       }
     }
     assert.deepEqual((await call("POST", preview, users[0])).body, {calendar});
-    assert.deepEqual(await workspaceYear(users[0]), saved.body.record);
+    assert.deepEqual(await workspaceYear(users[0]), renamed);
     const branch = {...calendar, entries: [{...calendar.entries[0], title: "Concurrent change"}]};
     const writes = await Promise.all([call("POST", restore, users[0]),
       call("POST", {...write, revision: 4, calendar: branch}, users[1])]);
@@ -120,6 +139,7 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     const latest = await workspaceYear(users[0]);
     assert.equal(latest.revision, 5);
     assert.deepEqual(latest.versions, [4, 3]);
+    assert.deepEqual(latest.namedVersions, renamed.namedVersions);
     assert.deepEqual(latest.draft, writes[0].statusCode === 200 ? calendar : branch);
     assert.equal((await call("POST", preview, users[1])).statusCode, 409);
     assert.equal((await call("POST", restore, users[1])).statusCode, 409);
@@ -129,19 +149,26 @@ test("Domino access and concurrent writes use Firestore transactions", {skip: !e
     assert.equal(restored.statusCode, 200);
     assert.deepEqual(restored.body.record.draft, edited);
     assert.deepEqual(restored.body.record.versions, [5, 4, 3]);
+    assert.deepEqual(restored.body.record.namedVersions, renamed.namedVersions);
     assert.deepEqual((await call("GET")).body.years, [{year, published: calendar}]);
     const discard = {action: "discard", year, revision: 6};
     assert.equal((await call("POST", discard, users[0])).statusCode, 200);
     assert.deepEqual(await workspaceYear(users[1]), {year, revision: 7, published: calendar, draft: null});
     assert.equal((await archiveRef.get()).exists, false);
+    assert.equal((await namedRef.get()).exists, false);
     assert.equal((await call("POST", {...write, revision: 7}, users[0])).statusCode, 200);
     assert.equal((await call("POST", {...edit, revision: 8}, users[0])).statusCode, 200);
     assert.equal((await archiveRef.get()).exists, true);
+    const nameCurrent = {...nameVersion, revision: 9, targetRevision: 9};
+    assert.equal((await call("POST", nameCurrent, users[0])).statusCode, 200);
+    assert.equal((await currentRef.get()).exists, true);
     assert.equal((await call("POST", {...publish, revision: 9, calendar: edited}, users[1])).statusCode, 200);
     assert.equal((await archiveRef.get()).exists, false);
+    assert.equal((await currentRef.get()).exists, false);
     assert.deepEqual(await workspaceYear(users[0]), {year, revision: 10, published: edited, draft: null});
   } finally {
-    await Promise.all([yearRef.delete(), archiveRef.delete(), ...users.map((uid) => userRef(uid).delete())]);
+    await Promise.all([yearRef.delete(), archiveRef.delete(), namedRef.delete(), currentRef.delete(),
+      ...users.map((uid) => userRef(uid).delete())]);
     await environment.cleanup();
     await deleteApp(app);
   }

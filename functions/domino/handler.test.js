@@ -392,9 +392,17 @@ test("competing restores commit one revision and archive the former draft once",
   assert.deepEqual(preview.body, {calendar: current});
 });
 
-test("publishing and discarding delete archived versions and start the next draft without them", async () => {
+const namedPath = (revision) => "centralDominoYears/2027/namedVersions/" + revision;
+const nameVersion = {...version, action: "nameVersion", name: "Team review"};
+
+test("publishing and discarding delete archived and named versions and start the next draft without them", async () => {
   for (const action of ["publish", "discard"]) {
     const f = await savedVersions();
+    for (const targetRevision of [2, 4]) {
+      const request = {...nameVersion, targetRevision, name: "Milestone " + targetRevision};
+      assert.equal((await f.call("POST", request, "proposer")).statusCode, 200);
+      assert.ok(f.data.has(namedPath(targetRevision)));
+    }
     const body = {action, year: 2027, revision: 4};
     if (action === "publish") body.calendar = current;
     const result = await f.call("POST", body, "editor");
@@ -402,12 +410,145 @@ test("publishing and discarding delete archived versions and start the next draf
     assert.deepEqual(result.body.record, {year: 2027, revision: 5, draft: null,
       published: action === "publish" ? current : calendar});
     assert.equal(f.data.has(archivePath), false);
+    assert.equal(f.data.has(namedPath(2)), false);
+    assert.equal(f.data.has(namedPath(4)), false);
     const next = await f.call("POST", {...save, revision: 5}, "proposer");
     assert.equal(next.statusCode, 200);
     assert.equal(Object.hasOwn(next.body.record, "versions"), false);
+    assert.equal(Object.hasOwn(next.body.record, "namedVersions"), false);
     for (const request of [version, restore]) {
       const unavailable = await f.call("POST", {...request, revision: 6}, "editor");
       assert.ok([400, 404].includes(unavailable.statusCode));
     }
   }
+});
+
+test("naming current and past saves changes only private metadata and uses the original snapshot", async () => {
+  const f = await savedVersions();
+  const before = (await f.call("POST", {action: "workspace"}, "editor")).body.years[0];
+  const fake = {revision: 99, name: "Injected", actor: "Other editor", calendar};
+  const request = {...nameVersion, expectedName: null, name: "  Team review  ",
+    calendar, snapshot: calendar, namedVersions: [fake], actor: fake.actor};
+  const named = await f.call("POST", request, "proposer");
+  assert.equal(named.statusCode, 200);
+  const {namedVersions, ...after} = named.body.record;
+  assert.deepEqual(after, before);
+  assert.equal(namedVersions.length, 1);
+  const original = before.activity.find((item) => item.revision === 2);
+  assert.equal(namedVersions[0].name, "Team review");
+  assert.equal(namedVersions[0].revision, 2);
+  assert.equal(namedVersions[0].actor, original.actor);
+  assert.equal(namedVersions[0].at, original.at);
+  assert.doesNotMatch(JSON.stringify(namedVersions), /Archived details|Injected|Other editor/);
+  assert.ok(f.data.has(namedPath(2)));
+  const currentName = {...nameVersion, targetRevision: 4, name: "Latest plan"};
+  const second = await f.call("POST", currentName, "editor");
+  assert.equal(second.statusCode, 200);
+  assert.ok(f.data.has(namedPath(4)));
+  assert.deepEqual(second.body.record.namedVersions.map((item) => item.revision).sort(), [2, 4]);
+  const workspace = await f.call("POST", {action: "workspace"}, "proposer");
+  assert.deepEqual(workspace.body.years, [second.body.record]);
+  assert.doesNotMatch(JSON.stringify(workspace.body), /Archived details/);
+  assert.deepEqual((await f.call("GET")).body, {years: [{year: 2027, published: calendar}]});
+});
+
+test("invalid names, unavailable targets and unauthorized requests never write snapshots", async () => {
+  const f = await savedVersions();
+  const before = f.mutationCount();
+  assert.equal((await f.call("POST", nameVersion)).statusCode, 401);
+  for (const uid of ["viewer", "inactive", "missing"]) {
+    assert.equal((await f.call("POST", nameVersion, uid)).statusCode, 403);
+  }
+  assert.equal((await f.call("POST", {...nameVersion, revision: 3}, "editor")).statusCode, 409);
+  for (const name of [undefined, "", "  ", 12, {}, "x".repeat(81)]) {
+    assert.equal((await f.call("POST", {...nameVersion, name}, "editor")).statusCode, 400);
+  }
+  for (const targetRevision of [undefined, -1, 0, 1, "2", 2.5, 5]) {
+    assert.equal((await f.call("POST", {...nameVersion, targetRevision}, "editor")).statusCode, 400);
+  }
+  assert.equal(f.mutationCount(), before);
+  const valid = {...nameVersion, name: "A".repeat(80)};
+  assert.equal((await f.call("POST", valid, "editor")).statusCode, 200);
+  const duplicate = {...nameVersion, targetRevision: 4, name: "  " + "a".repeat(80) + "  "};
+  assert.equal((await f.call("POST", duplicate, "proposer")).statusCode, 400);
+  assert.equal(f.data.has(namedPath(4)), false);
+});
+
+test("concurrent renames and removals require the current name even at the same draft revision", async () => {
+  const f = await savedVersions();
+  assert.equal((await f.call("POST", nameVersion, "editor")).statusCode, 200);
+  const rename = {...nameVersion, expectedName: nameVersion.name};
+  const race = await Promise.all([f.call("POST", {...rename, name: "First"}, "proposer"),
+    f.call("POST", {...rename, name: "Second"}, "editor")]);
+  assert.deepEqual(race.map((result) => result.statusCode).sort(), [200, 409]);
+  const winner = race.findIndex((result) => result.statusCode === 200);
+  const winningName = ["First", "Second"][winner];
+  const record = race[winner].body.record;
+  assert.equal(record.revision, 4);
+  assert.equal(record.namedVersions[0].name, winningName);
+  const before = f.mutationCount();
+  for (const expectedName of [undefined, null, nameVersion.name]) {
+    for (const name of ["Replacement", null]) {
+      const stale = {...nameVersion, name, expectedName};
+      assert.equal((await f.call("POST", stale, "proposer")).statusCode, 409);
+    }
+  }
+  assert.equal(f.mutationCount(), before);
+  const remove = {...nameVersion, expectedName: winningName, name: null};
+  const removed = await f.call("POST", remove, "editor");
+  assert.equal(removed.statusCode, 200);
+  assert.equal(removed.body.record.revision, 4);
+  assert.equal(Object.hasOwn(removed.body.record, "namedVersions"), false);
+  assert.equal(f.data.has(namedPath(2)), false);
+  assert.deepEqual((await f.call("POST", version, "editor")).body, {calendar: older});
+});
+
+test("a named version survives archive expiry, rename, preview and restore without trusting client data", async () => {
+  const f = await savedVersions();
+  const named = await f.call("POST", {...nameVersion, calendar: current, snapshot: current}, "proposer");
+  assert.equal(named.statusCode, 200);
+  const fake = [{revision: 3, name: "Injected", calendar}];
+  let record = named.body.record;
+  for (let revision = 4; revision < 55; revision++) {
+    const draft = {...calendar, entries: [{...entry, title: "Update " + revision}]};
+    const update = {...save, revision, calendar: draft, namedVersions: fake};
+    const saved = await f.call("POST", update, "editor");
+    assert.equal(saved.statusCode, 200);
+    record = saved.body.record;
+    assert.deepEqual(record.namedVersions, named.body.record.namedVersions);
+  }
+  assert.equal(record.versions.includes(2), false);
+  assert.equal(record.versions.includes(3), false);
+  const expired = {...nameVersion, revision: 55, targetRevision: 3, name: "Expired"};
+  assert.equal((await f.call("POST", expired, "editor")).statusCode, 400);
+  const rename = {...nameVersion, revision: 55, expectedName: nameVersion.name, name: "Approved"};
+  const renamed = await f.call("POST", rename, "editor");
+  assert.equal(renamed.statusCode, 200);
+  assert.equal(renamed.body.record.namedVersions[0].name, "Approved");
+  const preview = await f.call("POST", {...version, revision: 55}, "proposer");
+  assert.deepEqual(preview.body, {calendar: older});
+  const result = await f.call("POST", {...restore, revision: 55, namedVersions: fake, calendar}, "proposer");
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.body.record.revision, 56);
+  assert.deepEqual(result.body.record.draft, older);
+  assert.deepEqual(result.body.record.namedVersions, renamed.body.record.namedVersions);
+  assert.deepEqual(result.body.record.published, calendar);
+});
+
+test("twenty named versions fit and removing one frees a slot", async () => {
+  const f = await savedVersions();
+  for (let revision = 4; revision < 22; revision++) {
+    assert.equal((await f.call("POST", {...save, revision}, "editor")).statusCode, 200);
+  }
+  const request = (targetRevision) => ({...nameVersion, revision: 22, targetRevision, name: "Save " + targetRevision});
+  for (let revision = 2; revision <= 21; revision++) {
+    assert.equal((await f.call("POST", request(revision), "editor")).statusCode, 200);
+  }
+  assert.equal((await f.call("POST", request(22), "proposer")).statusCode, 400);
+  assert.equal(f.data.has(namedPath(22)), false);
+  const remove = {...request(2), name: null, expectedName: "Save 2"};
+  assert.equal((await f.call("POST", remove, "editor")).statusCode, 200);
+  const replacement = await f.call("POST", request(22), "proposer");
+  assert.equal(replacement.statusCode, 200);
+  assert.equal(replacement.body.record.namedVersions.length, 20);
 });

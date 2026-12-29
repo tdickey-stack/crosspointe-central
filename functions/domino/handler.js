@@ -1,5 +1,5 @@
 /* eslint-disable require-jsdoc */
-import {readVersion, saveDraft} from "./versions.js";
+import {nameVersion, readVersion, saveDraft} from "./versions.js";
 import {validateHistory} from "./history.js";
 import {validateCalendar} from "./calendar.js";
 
@@ -18,6 +18,8 @@ function projection(year, data) {
     revision: data.revision || 0,
     published: data.published || null,
     draft: data.draft || null,
+    ...(data.draft && data.namedVersions ?
+      {namedVersions: data.namedVersions} : {}),
     ...(data.draft && data.versions ? {versions: data.versions} : {}),
     ...(data.draft && data.activity ?
       {activity: JSON.parse(data.activity)} : {}),
@@ -80,7 +82,8 @@ export function createDominoHandler({
           canPublish: PUBLISH.includes(permission), years: records,
         });
       }
-      const actions = ["save", "restore", "version", "publish", "discard"];
+      const actions = ["save", "restore", "version", "nameVersion",
+        "publish", "discard"];
       if (!actions.includes(body.action) ||
           !Number.isInteger(body.year) ||
           body.year < 2027 || body.year > 2199 ||
@@ -100,6 +103,8 @@ export function createDominoHandler({
       const yearRef = years.doc(String(body.year));
       const archiveRef = firestore.doc(
           `centralDominoYears/${body.year}/history/versions`);
+      const namedRef = (id) => firestore.doc(
+          `centralDominoYears/${body.year}/namedVersions/${id}`);
       const result = await firestore.runTransaction(async (transaction) => {
         const user = await transaction.get(userRef);
         const permission = access(user.exists && user.data(), permissionFor);
@@ -121,7 +126,8 @@ export function createDominoHandler({
           updatedAt: serverTimestamp(),
           updatedByUid: actor.uid,
         };
-        if (["save", "restore", "version"].includes(body.action)) {
+        if (["save", "restore", "version", "nameVersion"]
+            .includes(body.action)) {
           const previous = projection(body.year, data);
           let archive = [];
           if (previous.versions) {
@@ -131,15 +137,42 @@ export function createDominoHandler({
             }
             archive = JSON.parse(saved.data().steps);
           }
+          if (body.action === "nameVersion") {
+            const named = nameVersion(previous, archive, body);
+            const ref = namedRef(body.targetRevision);
+            if (named.calendar) {
+              transaction.set(ref, {snapshot: JSON.stringify(named.calendar)});
+            } else if (body.name === null) {
+              transaction.delete(ref);
+            }
+            const updated = {...data};
+            if (named.namedVersions.length) {
+              updated.namedVersions = named.namedVersions;
+            } else {
+              delete updated.namedVersions;
+            }
+            transaction.set(yearRef, updated);
+            return {record: projection(body.year, updated)};
+          }
+          let pinned;
+          if (body.action !== "save" && (previous.namedVersions || [])
+              .some((item) => item.revision === body.targetRevision)) {
+            const stored = await transaction.get(namedRef(body.targetRevision));
+            if (!stored.exists) fail(400, "Named version unavailable.");
+            pinned = JSON.parse(stored.data().snapshot);
+          }
           if (body.action === "version") {
-            return {calendar: readVersion(previous, archive, body)};
+            return {calendar: readVersion(previous, archive, body, pinned)};
           }
           const profile = user.data();
           const name = [profile.displayName, profile.name, actor.name,
             actor.email, profile.email, actor.uid].find((value) =>
             typeof value === "string" && value.trim());
           const saved = saveDraft(previous, archive, body,
-              name.trim().slice(0, 150));
+              name.trim().slice(0, 150), pinned);
+          if (previous.namedVersions) {
+            next.namedVersions = previous.namedVersions;
+          }
           next.draft = saved.record.draft;
           next.activity = JSON.stringify(saved.record.activity);
           if (saved.record.history) {
@@ -152,6 +185,9 @@ export function createDominoHandler({
           }
         } else {
           transaction.delete(archiveRef);
+          for (const item of data.namedVersions || []) {
+            transaction.delete(namedRef(item.revision));
+          }
         }
         transaction.set(yearRef, next);
         return {record: projection(body.year, next)};

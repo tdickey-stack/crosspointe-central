@@ -355,6 +355,7 @@ function App({ session }) {
             history: snapshot.history,
             activity: updated.activity,
             versions: updated.versions,
+            namedVersions: updated.namedVersions,
             snapshot,
           },
         }));
@@ -503,7 +504,9 @@ function App({ session }) {
   function discard() {
     if (
       !confirm(
-        'Discard the ' + year + ' draft, including any saved changes? Published dates will stay the same.',
+        'Discard the ' +
+          year +
+          ' draft, including all saved changes and named versions? Published dates will stay the same.',
       )
     )
       return;
@@ -690,6 +693,12 @@ function App({ session }) {
       {dialog === 'history' && (
         <HistoryDialog
           restored={restored}
+          onNames={(namedVersions) =>
+            setRecords((current) => ({
+              ...current,
+              [year]: { ...current[year], namedVersions },
+            }))
+          }
           user={user}
           year={year}
           record={record}
@@ -705,7 +714,8 @@ function App({ session }) {
               ? 'This preview saves only in this browser. On Central, anyone with the link would see'
               : 'Anyone with the Domino Calendar link will see'}{' '}
             all {draft.entries.length} entries, including admin notes, and {draft.schedule.length} planning
-            items. Check dates and remove any private information before publishing.
+            items. Check dates and remove any private information before publishing. Publishing clears draft
+            history, including named versions.
           </p>
           <div className="actions">
             <button onClick={close}>Cancel</button>

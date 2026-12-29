@@ -10,7 +10,8 @@ function previewApi(body) {
   if (!body || body.action === 'workspace') return { years, canPublish: true };
   const { year, action, calendar, revision } = body;
   const current = years.find((y) => y.year === year);
-  if ((current?.revision || 0) !== revision) throw Error('This calendar changed. Refresh and try again.');
+  if ((current?.revision || 0) !== revision)
+    throw Object.assign(Error('This calendar changed. Refresh and try again.'), { status: 409 });
   const record = {
     year,
     revision: revision + 1,
@@ -34,7 +35,9 @@ export async function request(user, body) {
   if (response.status === 403 && body?.action === 'workspace') return null;
   const result = await response.json().catch(() => null);
   if (!response.ok || !result)
-    throw Error(result?.error || 'Could not connect to the calendar. Reload to try again.');
+    throw Object.assign(Error(result?.error || 'Could not connect to the calendar. Reload to try again.'), {
+      status: response.status,
+    });
   return result;
 }
 

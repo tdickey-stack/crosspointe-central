@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { dateKey, createId } from '../annual-planner/domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
+import { createDraftSaver } from './autosave.js';
 import { SEED } from './seed.js';
 import { sorted, dominoes, focusFor, newEntry } from './domain.js';
 import { connect, signIn, request, preview } from './store.js';
@@ -267,6 +268,9 @@ function App({ session }) {
   const [dialog, open] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const saver = useRef(null);
   const [today, setToday] = useState(() => dateKey());
   const [message, setMessage] = useState('');
   const record = records[year];
@@ -274,7 +278,72 @@ function App({ session }) {
   const calendar = draft || record.published;
   // Edits are immutable. Restoring the saved object also clears the unsaved warning.
   const dirty = !!draft && draft !== (record?.draft || record?.published);
+  const editing = !!draft;
+  const unsaved = dirty || saving;
+  const conflict = saveError?.status === 409;
+  const saveStatus = conflict
+    ? 'Out of date'
+    : saving
+      ? 'Saving…'
+      : dirty
+        ? saveError
+          ? 'Not saved'
+          : 'Saving soon…'
+        : record?.draft
+          ? 'Saved'
+          : 'Autosave on';
   const close = () => open(null);
+
+  // Keep the writer for this editing session as revisions change. In
+  // particular, a save finishing must not replace a newer draft or dialog.
+  useEffect(() => {
+    if (!editing) return;
+    const onHide = () => {
+      if (document.hidden) saver.current?.flushIfScheduled();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      saver.current?.cancel();
+      saver.current = null;
+    };
+  }, [editing, year, user]);
+  useEffect(() => {
+    if (!draft) return;
+    saver.current ??= createDraftSaver({
+      saved: record?.draft || record?.published,
+      revision: record?.revision || 0,
+      write: async (calendar, revision) => {
+        validateCalendar(calendar, year);
+        const result = await request(user, { action: 'save', year, revision, calendar });
+        return result.record;
+      },
+      onSaving() {
+        setSaving(true);
+        setSaveError(null);
+      },
+      onSaved(updated, snapshot) {
+        setRecords((current) => ({
+          ...current,
+          [year]: { ...current[year], year, revision: updated.revision, draft: snapshot },
+        }));
+        setSaving(false);
+        showYearInUrl(year);
+      },
+      onError(error) {
+        setSaving(false);
+        setSaveError(error);
+      },
+    });
+    saver.current.schedule(draft, { automatic: !saveError });
+  }, [draft, record, user, year, saveError]);
+  useEffect(() => {
+    if (!saveError || saveError.discard || conflict || !dirty || busy) return;
+    const reconnect = () => saver.current?.flush();
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, [saveError, conflict, dirty, busy]);
+
   const clearHistory = () => {
     setUndoStack([]);
     setRedoStack([]);
@@ -339,11 +408,21 @@ function App({ session }) {
       e.preventDefault();
       e.returnValue = '';
     };
-    if (dirty || dialog?.initial) window.addEventListener('beforeunload', warn);
+    if (unsaved || dialog?.initial) window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty, year, dialog]);
-  function switchTo(target, editing = false) {
-    if (dirty && !confirm('Leave without saving your latest changes?')) return;
+  }, [unsaved, year, dialog]);
+  async function switchTo(target, editing = false) {
+    if (unsaved) {
+      if (saveError) {
+        if (!confirm('Your latest changes have not been saved. Leave without them?')) return;
+      } else {
+        setBusy(true);
+        const saved = await saver.current.flush();
+        setBusy(false);
+        if (!saved) return;
+      }
+    }
+    setSaveError(null);
     const next = records[target];
     select(target);
     setDraft(editing || !next.published ? next.draft || next.published : null);
@@ -354,6 +433,9 @@ function App({ session }) {
     window.scrollTo(0, 0);
   }
   async function save(action) {
+    // Publish and discard supersede a queued save, and never race an active one.
+    if (saving) return;
+    saver.current.pause();
     setBusy(true);
     setError('');
     close();
@@ -368,7 +450,8 @@ function App({ session }) {
       const next = withSeed([...Object.values(records).filter((r) => r.year !== year), updated]);
       setRecords(next);
       setDraft(updated.draft);
-      if (action !== 'save') clearHistory();
+      clearHistory();
+      setSaveError(null);
       const target = next[year].published || next[year].draft ? year : defaultYear(next);
       select(target);
       showYearInUrl(target);
@@ -377,13 +460,18 @@ function App({ session }) {
           ? preview
             ? 'Published in this browser only.'
             : 'Calendar published.'
-          : action === 'discard'
-            ? 'Draft discarded.'
-            : 'Draft saved.',
+          : 'Draft discarded.',
       );
     } catch (e) {
-      setError(e.message);
-      window.scrollTo(0, 0);
+      // A failed discard must never turn into a background save of the edits
+      // the editor just asked to remove.
+      if (e.status === 409 || (action === 'discard' && dirty)) {
+        setSaveError({ status: e.status, discard: action === 'discard' });
+      } else {
+        if (!saveError) saver.current?.schedule(draft);
+        setError(e.message);
+        window.scrollTo(0, 0);
+      }
     } finally {
       setBusy(false);
     }
@@ -396,6 +484,8 @@ function App({ session }) {
     )
       return;
     if (record?.draft) return save('discard');
+    saver.current.cancel();
+    setSaveError(null);
     clearHistory();
     setDraft(null);
     setError('');
@@ -469,10 +559,7 @@ function App({ session }) {
       {draft && (
         <div className="bar">
           <div className="bar-status">
-            <b>Draft</b>{' '}
-            <span role="status">
-              {dirty ? 'Unsaved changes' : record?.draft ? 'Saved' : 'Editing ' + year}
-            </span>
+            <b>Draft</b> <span role="status">{saveStatus}</span>
           </div>
           <button
             aria-label="Undo"
@@ -522,12 +609,12 @@ function App({ session }) {
                 Key<span className="date-word"> date</span>
               </span>
             </button>
-            <button disabled={busy || (!dirty && !!record?.draft)} onClick={() => save('save')}>
-              {busy ? 'Working…' : 'Save draft'}
+            <button disabled={busy || saving || !dirty || conflict} onClick={() => saver.current.flush()}>
+              {saveError && dirty && !conflict && !saveError.discard ? 'Retry save' : 'Save draft'}
             </button>
             {canPublish && (
               <button
-                disabled={busy || !dominoes(draft).length}
+                disabled={busy || conflict || !dominoes(draft).length}
                 className="primary"
                 onClick={() => open('publish')}
               >
@@ -536,6 +623,15 @@ function App({ session }) {
             )}
           </div>
           {!canPublish && <small>An editor can publish this draft.</small>}
+          {saveError && (dirty || conflict) && (
+            <p role="alert" className="save-error">
+              {conflict
+                ? 'This calendar changed elsewhere. Copy your unsaved edits before reloading to see the latest draft.'
+                : saveError.discard
+                  ? 'Discard failed. Autosave is paused. Try discarding again or choose Save draft to keep these edits.'
+                  : 'Autosave paused. Your edits are still here. Try saving again when you’re connected.'}
+            </p>
+          )}
         </div>
       )}
       {error && <p role="alert">{error}</p>}
@@ -543,7 +639,7 @@ function App({ session }) {
       <div inert={busy || undefined}>
         <Calendar key={year} calendar={calendar} today={today} edit={!!draft} open={open} />
         {draft && (
-          <button className="link danger" onClick={discard}>
+          <button className="link danger" disabled={saving || conflict} onClick={discard}>
             Discard draft
           </button>
         )}
@@ -575,7 +671,7 @@ function App({ session }) {
           </p>
           <div className="actions">
             <button onClick={close}>Cancel</button>
-            <button className="primary" onClick={() => save('publish')}>
+            <button className="primary" disabled={saving || conflict} onClick={() => save('publish')}>
               Publish calendar
             </button>
           </div>

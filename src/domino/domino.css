@@ -336,6 +336,12 @@ article {
   display: flex;
   gap: inherit;
 }
+.bar .save-error {
+  flex-basis: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+}
 .bar-status {
   margin-right: auto;
 }

@@ -70,6 +70,9 @@ jobs:
       - name: Build Annual Planner
         run: pnpm run build:annual-planner
 
+      - name: Build and test Domino Calendar
+        run: pnpm run build:domino && pnpm run test:domino
+
       - name: Build Central Approvals
         run: pnpm run build:approvals
 

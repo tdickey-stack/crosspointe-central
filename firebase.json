@@ -381,7 +381,7 @@
         ]
       },
       {
-        "source": "/domino{,/,.html}",
+        "source": "/domino{,/,.html,.js,.css}",
         "headers": [
           {"key": "Cache-Control", "value": "no-store"},
           {"key": "X-Robots-Tag", "value": "noindex, nofollow"}
@@ -566,6 +566,14 @@
       {
         "source": "/studio/**",
         "destination": "/studio.html"
+      },
+      {
+        "source": "/api/domino",
+        "function": {
+          "functionId": "centralDominoCalendar",
+          "region": "us-central1",
+          "pinTag": false
+        }
       },
       {
         "source": "/domino",

@@ -147,6 +147,7 @@ import {
 } from "./next-steps/runtime.js";
 import {createWorkflowAdmin} from "./next-steps/admin.js";
 import {readWorkflowCatalog} from "./next-steps/catalog.js";
+import {createDominoHandler} from "./domino/handler.js";
 import {setGlobalOptions} from "firebase-functions/v2";
 import {
   onDocumentCreated,
@@ -932,6 +933,16 @@ export const centralLivestreamPresenceCleanup = onSchedule({
 }, async () => {
   await cleanupPresence(firestore);
 });
+
+export const centralDominoCalendar = onRequest({
+  region: "us-central1",
+  cors: false,
+}, createDominoHandler({
+  firestore,
+  verifyToken: (token) => admin.auth().verifyIdToken(token),
+  permissionFor: getAnnualPlannerPageAccess_,
+  serverTimestamp: () => admin.firestore.FieldValue.serverTimestamp(),
+}));
 
 const homePromotionsService = createHomePromotionsService({
   firestore,

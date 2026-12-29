@@ -23,7 +23,7 @@ export const STARTER_TEMPLATES = [
   template('protected-rest', 'Protected rest', 1, [phase('rest-window', 'Protected rest', 'rest', 0, 7)], { description: 'Protect a rest window. It does not add congestion; overlapping event preparation and activity are reported separately.' }),
 ];
 
-function easterSunday(year) {
+export function easterSunday(year) {
   // Gregorian computus, valid throughout the domain's supported calendar range.
   const a = year % 19;
   const b = Math.floor(year / 100);
@@ -42,7 +42,7 @@ function easterSunday(year) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
-function firstAdvent(year) {
+export function firstAdvent(year) {
   const november27 = new Date(Date.UTC(year, 10, 27));
   november27.setUTCDate(27 + ((7 - november27.getUTCDay()) % 7));
   return november27.toISOString().slice(0, 10);

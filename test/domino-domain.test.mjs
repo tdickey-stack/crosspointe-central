@@ -13,10 +13,30 @@ import {
   focusFor,
   fromAnnual,
   keysForNewDomino,
+  openingYear,
   rescheduleMoves,
 } from '../src/domino/domain.js';
 
 const find = (calendar, id) => calendar.entries.find((e) => e.id === id);
+
+test('editors reopen saved drafts, including draft-only years, while direct year links win', () => {
+  const years = {
+    2027: { year: 2027, published: SEED, draft: blank(2027) },
+    2028: { year: 2028, published: blank(2028) },
+    2029: { year: 2029, draft: blank(2029) },
+    2030: { year: 2030, draft: null, published: null },
+  };
+  const editor = { canEdit: true, lastDraft: 2029 };
+  assert.equal(openingYear(years, 2027, editor), 2029);
+  assert.equal(openingYear(years, 2027, { ...editor, requested: 2027 }), 2027);
+  assert.equal(openingYear(years, 2027, { ...editor, requested: 2028 }), 2028);
+  assert.equal(openingYear(years, 2027, { ...editor, requested: 2030 }), 2029);
+  assert.equal(openingYear(years, 2027, { ...editor, lastDraft: 2030 }), 2027);
+  assert.equal(openingYear(years, 2028, { canEdit: true }), 2029);
+  assert.equal(openingYear(years, 2031, { canEdit: true }), 2029);
+  assert.equal(openingYear(years, 2028, { lastDraft: 2027, requested: 2029 }), 2028);
+  assert.equal(openingYear({ 2027: { year: 2027, published: SEED } }, 2028, editor), 2027);
+});
 
 test('promoting a key date is a move, preserving its identity, range, notes and schedule link', () => {
   const key = find(SEED, 'leader-training-cycle-1');

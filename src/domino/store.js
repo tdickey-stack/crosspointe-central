@@ -7,7 +7,9 @@ const key = 'central-domino-preview-v1';
 
 function previewApi(body) {
   const years = JSON.parse(localStorage.getItem(key) || '[]');
-  if (!body || body.action === 'workspace') return { years, canPublish: true };
+  if (!body)
+    return { years: years.filter((r) => r.published).map(({ year, published }) => ({ year, published })) };
+  if (body.action === 'workspace') return { years, canPublish: true };
   const { year, action, calendar, revision } = body;
   const current = years.find((y) => y.year === year);
   if ((current?.revision || 0) !== revision)

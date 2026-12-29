@@ -4,7 +4,9 @@ Open `/domino` to view published dates. The year menu includes older publication
 
 ## Editing
 
-Sign in with a Central account that can edit Annual Planner. Choose **Edit calendar** or **Resume draft**. Each year has one shared draft. Edits autosave to that shared draft shortly after you apply them. Open forms stay private until you apply the changes. The toolbar shows when the draft is **Saved**. Choose **Save draft** to save immediately. **Publish** replaces that year's public calendar, including its admin notes and full planning schedule. Anyone with the link can read the publication. Keep private information out of it.
+Sign in with a Central account that can edit Annual Planner. Each year has one shared draft. When you return, the calendar opens your last saved draft on this browser if it’s still available. A link to a specific year or a selection from the year menu opens that year’s draft when one exists. **Exit** shows the published calendar. Choose **Resume draft** to return to the draft or **Edit calendar** to start one.
+
+Edits autosave to that shared draft shortly after you apply them. Open forms stay private until you apply the changes. The toolbar shows when the draft is **Saved**. Choose **Save draft** to save immediately. **Publish** replaces that year's public calendar, including its admin notes and full planning schedule. Anyone with the link can read the publication. Keep private information out of it.
 
 - Use **+ Key date** in the toolbar or **Add key date or note** in any group. To enter several dates, **Add another** applies the current entry to the draft and opens a fresh form. Each entry can be undone separately. A duplicate title and start date trigger a warning.
 - Adding a key date or changing its start date selects the first Domino on or after that day. Dates beyond the last Domino stay with the last group. The same rule applies to admin key dates and linked schedule edits. To override the suggestion, choose **Group under** after setting the date.

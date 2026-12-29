@@ -4,7 +4,7 @@ import { dateKey, createId } from '../annual-planner/domain.js';
 import { validateCalendar } from '../../functions/domino/calendar.js';
 import { createDraftSaver } from './autosave.js';
 import { SEED } from './seed.js';
-import { sorted, dominoes, focusFor, newEntry } from './domain.js';
+import { sorted, dominoes, focusFor, newEntry, openingYear } from './domain.js';
 import { connect, signIn, request, preview } from './store.js';
 import { Dialog, EditDialog, Maker } from './dialogs.jsx';
 import './domino.css';
@@ -238,14 +238,25 @@ function withSeed(years) {
   if (!original?.published) records[SEED.year] = { ...original, year: SEED.year, published: SEED };
   return records;
 }
-function defaultYear(records) {
-  const years = Object.values(records)
-    .filter((r) => r.published)
-    .map((r) => r.year);
+function defaultYear(records, draftKey) {
   const requested = Number(new URLSearchParams(location.search).get('year'));
-  return years.includes(requested)
-    ? requested
-    : years.find((y) => y >= Number(dateKey().slice(0, 4))) || years.at(-1);
+  let lastDraft;
+  if (draftKey) {
+    try {
+      lastDraft = Number(localStorage.getItem(draftKey));
+    } catch {
+      // Storage is optional. The workspace still has the available drafts.
+    }
+  }
+  return openingYear(records, Number(dateKey().slice(0, 4)), { requested, lastDraft, canEdit: !!draftKey });
+}
+
+function rememberDraft(key, year) {
+  try {
+    localStorage.setItem(key, String(year));
+  } catch {
+    // A blocked preference must not prevent a shared draft from saving.
+  }
 }
 
 function showYearInUrl(year) {
@@ -258,11 +269,9 @@ function showYearInUrl(year) {
 function App({ session }) {
   const { user, canEdit, canPublish, warning } = session;
   const [records, setRecords] = useState(() => withSeed(session.years));
-  const [year, select] = useState(() => {
-    const requested = Number(new URLSearchParams(location.search).get('year'));
-    return records[requested]?.draft ? requested : defaultYear(records);
-  });
-  const [draft, setDraft] = useState(() => (records[year].published ? null : records[year].draft));
+  const draftKey = canEdit && user?.uid ? 'central-domino-last-draft:' + user.uid : null;
+  const [year, select] = useState(() => defaultYear(records, draftKey));
+  const [draft, setDraft] = useState(() => (canEdit && records[year].draft) || null);
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
   const [dialog, open] = useState(null);
@@ -293,6 +302,10 @@ function App({ session }) {
           ? 'Saved'
           : 'Autosave on';
   const close = () => open(null);
+
+  useEffect(() => {
+    if (editing && draftKey && record?.draft) rememberDraft(draftKey, year);
+  }, [editing, draftKey, year, record?.draft]);
 
   // Keep the writer for this editing session as revisions change. In
   // particular, a save finishing must not replace a newer draft or dialog.
@@ -411,7 +424,7 @@ function App({ session }) {
     if (unsaved || dialog?.initial) window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [unsaved, year, dialog]);
-  async function switchTo(target, editing = false) {
+  async function switchTo(target, mode = 'auto') {
     if (unsaved) {
       if (saveError) {
         if (!confirm('Your latest changes have not been saved. Leave without them?')) return;
@@ -425,7 +438,8 @@ function App({ session }) {
     setSaveError(null);
     const next = records[target];
     select(target);
-    setDraft(editing || !next.published ? next.draft || next.published : null);
+    const resume = canEdit && mode !== 'published' && next.draft;
+    setDraft(resume || (mode === 'edit' && canEdit ? next.published : null));
     clearHistory();
     setError('');
     setMessage('');
@@ -548,7 +562,7 @@ function App({ session }) {
                 <Icon name="plus" />
                 New year
               </button>
-              <button className="primary" onClick={() => switchTo(year, true)}>
+              <button className="primary" onClick={() => switchTo(year, 'edit')}>
                 <Icon name="pen" />
                 {record.draft ? 'Resume draft' : 'Edit calendar'}
               </button>
@@ -584,7 +598,7 @@ function App({ session }) {
           <button
             className="link"
             disabled={busy}
-            onClick={() => switchTo(record?.published ? year : defaultYear(records))}
+            onClick={() => switchTo(record?.published ? year : defaultYear(records), 'published')}
           >
             Exit
           </button>

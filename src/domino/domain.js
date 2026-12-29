@@ -15,6 +15,19 @@ export const newEntry = (kind, parentId = '') => ({
   notes: '',
 });
 
+// The workspace contains one shared draft per year. A direct year link
+// takes precedence over the editor's last draft on this device.
+export function openingYear(records, currentYear, { requested, lastDraft, canEdit = false } = {}) {
+  const linked = records[requested];
+  if (linked?.published || (canEdit && linked?.draft)) return requested;
+  if (canEdit && records[lastDraft]?.draft) return lastDraft;
+
+  const years = Object.values(records).sort((a, b) => a.year - b.year);
+  const drafts = canEdit ? years.filter((r) => r.draft) : [];
+  const choices = drafts.length ? drafts : years.filter((r) => r.published);
+  return (choices.find((r) => r.year >= currentYear) || choices.at(-1))?.year;
+}
+
 export function focusFor(calendar, today) {
   const all = dominoes(calendar);
   const next = all.find((e) => e.start >= today);

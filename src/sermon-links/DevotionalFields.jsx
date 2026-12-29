@@ -129,7 +129,7 @@ export function DayFields({plan,index,patch,move,remove}) {
     </div>
     <Field label="Day title" value={day.title} maxLength={160} placeholder="Name this day" change={title=>edit({title})}/>
     <Passages refs={day.refs} change={refs=>edit({refs})}/>
-    <Field label="Devotional thought" rows={7} maxLength={12000} value={day.body} change={body=>edit({body})}
+    <Field label="Devotional thought (optional)" rows={7} maxLength={12000} value={day.body} change={body=>edit({body})}
       placeholder="What do you want the reader to notice?"/>
     <Field label="Reflect" rows={3} maxLength={4000} value={day.reflect} change={reflect=>edit({reflect})}
       placeholder="What can the reader reflect on today?"/>

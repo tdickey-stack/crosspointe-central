@@ -60,7 +60,7 @@ function validateDay(day, publish) {
   }));
   return {id, refs, links,
     title: text(day.title, 160, "the day title", publish),
-    body: text(day.body, 12000, "the reading", publish),
+    body: text(day.body, 12000, "the devotional thought"),
     reflect: text(day.reflect, 4000, "the reflection", publish),
     respond: text(day.respond, 4000, "the response", publish)};
 }

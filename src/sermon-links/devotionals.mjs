@@ -223,7 +223,6 @@ export function planSubmission(plan,plans,publish) {
     });
     if (publish && !refs.length) error("Add a Scripture passage.");
     if (new Set(refs).size!==refs.length) error("Remove the duplicate Scripture passage.");
-    if (publish && !day.body.trim()) error("Write a devotional thought.");
     if (publish && !day.reflect.trim()) error("Add a question for Reflect.");
     if (publish && !day.respond.trim()) error("Add an action for Respond.");
     const links = day.links.filter(link=>link.label.trim() || link.url.trim()).map(link=>{

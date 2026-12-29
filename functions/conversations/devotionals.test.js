@@ -157,7 +157,7 @@ test("validates content, safe URLs, post IDs and explicit publication",
       await request({action: "saveDevotional", plan: other}, 400);
       for (const changes of [{id: "One/Two"}, {id: "one--two"},
         {revision: -1}, {revision: "0"}, {days: []}, {days: [day, day]},
-        item({refs: []}), item({refs: ["INVALID.3"]}), item({body: ""}),
+        item({refs: []}), item({refs: ["INVALID.3"]}), item({body: 42}),
         item({refs: ["Romans 1:16", "ROM.1.16"]}),
         item({reflect: ""}), item({respond: ""}),
         item({body: "x".repeat(12001)}), {reply: "Try https://evil.test/"},
@@ -358,6 +358,23 @@ test("READ matches only published posts, while DMs use the latest plan",
     });
 
 const iso = (ms) => new Date(ms).toISOString();
+
+test("days without thoughts can be scheduled and published with all three Rs",
+    async () => {
+      const {change, state, publicList} = fixture();
+      const days = other.days.map((day, i) => ({
+        ...day, body: ["", " \n ", undefined][i],
+      }));
+      const draft = await change({...other, days}, "draft");
+      const due = clock + 1000;
+      await change(draft.plan, "schedule", iso(due));
+      assert.deepEqual((await publicList()).plans, []);
+      state.time = due;
+      const expected = days.map((day) => ({...day, body: ""}));
+      assert.deepEqual((await publicList()).plans[0].days, expected);
+      await change({...other, id: "immediate", days}, "publish");
+      assert.deepEqual((await publicList()).plans[0].days, expected);
+    });
 
 test("Unashamed stays private even with stale routes", async () => {
   const {db, request, publicList, workflow, change} = fixture();

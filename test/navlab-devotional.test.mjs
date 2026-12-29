@@ -144,6 +144,15 @@ test("the public React shell keeps the Bible, archive, three-day plan and pinned
   assert.match(render(passageURL("ROM.1.16")),/Back to Bible/);
 });
 
+test("the reader skips blank thoughts and keeps thoughts supplied on other days",async()=>{
+  const days = seedPlan.days.map((day,i)=>i===0 ? {...day,body:" \n "} : day);
+  const render = await readerFixture([{...seedPlan,days}]);
+  const firstDay = render(planURL(seedPlan.id,1));
+  assert.match(firstDay,/>Read<.*Acts 21:27–22:22.*>Reflect<.*>Respond</s);
+  assert.doesNotMatch(firstDay,/class="dv-copy"/);
+  assert.match(render(planURL(seedPlan.id,2)),/class="dv-copy"/);
+});
+
 const reading = (id,week,part,subtitle) => ({...seedPlan,id,week,part,subtitle});
 const first = reading("opening",1,1,"The courage to speak");
 const second = {...reading("response",1,2,"A faithful response"),

@@ -71,7 +71,7 @@ test("staff can browse plans and copy links, and viewers have no save or publish
   assert.match(html,/href="\/bible\?passage=ACT.21.27-22.22"/);
   assert.match(html,/READ reply.*Linked posts.*Devotional title.*Plan URL slug/s);
   const day = render(fields.DayFields,{plan:next,index:0});
-  assert.match(day,/Devotional thought.*Reflect.*Respond.*Additional links/s);
+  assert.match(day,/Devotional thought \(optional\).*Reflect.*Respond.*Additional links/s);
   assert.match(html,/Publish now.*Schedule….*Save draft/);
   const blank = render(PlanEditor,{catalog:{...catalog,plans:[]}});
   assert.doesNotMatch(blank,/Reader participation|Duplicate|View published plan/);
@@ -120,7 +120,7 @@ test("unfinished days can be saved but publishing requires all three Rs",async()
     return {plan:{...body.plan,revision:1,hasDraft:true,publishedAt:""},currentId:current.id};
   },unexpected);
   assert.equal(draft.currentId,current.id);
-  for (const field of ["title","refs","body","reflect","respond"]) {
+  for (const field of ["title","refs","reflect","respond"]) {
     const day = {...next.days[0],[field]:field==="refs"?[]:" "};
     assert.throws(()=>planSubmission({...next,days:[day]},[],true),error=>{
       assert.equal(error.section,"day-0");
@@ -134,6 +134,20 @@ test("unfinished days can be saved but publishing requires all three Rs",async()
     const links = [{label:"Link",url}];
     assert.throws(()=>planSubmission({...next,days:[{...next.days[0],links}]},[],false),/HTTPS/);
   }
+});
+
+test("a day can go straight from Read to Reflect when scheduling or publishing",async()=>{
+  const plan = {...next,days:next.days.map(day=>({...day,body:""}))};
+  for (const operation of ["schedule","publish"]) {
+    let confirmed = false;
+    await saveDevotional({...form,plan,operation,localTime:"2099-06-07T09:00"},unexpected,()=>{
+      confirmed = true;
+      return false;
+    });
+    assert.ok(confirmed);
+  }
+  const html = render(preview.DevotionalPreview,{plan,index:0,preview:"Central"});
+  assert.match(html,/>Read<.*class="read-ref".*<\/div><h4>Reflect<\/h4>.*>Respond</s);
 });
 
 test("post picker preserves missing historical posts and reserves both published and draft assignments",()=>{

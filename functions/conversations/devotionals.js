@@ -101,8 +101,14 @@ function social(plan, publish) {
 }
 
 function record(id, data) {
-  if (data) return data;
-  return id === seedPlan.id ? {published: seedPlan} : {};
+  if (id !== seedPlan.id) return data || {};
+  // The launch preview was made public before the series was scheduled.
+  // Preserve any edits made against that original copy as a staff-only draft.
+  if (!data) return {draft: {...seedPlan, publishedAt: "", hasDraft: true}};
+  if (data.published?.publishedAt <= "2026-12-29T20:36:20.000Z") {
+    return {...data, published: null, draft: data.draft || data.published};
+  }
+  return data;
 }
 
 function editable({published, draft}) {
@@ -113,8 +119,8 @@ function editable({published, draft}) {
 export async function listDevotionals(db, admin = false) {
   const source = db.collection(collection);
   const {docs} = await (admin ? source : source.select("published")).get();
-  const records = new Map([[seedPlan.id, {published: seedPlan}]]);
-  for (const doc of docs) records.set(doc.id, doc.data());
+  const records = new Map([[seedPlan.id, record(seedPlan.id)]]);
+  for (const doc of docs) records.set(doc.id, record(doc.id, doc.data()));
   const plans = [];
   for (const {published, draft} of records.values()) {
     if (admin) plans.push(editable({published, draft}));
@@ -178,8 +184,8 @@ export async function saveDevotional({db, body, userRef, permissions, uid,
     if ((version?.revision || 0) !== plan.revision) {
       throw new InputError(409, "Plan changed. Refresh and try again.");
     }
-    const current = latest.data() || {planId: seedPlan.id,
-      publishedAt: seedPlan.publishedAt};
+    const current = latest.data() || {planId: "",
+      publishedAt: new Date(0).toISOString()};
     const time = now();
     // Serialize publication order even for concurrent edits in one clock tick.
     const publishedAt = new Date(Math.max(time,
@@ -219,7 +225,7 @@ export async function devotionalWorkflow(db, tx, match) {
   const key = match.direct ? "current" : postKey(match);
   if (!key) return;
   const route = (await tx.get(db.collection(routes).doc(key))).data();
-  const id = !route && match.direct ? seedPlan.id : route?.planId;
+  const id = route?.planId;
   if (typeof id !== "string" || !slug.test(id)) return;
   const doc = await tx.get(db.collection(collection).doc(id));
   const {published} = record(id, doc.data());

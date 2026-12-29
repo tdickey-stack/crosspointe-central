@@ -111,7 +111,7 @@ test("only the public GET bypasses active Keyword Manager access", async () => {
   await request(list, 401, {headers: {authorization: "Bearer guest"}});
   db.rows.set(profile, {...editor, active: false});
   await request(list, 403);
-  assert.equal((await publicList()).currentId, seedPlan.id);
+  assert.deepEqual(await publicList(), {plans: [], currentId: ""});
   db.rows.set(profile, viewer);
   assert.equal((await request(list)).canEdit, false);
   await save(other, true, 403);
@@ -158,13 +158,17 @@ test("drafts, republishing and trusted metadata preserve public history",
     async () => {
       const {request, save, publicList, state} = fixture();
       const initial = await publicList();
-      assert.equal(initial.plans[0].days[0].refs[0], "ACT.21.27-22.22");
+      assert.deepEqual(initial, {plans: [], currentId: ""});
+      const seed = (await request(list)).plans[0];
+      assert.equal(seed.hasDraft, true);
+      assert.equal(seed.publishedAt, "");
+      assert.equal(seed.days[0].refs[0], "ACT.21.27-22.22");
       const seedDraft = await save({...seedPlan, title: "Draft title"}, false);
       assert.equal(seedDraft.plan.hasDraft, true);
       assert.equal(seedDraft.plan.revision, seedPlan.revision + 1);
       const draft = await save({...other, days: [], reply: "", button: "",
         posts: [{...facebook, caption: "forged"}, instagram]}, false);
-      assert.equal(draft.currentId, seedPlan.id);
+      assert.equal(draft.currentId, "");
       assert.deepEqual(draft.plan.posts, [facebook, instagram]);
       assert.deepEqual(draft.plan.publishedPosts, []);
       assert.deepEqual(await publicList(), initial);
@@ -271,7 +275,7 @@ function webhook(db) {
   return {run, event, sent, env, check};
 }
 
-test("READ DMs use the editable seed until publication and respect opt-in",
+test("READ stays silent while plans are drafts and respects opt-in",
     async () => {
       const {db, save} = fixture();
       const {run, event, sent, env, check} = webhook(db);
@@ -284,8 +288,7 @@ test("READ DMs use the editable seed until publication and respect opt-in",
       env.SOCIAL_KEYWORD_REPLIES = "true";
       await run([dm, event(instagram, "24"), event(facebook, "25")]);
       await run(dm);
-      assert.equal(sent.length, 1);
-      await check("dm-9001", seedPlan);
+      assert.equal(sent.length, 0);
       sent.length = 0;
       await save(draft.plan, true);
       await run(event(facebook, "another-id", true));

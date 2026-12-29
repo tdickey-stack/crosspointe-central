@@ -12,6 +12,7 @@ import {
   dominoes,
   focusFor,
   fromAnnual,
+  rescheduleMoves,
 } from '../src/domino/domain.js';
 
 const find = (calendar, id) => calendar.entries.find((e) => e.id === id);
@@ -102,6 +103,58 @@ test('first and consecutive promotions use the nearest previous Domino as their 
   const second = changeEntry(first, { ...find(first, 'second'), kind: 'domino', parentId: '' });
   assert.equal(find(second, 'middle').parentId, 'second');
   assert.equal(find(second, 'early').parentId, 'first');
+});
+
+test('moving a key date across Domino dates updates only its group and linked schedule row', () => {
+  const promoted = changeEntry(SEED, { ...find(SEED, 'identify'), kind: 'domino', parentId: '' });
+  const key = find(promoted, 'owac-conference');
+  const later = { ...key, start: '2027-04-28', title: 'OWAC rescheduled' };
+  assert.deepEqual(
+    rescheduleMoves(promoted, later).map(({ from, to }) => [from.id, to.id]),
+    [['identify', 'camps']],
+  );
+  const moved = changeEntry(promoted, later);
+  assert.deepEqual(find(moved, key.id), { ...later, parentId: 'camps' });
+  assert.deepEqual(
+    moved.entries.filter((e) => e.id !== key.id),
+    promoted.entries.filter((e) => e.id !== key.id),
+  );
+  assert.equal(moved.schedule.find((r) => r.entryId === key.id).start, later.start);
+  assert.deepEqual(
+    moved.schedule.filter((r) => r.entryId !== key.id),
+    promoted.schedule.filter((r) => r.entryId !== key.id),
+  );
+  const earlier = changeEntry(moved, { ...find(moved, key.id), start: '2027-03-21' });
+  assert.equal(find(earlier, key.id).parentId, 'easter');
+  assert.equal(key.start, '2027-04-17');
+});
+
+test('key grouping uses the start day, includes same-day Domino dates and handles year boundaries', () => {
+  const admin = find(SEED, 'find-leaders-cycle-2');
+  for (const [start, parentId] of [
+    ['2026-12-31', 'foundations-cycle-1'],
+    ['2027-03-28', 'easter'],
+    ['2027-03-29', 'camps'],
+    ['2027-12-30', 'christmas'],
+  ]) {
+    const moved = changeEntry(SEED, { ...admin, start });
+    assert.deepEqual(find(moved, admin.id), { ...admin, start, parentId });
+  }
+  const range = find(SEED, 'summer-jam-summer-games');
+  const moved = changeEntry(SEED, { ...range, start: '2027-03-24' });
+  assert.equal(find(moved, range.id).parentId, 'easter');
+  assert.equal(find(moved, range.id).end, range.end);
+});
+
+test('editors can override the suggested group, and title or end-only edits retain that choice', () => {
+  const key = { ...find(SEED, 'owac-conference'), start: '2027-03-24' };
+  const manual = changeEntry(SEED, key, { parentOverride: 'camps' });
+  assert.equal(find(manual, key.id).parentId, 'camps');
+  assert.deepEqual(rescheduleMoves(SEED, key, 'camps'), []);
+  const edited = changeEntry(manual, { ...find(manual, key.id), title: 'OWAC', end: '2027-03-27' });
+  assert.equal(find(edited, key.id).parentId, 'camps');
+  const moved = changeEntry(edited, { ...find(edited, key.id), start: '2027-03-20' });
+  assert.equal(find(moved, key.id).parentId, 'easter');
 });
 
 test('moving Identify earlier and later adjusts its supporting dates and linked schedule', () => {

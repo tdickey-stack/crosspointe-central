@@ -49,13 +49,22 @@ function groupForDate(parents, start) {
   return parents.find((d) => d.start >= start) || parents.at(-1);
 }
 
-// Compare the two timelines, not just the span swept by the moved date.
-// Crossing another Domino can also change which group owns earlier keys.
-export function rescheduleMoves(calendar, item) {
-  if (item.kind !== 'domino' || !item.start) return [];
-  const before = dominoes(calendar);
-  const original = before.find((d) => d.id === item.id);
+// Use the same destinations in the dialog and the saved calendar.
+export function rescheduleMoves(calendar, item, parentOverride = '') {
+  if (!item.start) return [];
+  const original = calendar.entries.find((e) => e.id === item.id);
   if (!original || original.start === item.start) return [];
+  const before = dominoes(calendar);
+  if (['key', 'admin'].includes(original.kind) && ['key', 'admin'].includes(item.kind)) {
+    const from = before.find((d) => d.id === original.parentId);
+    const to = parentOverride
+      ? before.find((d) => d.id === parentOverride)
+      : groupForDate(before, item.start);
+    return to && to.id !== original.parentId ? [{ entry: item, from, to }] : [];
+  }
+  if (original.kind !== 'domino' || item.kind !== 'domino') return [];
+
+  // Crossing another Domino can also change which group owns earlier keys.
   const after = sorted(
     calendar.entries.filter((e) => e.kind === 'domino').map((d) => (d.id === item.id ? item : d)),
   );
@@ -83,7 +92,7 @@ export function demotionParent(calendar, item) {
   return dominoes(calendar).find((d) => d.id !== item.id && d.start > item.start)?.id || '';
 }
 
-export function changeEntry(calendar, item, { remove = false, moveTo = '' } = {}) {
+export function changeEntry(calendar, item, { remove = false, moveTo = '', parentOverride = '' } = {}) {
   const previous = calendar.entries.find((e) => e.id === item.id);
   if (!remove && !item.parentId && previous?.kind === 'domino' && ['key', 'admin'].includes(item.kind)) {
     const parentId = demotionParent(calendar, item);
@@ -93,13 +102,13 @@ export function changeEntry(calendar, item, { remove = false, moveTo = '' } = {}
   const moving = new Map();
   if (!remove) {
     for (const key of promotionKeys(calendar, item)) moving.set(key.id, item.id);
-    for (const { entry, to } of rescheduleMoves(calendar, item)) moving.set(entry.id, to.id);
+    for (const { entry, to } of rescheduleMoves(calendar, item, parentOverride)) moving.set(entry.id, to.id);
   }
   const destination = item.kind === 'domino' ? moveTo : item.parentId;
   const entries = calendar.entries
     .filter((e) => !remove || e.id !== item.id)
     .map((e) => {
-      if (e.id === item.id) return item;
+      if (e.id === item.id) return moving.has(item.id) ? { ...item, parentId: moving.get(item.id) } : item;
       if (moving.has(e.id)) return { ...e, parentId: moving.get(e.id) };
       if (e.parentId === item.id && (remove || item.kind !== 'domino')) {
         return { ...e, parentId: destination };

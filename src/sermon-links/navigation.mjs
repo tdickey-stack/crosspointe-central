@@ -1,3 +1,5 @@
+import {canOpenCentralAdmin, workspacePermission} from "../shared/workspace-access.mjs";
+
 // These are Central's staff routes. Each destination still enforces its own
 // permissions. Never build a URL from a user's profile.
 const groups = [
@@ -6,11 +8,12 @@ const groups = [
     ["Admin", "/admin"],
     ["Studio", "/studio", "studio"],
     ["Promotion Planner", "/planner", "planner"],
-    ["Annual Planner", "/annual-planner", "planner"],
+    ["Annual Planner", "/annual-planner", "annualPlanner"],
     ["Approvals", "/approvals", "approvals"],
     ["Embeds", "/embeds", "embeds"],
     ["Reporting", "/reporting", "reporting"],
     ["Scoreboard", "/scoreboard", "scoreboard"],
+    ["Domino Calendar", "/domino"],
   ]],
   ["Content", [
     ["Homepage", "/admin/hub", "hub"],
@@ -42,18 +45,21 @@ const settingsFallback = new Set(["hub","studio","bulletin","embeds","resources"
   "nextSteps","campaigns","serveNeeds","thisSunday","roomRules","integrations","users"]);
 
 function level(pages, key) {
-  if (Object.hasOwn(pages, key)) return pages[key];
-  if (key === "planner") return level(pages, "studio");
-  if (settingsFallback.has(key)) return pages.settings;
-  return "none";
+  if (!Object.hasOwn(pages, key) && settingsFallback.has(key)) {
+    return workspacePermission(pages, "settings");
+  }
+  return workspacePermission(pages, key);
 }
 
-export function centralNavigation(profile) {
+export function centralNavigation(profile, user) {
   const pages = profile?.pageAccess || {};
   function visible([, href, key]) {
     if (href === "/") return true;
     if (profile?.active !== true) return false;
-    if (!key) return true;
+    if (href === "/admin" || href === "/admin/notifications") {
+      return canOpenCentralAdmin(user, profile);
+    }
+    if (!key || key === "scoreboard" && profile.accountType === "staff") return true;
     const permission = level(pages, key);
     if (key === "users" || key === "wayfinder") return permission === "admin";
     return ["view","propose","edit","approve","admin"].includes(permission);

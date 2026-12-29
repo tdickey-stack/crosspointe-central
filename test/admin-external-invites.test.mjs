@@ -1,3 +1,4 @@
+import * as teamPermissions from "../functions/team-permissions.js";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -88,7 +89,7 @@ test("external invite validation failures return intentional client errors", () 
 
 test("the admin flow accepts outside invitees without opening manager access", () => {
   const adminSource = fs.readFileSync(
-      path.join(projectRoot, "public/admin.js"),
+      path.join(projectRoot, "public/central-team.js"),
       "utf8",
   );
   const backendSource = fs.readFileSync(
@@ -154,6 +155,7 @@ test("an invited external user reaches only their granted workspace overview", (
 test("claiming an invitation writes the correct independent Keyword Manager grant", async () => {
   const backendSource = fs.readFileSync(path.join(projectRoot, "functions/index.js"), "utf8");
   const dependencies = {
+    ...teamPermissions,
     getKeywordManagerPageAccess_,
     createAdminUserManagementError_,
     getFirestoreTimestampMillis_,

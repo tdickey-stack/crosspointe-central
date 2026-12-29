@@ -282,10 +282,19 @@
       externalRoute: true,
     },
     {
+      id: "domino",
+      label: "Domino Calendar",
+      route: "/domino",
+      pageAccessKey: "",
+      summary: "View the Domino Calendar.",
+      collectionPath: "",
+      externalRoute: true,
+    },
+    {
       id: "annual-planner",
       label: "Annual Planner",
       route: "/annual-planner",
-      pageAccessKey: "planner",
+      pageAccessKey: "annualPlanner",
       summary: "Reserve preparation windows, ministry cycles, and protected rest across the year.",
       collectionPath: "",
       status: "Annual planning workspace",
@@ -353,7 +362,7 @@
       navLabel: "Overview",
       route: "/admin/settings",
       pageAccessKey: "settings",
-      pageAccessKeys: ["settings", "roomRules", "users"],
+      pageAccessKeys: ["settings", "roomRules", "users", "pushNotifications"],
       summary: "Sunday Mode, room presentation, and access for your admin team.",
       collectionPath: PUBLISHED_HUB_SUNDAY_SETTINGS_DOC_PATH,
       status: "Preview workflow",
@@ -465,7 +474,7 @@
   };
   var ADMIN_APP_ORDER = [
     "planner", "annual-planner", "studio", "approvals",
-    "sermon-links", "embeds", "reporting", "scoreboard",
+    "sermon-links", "embeds", "reporting", "scoreboard", "domino",
   ];
   var ADMIN_PAGE_HINTS = {
     overview: "Your Admin dashboard",
@@ -491,6 +500,7 @@
     "settings-team": "Invitations and access",
     planner: "Promotions and requests",
     "annual-planner": "Ministry calendar",
+    domino: "Church-wide calendar",
     studio: "Graphics and documents",
     approvals: "Creative reviews",
     "sermon-links": "Keywords and social replies",
@@ -535,6 +545,7 @@
     "settings-rooms": "M4 21h16M6 21V3h12v18M14 12h.5",
     "settings-team": "M12 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM1 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 8M18 15q4 1 4 6",
     planner: "M3 4h18v16H3ZM3 9h18M9 9v11M15 9v7",
+    domino: "M4 5h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM7 3v4M17 3v4M3 10h18M8 14h1m3 0h1m3 0h1M8 17h1m3 0h1",
     "annual-planner": "M4 5h16q1 0 1 1v14q0 1-1 1H4q-1 0-1-1V6q0-1 1-1ZM7 3v4M17 3v4M3 10h18M8 15l3 3 5-5",
     studio: "M3 21l2-10 8-6 6 6-6 8ZM3 21l7-7M13 5l3-3 6 6-3 3M12 12a1.5 1.5 0 1 1-2 2 1.5 1.5 0 1 1 2-2Z",
     approvals: "M21.5 12a9.5 9.5 0 1 1-19 0 9.5 9.5 0 1 1 19 0ZM7.5 12l3.2 3.2 6-6.4",
@@ -566,7 +577,6 @@
     "publish-wayfinder-knowledge": true,
     "save-room-rule": true,
     "publish-room-rules": true,
-    "save-admin-user": true,
     "save-quick-link": true,
     "publish-status-banner": true,
     "publish-quick-links": true,
@@ -598,7 +608,6 @@
     "save-serve-need": "serve-need",
     "save-next-step": "next-step",
     "save-room-rule": "room-rule",
-    "save-admin-user": "admin-user",
   };
   var ADMIN_DIRTY_SCOPE_RESET_ACTIONS = {
     "hub-settings": "reset-hub-settings",
@@ -613,7 +622,6 @@
     "serve-need": "reset-serve-need-form",
     "next-step": "reset-next-step-form",
     "room-rule": "reset-room-rule-form",
-    "admin-user": "reset-admin-user-form",
   };
   var ADMIN_RESET_ACTION_DIRTY_SCOPES = Object.keys(
       ADMIN_DIRTY_SCOPE_RESET_ACTIONS,
@@ -628,7 +636,6 @@
     "edit-serve-need": "serve-need",
     "edit-next-step": "next-step",
     "edit-room-rule": "room-rule",
-    "edit-admin-user": "admin-user",
   };
   var ADMIN_COLLECTION_EDITOR_DIRTY_SCOPES = {
     quickLinks: "quick-link",
@@ -807,6 +814,9 @@
     embeds: "admin",
     studio: "admin",
     planner: "admin",
+    annualPlanner: "admin",
+    pushNotifications: "admin",
+    smsKeywords: "admin",
     keywordManager: "admin",
     approvals: "admin",
     reporting: "admin",
@@ -847,83 +857,6 @@
     "edit",
     "approve",
     "admin",
-  ];
-  var ADMIN_USER_PERMISSION_GROUPS = [
-    {
-      label: "Content",
-      description: "Everyday pages and publishing tools.",
-      keys: [
-        "hub",
-        "events",
-        "bulletin",
-        "embeds",
-        "thisSunday",
-        "quickLinks",
-        "statusBanner",
-        "resources",
-        "campaigns",
-        "nextSteps",
-        "serveNeeds",
-      ],
-    },
-    {
-      label: "Creative",
-      description: "Keyword Manager editors can change social replies and link Reels. SMS creation also requires Integrations Admin.",
-      keys: ["studio", "planner", "keywordManager", "approvals"],
-    },
-    {
-      label: "Reporting",
-      description: "Staff reporting, scoreboards, and access to financial figures.",
-      keys: ["scoreboard", "reporting", "reportingFinance"],
-    },
-    {
-      label: "Operations",
-      description: "Site behavior, integrations, rooms, and Wayfinder.",
-      keys: ["settings", "integrations", "roomRules", "wayfinder"],
-    },
-    {
-      label: "Administration",
-      description: "Approvals and access management.",
-      keys: ["changeRequests", "users", "roles"],
-    },
-  ];
-  var ADMIN_USER_ACCESS_PRESETS = [
-    {
-      id: "viewer",
-      label: "View Only",
-      description: "Can see Central content without changing it.",
-      permission: "view",
-      changeRequests: "none",
-      administration: "none",
-      wayfinder: "view",
-    },
-    {
-      id: "contributor",
-      label: "Contributor",
-      description: "Can prepare changes for someone else to approve.",
-      permission: "propose",
-      changeRequests: "view",
-      administration: "none",
-      wayfinder: "view",
-    },
-    {
-      id: "publisher",
-      label: "Publisher",
-      description: "Can edit and publish content without managing users.",
-      permission: "edit",
-      changeRequests: "approve",
-      administration: "none",
-      wayfinder: "view",
-    },
-    {
-      id: "administrator",
-      label: "Administrator",
-      description: "Full access, including team and permission management.",
-      permission: "admin",
-      changeRequests: "admin",
-      administration: "admin",
-      wayfinder: "admin",
-    },
   ];
   var SUNDAY_MODE_OVERRIDE_OPTIONS = [
     {
@@ -976,7 +909,7 @@
   var adminWhatsNewEscapeHandler = null;
   var adminWhatsNewUnsubscribe = null;
   var hostedWhatsNewConfigPromise = null;
-  var adminUserEditorCloseTimer = null;
+  var teamEditor = null;
   var adminState = {
     bootMode: window.CENTRAL_BOOT_MODE || "public",
     currentPageId: getCurrentAdminPageId_(),
@@ -1237,17 +1170,6 @@
     roomRulesEditingId: "",
     roomRulesError: "",
     roomRulesMessage: "",
-    adminUsersLoaded: false,
-    adminUsersLoading: false,
-    adminUsersSaving: false,
-    adminUsersItems: [],
-    adminUsersDraft: createEmptyAdminUserDraft_(),
-    adminUsersEditingUid: "",
-    adminUsersEditingInviteId: "",
-    adminUsersEditorOpen: false,
-    adminUsersEditorEntering: false,
-    adminUsersError: "",
-    adminUsersMessage: "",
     hubLoaded: false,
     hubLoading: false,
     hubLoadError: "",
@@ -1332,7 +1254,6 @@
     "settings-sunday-controls",
     "settings-room-rule-form",
     "settings-room-rules-list",
-    "settings-admin-users",
     "integrations-google-calendar",
     "integrations-resi",
     "integrations-youversion",
@@ -2737,62 +2658,6 @@
         return;
       }
 
-      if (action === "save-admin-user") {
-        event.preventDefault();
-        saveAdminUser_();
-        return;
-      }
-
-      if (action === "open-admin-user-editor") {
-        event.preventDefault();
-        openAdminUserEditor_();
-        return;
-      }
-
-      if (action === "close-admin-user-editor") {
-        event.preventDefault();
-        closeAdminUserEditor_({
-          skipConfirm:
-            button.getAttribute("data-admin-close-skip-confirm") === "true",
-        });
-        return;
-      }
-
-      if (action === "apply-admin-user-preset") {
-        event.preventDefault();
-        applyAdminUserAccessPreset_(
-            button.getAttribute("data-admin-permission-preset") || "",
-        );
-        return;
-      }
-
-      if (action === "reset-admin-user-form") {
-        event.preventDefault();
-        resetAdminUsersDraft_();
-        adminState.adminUsersEditorOpen = false;
-        adminState.adminUsersEditorEntering = false;
-        renderAdmin_();
-        return;
-      }
-
-      if (action === "edit-admin-user") {
-        event.preventDefault();
-        startEditingAdminUser_(
-            button.getAttribute("data-admin-doc-id") || "",
-            button.getAttribute("data-admin-record-type") || "user",
-        );
-        return;
-      }
-
-      if (action === "delete-admin-user") {
-        event.preventDefault();
-        deleteAdminUser_(
-            button.getAttribute("data-admin-doc-id") || "",
-            button.getAttribute("data-admin-record-type") || "user",
-        );
-        return;
-      }
-
       if (action === "toggle-change-request") {
         event.preventDefault();
         toggleChangeRequestExpanded_(
@@ -2966,7 +2831,6 @@
       "serve-need": "serve-need",
       "next-step": "next-step",
       "room-rule": "room-rule",
-      "admin-user": "admin-user",
     }[fieldPrefix] || "";
   }
 
@@ -3239,6 +3103,7 @@
   }
 
   function hasAdminUnsavedChanges_(scope) {
+    if (!scope && hasPendingAdminUsersChanges_()) return true;
     if (scope) {
       return isAdminDirtyScope_(scope);
     }
@@ -3781,9 +3646,7 @@
     adminState.collectionEditorExiting = "";
     adminState.collectionEditorCloseAfterExit = "";
     adminState.collectionActionsEntering = "";
-    clearAdminUserEditorCloseTimer_();
-    adminState.adminUsersEditorOpen = false;
-    adminState.adminUsersEditorEntering = false;
+    resetAdminUsersState_();
     cancelAdminCollectionEditorExit_();
     clearAdminActionFeedback_();
     adminState.currentPageId = getCurrentAdminPageId_();
@@ -3817,10 +3680,6 @@
       return;
     }
 
-    if (adminState.adminUsersEditorOpen) {
-      event.preventDefault();
-      closeAdminUserEditor_();
-    }
   }
 
   function handleAdminDragStart_(event) {
@@ -5067,8 +4926,7 @@
       field.indexOf("campaign.") !== 0 &&
       field.indexOf("serve-need.") !== 0 &&
       field.indexOf("next-step.") !== 0 &&
-      field.indexOf("room-rule.") !== 0 &&
-      field.indexOf("admin-user.") !== 0) {
+      field.indexOf("room-rule.") !== 0) {
       if (field.indexOf("status-banner.") === 0) {
         updateStatusBannerDraftField_(
             field.replace("status-banner.", ""),
@@ -5147,23 +5005,6 @@
       adminState.roomRulesDraft[roomRuleFieldName] = nextValue;
       adminState.roomRulesError = "";
       adminState.roomRulesMessage = "";
-      return;
-    }
-
-    if (field.indexOf("admin-user.pageAccess.") === 0) {
-      var pageAccessFieldName = field.replace("admin-user.pageAccess.", "");
-      adminState.adminUsersDraft.pageAccess[pageAccessFieldName] = nextValue;
-      adminState.adminUsersError = "";
-      adminState.adminUsersMessage = "";
-      syncAdminUserPermissionPresetState_();
-      return;
-    }
-
-    if (field.indexOf("admin-user.") === 0) {
-      var adminUserFieldName = field.replace("admin-user.", "");
-      adminState.adminUsersDraft[adminUserFieldName] = nextValue;
-      adminState.adminUsersError = "";
-      adminState.adminUsersMessage = "";
       return;
     }
 
@@ -5256,15 +5097,13 @@
     var previousPageId = adminState.currentPageId;
     if (!confirmDiscardAdminChanges_()) return;
     cancelAdminCollectionEditorExit_();
-    clearAdminUserEditorCloseTimer_();
+    resetAdminUsersState_();
     adminState.collectionEditorOpen = "";
     adminState.collectionEditorFocusPending = false;
     adminState.collectionEditorEntering = false;
     adminState.collectionEditorExiting = "";
     adminState.collectionEditorCloseAfterExit = "";
     adminState.collectionActionsEntering = "";
-    adminState.adminUsersEditorOpen = false;
-    adminState.adminUsersEditorEntering = false;
     clearAdminActionFeedback_();
     adminState.currentPageId = nextPage.id;
     adminState.sidebarNavGroup = getAdminSidebarGroupForPageId_(
@@ -5403,7 +5242,6 @@
         "settings-sunday-controls",
         "settings-room-rule-form",
         "settings-room-rules-list",
-        "settings-admin-users",
         "integrations-google-calendar",
         "integrations-resi",
         "integrations-youversion",
@@ -6133,6 +5971,7 @@
     }
 
     if (!adminState.user) {
+      teamEditor = null;
       artworkView = null;
       disposeHomePromotions_();
       keywordWorkflowView = null;
@@ -6181,7 +6020,6 @@
       "<button type=\"button\" class=\"ca-scrim\" tabindex=\"-1\" data-admin-action=\"close-sidebar\" aria-label=\"Close navigation\"></button>",
       renderAdminSidebar_(currentPage, visiblePages),
       renderAdminMain_(currentPage, visiblePages),
-      renderAdminUserEditorModal_(currentPage),
       renderDeleteConfirmModal_(),
       renderBulletinEventEditorModal_(currentPage),
       renderBulletinFrontContentEditorModal_(currentPage),
@@ -6222,7 +6060,7 @@
     syncAdminCollectionEditorFocus_();
     syncAdminCollectionActionsEntrance_();
     syncAdminQuickLinkReveal_();
-    syncAdminUserEditorModal_();
+    syncTeamEditor_();
     syncArtworkEditor_(currentPage);
     syncHomePromotions_(currentPage);
     syncKeywordWorkflows_(currentPage);
@@ -7387,12 +7225,13 @@
     var tabs = renderAdminTabs_(currentPage, visiblePages);
     var title = currentPage.id === "overview" ? "Account access" :
       tabs ? group.label : adminLabel_(currentPage);
+    var heading = currentPage.id === "settings-team" ? currentPage.label : title;
     var crumb = adminPageLink_(getAdminPageById_("overview"), "Dashboard", "ca-crumb") +
       '<span aria-hidden="true">/</span>' + escapeHtml_(title);
     if (tabs) crumb += '<span aria-hidden="true">/</span>' +
       escapeHtml_(ADMIN_TAB_LABELS[currentPage.id] || currentPage.label);
     return '<div class="ca-heading"><nav aria-label="Breadcrumb">' + crumb + '</nav>' +
-      '<h1 tabindex="-1">' + escapeHtml_(title) + '</h1>' +
+      '<h1 tabindex="-1">' + escapeHtml_(heading) + '</h1>' +
       (!tabs && currentPage.id !== "overview" ? '<p>' + escapeHtml_(getAdminPageShortSummary_(currentPage)) + '</p>' : '') +
       tabs + '</div>' + notice;
   }
@@ -12481,7 +12320,7 @@
 
   function renderPushNotificationComposer_() {
     var canSend = isActiveAdminUserRecord_() &&
-      getPageAccessLevel_("settings") === "admin";
+      getPageAccessLevel_("pushNotifications") === "admin";
     var draft = adminState.pushNotificationDraft;
     var isEditing = !!adminState.pushNotificationEditingId;
     var isScheduled = isEditing || draft.delivery === "scheduled";
@@ -12491,7 +12330,7 @@
     return [
       "<div class=\"central-admin-item\">",
       "<div class=\"central-admin-item-header\"><strong>Push notifications</strong>",
-      renderStatusPill_(canSend ? "Settings Admin" : "Restricted",
+      renderStatusPill_(canSend ? "Can send" : "Restricted",
           canSend ? "is-safe" : "is-warn"),
       canSend && Number.isFinite(adminState.pushSubscriberCount) ?
         renderStatusPill_(
@@ -12501,7 +12340,7 @@
       "</div>",
       renderAdminNote_(canSend ?
         "Notify every subscribed device now or schedule a notification for later." :
-        "Settings Admin access is required to send push notifications."),
+        "Push notification access is required to send push notifications."),
       adminState.pushNotificationMessage ?
         "<p class=\"central-admin-note\">" +
           escapeHtml_(adminState.pushNotificationMessage) + "</p>" : "",
@@ -12654,9 +12493,9 @@
   }
 
   function sendPushNotification_() {
-    if (!adminState.user || getPageAccessLevel_("settings") !== "admin") {
+    if (!adminState.user || getPageAccessLevel_("pushNotifications") !== "admin") {
       adminState.pushNotificationError =
-        "Settings Admin access is required to send push notifications.";
+        "Push notification access is required to send push notifications.";
       renderAdmin_();
       return;
     }
@@ -12723,9 +12562,9 @@
   }
 
   function saveScheduledPushNotification_() {
-    if (!adminState.user || getPageAccessLevel_("settings") !== "admin") {
+    if (!adminState.user || getPageAccessLevel_("pushNotifications") !== "admin") {
       adminState.pushNotificationError =
-        "Settings Admin access is required to schedule notifications.";
+        "Push notification access is required to schedule notifications.";
       renderAdmin_();
       return;
     }
@@ -12879,7 +12718,7 @@
   function loadPushNotificationsIfNeeded_() {
     if (adminState.currentPageId !== "settings" ||
       !adminState.user ||
-      getPageAccessLevel_("settings") !== "admin" ||
+      getPageAccessLevel_("pushNotifications") !== "admin" ||
       adminState.pushNotificationsLoaded ||
       adminState.pushNotificationsLoading) {
       return;
@@ -12888,7 +12727,7 @@
   }
 
   function loadPushNotifications_(force) {
-    if (!adminState.user || getPageAccessLevel_("settings") !== "admin") {
+    if (!adminState.user || getPageAccessLevel_("pushNotifications") !== "admin") {
       return Promise.resolve();
     }
     if (adminState.pushNotificationsLoading) return Promise.resolve();
@@ -13044,21 +12883,7 @@
     }
 
     if (pageId === "settings-team") {
-      if (!canManageAdminUsers_()) {
-        return {label: "Restricted", tone: "is-warn"};
-      }
-
-      if (adminState.adminUsersLoading && !adminState.adminUsersLoaded) {
-        return {label: "Loading", tone: "is-live"};
-      }
-
-      var teamCount = Array.isArray(adminState.adminUsersItems) ?
-        adminState.adminUsersItems.length :
-        0;
-      return {
-        label: teamCount + (teamCount === 1 ? " account" : " accounts"),
-        tone: teamCount ? "is-safe" : "is-live",
-      };
+      return {label: "Manage access", tone: "is-safe"};
     }
 
     return {label: "", tone: ""};
@@ -13115,11 +12940,50 @@
     );
   }
 
-  function renderSettingsTeamPagePanel_(currentPage) {
-    return renderSettingsDestinationPagePanel_(
-        currentPage,
-        renderAdminUsersManager_(),
-    );
+  function renderSettingsTeamPagePanel_() {
+    if (!canManageAdminUsers_()) return renderAdminNote_("Team administrator access is required.");
+    return '<div data-team-editor></div>';
+  }
+
+  function syncTeamEditor_() {
+    var slot = appEl.querySelector("[data-team-editor]");
+    if (!slot || !canManageAdminUsers_() || !adminState.user) {
+      teamEditor = null;
+      return;
+    }
+    if (!window.CentralTeam) {
+      slot.textContent = "The team editor could not load. Refresh the page and try again.";
+      return;
+    }
+    var uid = adminState.user.uid;
+    if (!teamEditor || teamEditor.uid !== uid) {
+      function authorize() {
+        if (!adminState.user || adminState.user.uid !== uid ||
+            !isActiveAdminUserRecord_() || !canManageAdminUsers_()) {
+          throw new Error("Team administrator access is required.");
+        }
+      }
+      teamEditor = window.CentralTeam.create({
+        uid: uid,
+        load: async function() {
+          authorize();
+          var result = await callListAdminUsersEndpoint_();
+          authorize();
+          return result;
+        },
+        save: async function(payload) {
+          authorize();
+          var result = await callUpsertAdminUserEndpoint_(payload);
+          if (result.uid === uid && adminState.user && adminState.user.uid === uid) loadAdminUserDoc_();
+          return result;
+        },
+        remove: async function(payload) {
+          authorize();
+          return callDeleteAdminUserEndpoint_(payload);
+        },
+      });
+    }
+    slot.replaceWith(teamEditor.element);
   }
 
   function renderSettingsSundayEditor_() {
@@ -15303,547 +15167,6 @@
       "</button>",
       "</div>",
     ].join("");
-  }
-
-  function renderAdminUsersManager_() {
-    if (!canManageAdminUsers_()) {
-      return renderCollapsibleAdminSection_({
-        id: "settings-admin-users",
-        title: "Admin Users",
-        collapsible: false,
-        pillHtml: renderStatusPill_("Restricted", "is-warn"),
-        bodyHtml: renderAdminNote_(
-            "Only users with admin-level access to the Users section can add people or change permission levels.",
-        ),
-      });
-    }
-
-    return renderCollapsibleAdminSection_({
-      id: "settings-admin-users",
-      title: "Team Members",
-      collapsible: false,
-      pillHtml: renderStatusPill_(
-          String(adminState.adminUsersItems.length),
-          "is-safe",
-      ),
-      bodyHtml: [
-      "<div class=\"central-admin-team-toolbar\">",
-      "<p>Invite people, review pending access, and adjust permissions.</p>",
-      "<button type=\"button\" class=\"central-admin-link-button is-primary\" data-admin-action=\"open-admin-user-editor\"",
-      adminState.adminUsersSaving ? " disabled" : "",
-      "><span aria-hidden=\"true\">+</span> Add Team Member</button>",
-      "</div>",
-      adminState.adminUsersMessage ?
-        renderAdminNote_(adminState.adminUsersMessage) :
-        "",
-      adminState.adminUsersError ?
-        "<p class=\"central-admin-note\">" +
-        escapeHtml_(adminState.adminUsersError) +
-        "</p>" :
-        "",
-      renderAdminUsersList_(),
-      ].join(""),
-    });
-  }
-
-  function renderAdminUsersList_() {
-    if (adminState.adminUsersLoading && !adminState.adminUsersLoaded) {
-      return [
-        "<div class=\"central-admin-team-empty\">",
-        "<strong>Loading your team…</strong>",
-        "<p>Reading current accounts and pending invitations.</p>",
-        "</div>",
-      ].join("");
-    }
-
-    if (!adminState.adminUsersItems.length) {
-      return [
-        "<div class=\"central-admin-team-empty\">",
-        "<strong>No team members yet</strong>",
-        "<p>Add someone to send their first Central Admin invitation.</p>",
-        "</div>",
-      ].join("");
-    }
-
-    return [
-      "<div class=\"central-admin-team-list\">",
-      adminState.adminUsersItems.map(function(userItem) {
-      var isCurrentAdminUser = !!(
-        adminState.user &&
-        userItem.recordType !== "invite" &&
-        userItem.uid === adminState.user.uid
-      );
-      var statusLabel = userItem.recordType === "invite" ?
-        "Invite Pending" :
-        (userItem.active ? "Active" : "Inactive");
-      var preset = getAdminUserAccessPreset_(userItem.pageAccess);
-      var destinationCount = getAdminUserAccessibleDestinationCount_(
-          userItem.pageAccess,
-      );
-
-      return [
-        "<article class=\"central-admin-team-member\">",
-        renderAdminUserAvatar_(userItem),
-        "<div class=\"central-admin-team-member-copy\">",
-        "<div class=\"central-admin-team-member-heading\">",
-        "<div>",
-        "<strong>", escapeHtml_(
-            userItem.displayName ||
-            userItem.email ||
-            userItem.uid ||
-            "Unnamed team member",
-        ), "</strong>",
-        "<p>", escapeHtml_(userItem.email || userItem.uid || ""), "</p>",
-        "</div>",
-        "<div class=\"central-admin-badges\">",
-        renderStatusPill_(
-            statusLabel,
-            userItem.recordType === "invite" || !userItem.active ?
-              "is-warn" :
-              "is-safe",
-        ),
-        isCurrentAdminUser ?
-          renderStatusPill_("You", "is-live") :
-          "",
-        "</div>",
-        "</div>",
-        "<p class=\"central-admin-team-access-summary\">",
-        "<strong>", escapeHtml_(preset ? preset.label : "Custom access"), "</strong>",
-        "<span>",
-        escapeHtml_(
-            destinationCount + (destinationCount === 1 ?
-              " destination" :
-              " destinations"),
-        ),
-        "</span>",
-        userItem.recordType === "invite" && userItem.inviteExpiresAt ?
-          "<span>Expires " +
-            escapeHtml_(formatAdminTimestamp_(userItem.inviteExpiresAt)) +
-          "</span>" :
-          "",
-        "</p>",
-        "</div>",
-        "<div class=\"central-admin-team-member-actions\">",
-        "<button type=\"button\" class=\"central-admin-link-button is-secondary\" data-admin-action=\"edit-admin-user\" data-admin-doc-id=\"",
-        escapeAttr_(userItem.recordType === "invite" ? userItem.inviteId : userItem.uid),
-        "\" data-admin-record-type=\"",
-        escapeAttr_(userItem.recordType || "user"),
-        "\"",
-        adminState.adminUsersSaving ? " disabled" : "",
-        ">",
-        escapeHtml_(userItem.recordType === "invite" ?
-          "Edit / Resend" :
-          "Edit"),
-        "</button>",
-        "</div>",
-        "</article>",
-      ].join("");
-      }).join(""),
-      "</div>",
-    ].join("");
-  }
-
-  function renderAdminUserAvatar_(userItem) {
-    var label = String(
-        userItem &&
-        (userItem.displayName || userItem.email || userItem.uid) ||
-        "Team member",
-    ).trim();
-    var initials = label.split(/\s+/)
-        .slice(0, 2)
-        .map(function(part) {
-          return part.charAt(0);
-        })
-        .join("")
-        .toUpperCase() || "CP";
-
-    if (userItem && userItem.photoUrl) {
-      return [
-        "<div class=\"central-admin-team-avatar\">",
-        "<img src=\"", escapeAttr_(userItem.photoUrl),
-        "\" alt=\"\" referrerpolicy=\"no-referrer\">",
-        "</div>",
-      ].join("");
-    }
-
-    return [
-      "<div class=\"central-admin-team-avatar\" aria-hidden=\"true\">",
-      escapeHtml_(initials),
-      "</div>",
-    ].join("");
-  }
-
-  function renderAdminUserEditorModal_(currentPage) {
-    if (!currentPage ||
-      currentPage.id !== "settings-team" ||
-      !adminState.adminUsersEditorOpen ||
-      !canManageAdminUsers_()) {
-      return "";
-    }
-
-    var isEditingCurrentAdminUser = !!(
-      adminState.user &&
-      adminState.adminUsersEditingUid &&
-      adminState.user.uid === adminState.adminUsersEditingUid
-    );
-    var isEditing = !!(
-      adminState.adminUsersEditingUid ||
-      adminState.adminUsersEditingInviteId
-    );
-    var currentPreset = getAdminUserAccessPreset_(
-        adminState.adminUsersDraft.pageAccess,
-    );
-    var hasAnyDraftAccess = hasAnyAdminUserPageAccess_(
-        adminState.adminUsersDraft.pageAccess,
-    );
-    var modalTitle = adminState.adminUsersEditingInviteId ?
-      "Edit Pending Invite" :
-      (adminState.adminUsersEditingUid ?
-        "Edit Team Member" :
-        "Add Team Member");
-
-    return [
-      "<div class=\"central-admin-modal central-admin-team-modal",
-      adminState.adminUsersEditorEntering ? "" : " is-visible",
-      "\" role=\"presentation\" data-admin-user-editor-modal>",
-      "<button type=\"button\" class=\"central-admin-modal-scrim\" data-admin-action=\"close-admin-user-editor\" aria-label=\"Close team member editor\"",
-      adminState.adminUsersSaving ? " disabled" : "",
-      "></button>",
-      "<div class=\"central-admin-modal-dialog\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"central-admin-team-modal-title\">",
-      "<div class=\"central-admin-modal-copy\">",
-      "<span class=\"central-admin-kicker\">",
-      isEditing ? "Team Access" : "New Invitation",
-      "</span>",
-      "<h3 id=\"central-admin-team-modal-title\">",
-      escapeHtml_(modalTitle),
-      "</h3>",
-      "<p>",
-      isEditing ?
-        "Update this person's account and access." :
-        "Choose a starting access level, then customize anything that needs to be different.",
-      "</p>",
-      "</div>",
-      "<div class=\"central-admin-team-modal-fields\">",
-      adminState.adminUsersMessage ?
-        renderAdminNote_(adminState.adminUsersMessage) :
-        "",
-      adminState.adminUsersError ?
-        "<p class=\"central-admin-note central-admin-team-modal-error\">" +
-          escapeHtml_(adminState.adminUsersError) +
-        "</p>" :
-        "",
-      "<div class=\"central-admin-form-grid\">",
-      renderAdminInputField_({
-        label: "Display Name",
-        field: "admin-user.displayName",
-        value: adminState.adminUsersDraft.displayName,
-        placeholder: "CrossPointe Team Member",
-        maxLength: 120,
-      }),
-      renderAdminInputField_({
-        label: "Email",
-        field: "admin-user.email",
-        value: adminState.adminUsersDraft.email,
-        placeholder: "name@example.com",
-        maxLength: 160,
-      }),
-      "</div>",
-      "<p class=\"central-admin-note\">",
-      "Outside email addresses are supported. The recipient must confirm the invitation ",
-      "using a Google account with this exact email address.",
-      "</p>",
-      renderAdminInputField_({
-        label: "Scoreboard ministries",
-        field: "admin-user.scoreboardMinistries",
-        value: adminState.adminUsersDraft.scoreboardMinistries || "",
-        placeholder: "Worship, Groups",
-      }),
-      "<small>With Scoreboard Edit access, this person can feature measures from these ministries.</small>",
-      "<label class=\"central-admin-team-status\">",
-      "<input type=\"checkbox\" data-admin-field=\"admin-user.active\"",
-      adminState.adminUsersDraft.active ? " checked" : "",
-      adminState.adminUsersSaving ? " disabled" : "",
-      ">",
-      "<span><strong>Active account</strong>",
-      "<small>Inactive accounts cannot open the admin dashboard.</small></span>",
-      "</label>",
-      "<section class=\"central-admin-permission-presets\">",
-      "<div class=\"central-admin-permission-section-heading\">",
-      "<div><strong>Access Level</strong>",
-      "<p>Choose the closest match. You can fine-tune it below.</p></div>",
-      "<span class=\"central-admin-pill ",
-      hasAnyDraftAccess ? "is-live" : "is-warn",
-      " central-admin-permission-custom-status\"",
-      currentPreset ? " hidden" : "",
-      ">",
-      hasAnyDraftAccess ? "Custom access" : "Choose access",
-      "</span>",
-      "</div>",
-      "<div class=\"central-admin-permission-preset-grid\">",
-      ADMIN_USER_ACCESS_PRESETS.map(function(preset) {
-        var isSelected = !!(currentPreset && currentPreset.id === preset.id);
-        return [
-          "<button type=\"button\" class=\"central-admin-permission-preset",
-          isSelected ? " is-selected" : "",
-          "\" data-admin-action=\"apply-admin-user-preset\" data-admin-permission-preset=\"",
-          escapeAttr_(preset.id), "\"",
-          " aria-pressed=\"", isSelected ? "true" : "false", "\"",
-          adminState.adminUsersSaving ? " disabled" : "",
-          ">",
-          "<strong>", escapeHtml_(preset.label), "</strong>",
-          "<span>", escapeHtml_(preset.description), "</span>",
-          "</button>",
-        ].join("");
-      }).join(""),
-      "</div>",
-      "</section>",
-      "<details class=\"central-admin-permission-customizer\">",
-      "<summary>",
-      "<span><strong>Customize access</strong>",
-      "<small>Set individual destinations and workflows</small></span>",
-      "<span class=\"central-admin-permission-customizer-chevron\" aria-hidden=\"true\"></span>",
-      "</summary>",
-      "<div class=\"central-admin-permission-groups\">",
-      ADMIN_USER_PERMISSION_GROUPS.map(function(group) {
-        return renderAdminUserPermissionGroup_(group);
-      }).join(""),
-      "</div>",
-      "</details>",
-      "</div>",
-      "<div class=\"central-admin-action-row central-admin-modal-actions\">",
-      isEditing ? [
-        "<button type=\"button\" class=\"central-admin-link-button is-secondary central-admin-team-delete\" data-admin-action=\"delete-admin-user\" data-admin-doc-id=\"",
-        escapeAttr_(
-            adminState.adminUsersEditingInviteId ||
-            adminState.adminUsersEditingUid,
-        ),
-        "\" data-admin-record-type=\"",
-        escapeAttr_(
-            adminState.adminUsersEditingInviteId ?
-              "invite" :
-              "user",
-        ),
-        "\"",
-        adminState.adminUsersSaving || isEditingCurrentAdminUser ?
-          " disabled" :
-          "",
-        ">",
-        escapeHtml_(
-            adminState.adminUsersEditingInviteId ?
-              "Delete Invite" :
-              "Remove Access",
-        ),
-        "</button>",
-      ].join("") : "",
-      "<button type=\"button\" class=\"central-admin-link-button is-secondary\" data-admin-action=\"close-admin-user-editor\"",
-      " data-admin-close-skip-confirm=\"true\"",
-      adminState.adminUsersSaving ? " disabled" : "",
-      ">Cancel</button>",
-      "<button type=\"button\" class=\"central-admin-link-button is-primary\" data-admin-action=\"save-admin-user\"",
-      adminState.adminUsersSaving ? " disabled" : "",
-      ">",
-      adminState.adminUsersSaving ?
-        escapeHtml_(getAdminUserSaveBusyLabel_()) :
-        escapeHtml_(getAdminUserSaveButtonLabel_()),
-      "</button>",
-      "</div>",
-      "</div>",
-      "</div>",
-    ].join("");
-  }
-
-  function renderAdminUserPermissionGroup_(group) {
-    var configByKey = {};
-    getManagedAdminPageConfigs_().forEach(function(pageConfig) {
-      configByKey[pageConfig.key] = pageConfig;
-    });
-
-    return [
-      "<section class=\"central-admin-permission-group\">",
-      "<div class=\"central-admin-permission-group-heading\">",
-      "<strong>", escapeHtml_(group.label), "</strong>",
-      "<p>", escapeHtml_(group.description), "</p>",
-      "</div>",
-      "<div class=\"central-admin-permission-rows\">",
-      group.keys.map(function(pageAccessKey) {
-        var pageConfig = configByKey[pageAccessKey] || {
-          key: pageAccessKey,
-          label: pageAccessKey,
-        };
-        var permissionOptions = pageAccessKey === "wayfinder" ?
-          ["none", "view", "admin"] :
-          ADMIN_PERMISSION_OPTIONS;
-        var selectedPermission = getAdminUserDraftPermissionValue_(pageAccessKey);
-        if (pageAccessKey === "keywordManager") {
-          permissionOptions = ["none", "view", "edit"];
-          selectedPermission = getKeywordManagerPermissionOption_(selectedPermission);
-        }
-
-        return [
-          "<label class=\"central-admin-permission-row\">",
-          "<span>", escapeHtml_(pageConfig.label), "</span>",
-          "<select data-admin-field=\"admin-user.pageAccess.",
-          escapeAttr_(pageAccessKey), "\"",
-          adminState.adminUsersSaving ? " disabled" : "",
-          ">",
-          permissionOptions.map(function(permission) {
-            var label = pageAccessKey === "wayfinder" &&
-              permission === "view" ?
-              "User" :
-              (PERMISSION_LABELS[permission] || permission);
-            return [
-              "<option value=\"", escapeAttr_(permission), "\"",
-              selectedPermission === permission ? " selected" : "",
-              ">",
-              escapeHtml_(label),
-              "</option>",
-            ].join("");
-          }).join(""),
-          "</select>",
-          "</label>",
-        ].join("");
-      }).join(""),
-      "</div>",
-      "</section>",
-    ].join("");
-  }
-
-  function openAdminUserEditor_() {
-    if (!canManageAdminUsers_() || adminState.adminUsersSaving) {
-      return;
-    }
-
-    clearAdminUserEditorCloseTimer_();
-    clearAdminActionFeedback_();
-    clearAdminDirtyScope_("admin-user");
-    resetAdminUsersDraft_();
-    adminState.adminUsersEditorOpen = true;
-    adminState.adminUsersEditorEntering = true;
-    renderAdmin_();
-  }
-
-  function closeAdminUserEditor_(options) {
-    var config = options || {};
-    if (!adminState.adminUsersEditorOpen || adminState.adminUsersSaving) {
-      return;
-    }
-
-    if (!config.skipConfirm &&
-      !confirmDiscardAdminChanges_("admin-user")) {
-      return;
-    }
-
-    clearAdminUserEditorCloseTimer_();
-    clearAdminDirtyScope_("admin-user");
-    var modalEl = appEl && appEl.querySelector(
-        "[data-admin-user-editor-modal]",
-    );
-
-    if (!modalEl) {
-      finishClosingAdminUserEditor_();
-      return;
-    }
-
-    modalEl.classList.remove("is-visible");
-    modalEl.classList.add("is-closing");
-    adminUserEditorCloseTimer = window.setTimeout(function() {
-      adminUserEditorCloseTimer = null;
-      finishClosingAdminUserEditor_();
-    }, 720);
-  }
-
-  function finishClosingAdminUserEditor_() {
-    adminState.adminUsersEditorOpen = false;
-    adminState.adminUsersEditorEntering = false;
-    resetAdminUsersDraft_();
-    renderAdmin_();
-  }
-
-  function clearAdminUserEditorCloseTimer_() {
-    if (!adminUserEditorCloseTimer) {
-      return;
-    }
-
-    window.clearTimeout(adminUserEditorCloseTimer);
-    adminUserEditorCloseTimer = null;
-  }
-
-  function syncAdminUserEditorModal_() {
-    if (!appEl ||
-      !adminState.adminUsersEditorOpen ||
-      !adminState.adminUsersEditorEntering) {
-      return;
-    }
-
-    var modalEl = appEl.querySelector("[data-admin-user-editor-modal]");
-    if (!modalEl) {
-      return;
-    }
-
-    window.requestAnimationFrame(function() {
-      if (!modalEl.isConnected || !adminState.adminUsersEditorOpen) {
-        return;
-      }
-
-      modalEl.classList.add("is-visible");
-      adminState.adminUsersEditorEntering = false;
-      var firstField = modalEl.querySelector(
-          '[data-admin-field="admin-user.displayName"]',
-      );
-      if (firstField && typeof firstField.focus === "function") {
-        firstField.focus({preventScroll: true});
-      }
-    });
-  }
-
-  function applyAdminUserAccessPreset_(presetId) {
-    var preset = getAdminUserAccessPresetById_(presetId);
-    if (!preset || adminState.adminUsersSaving) {
-      return;
-    }
-
-    markAdminDirtyScope_("admin-user");
-    adminState.adminUsersDraft.pageAccess =
-      createAdminUserPresetPageAccess_(preset.id);
-    adminState.adminUsersError = "";
-    adminState.adminUsersMessage = "";
-    renderAdmin_();
-  }
-
-  function syncAdminUserPermissionPresetState_() {
-    if (!appEl || !adminState.adminUsersEditorOpen) {
-      return;
-    }
-
-    var currentPreset = getAdminUserAccessPreset_(
-        adminState.adminUsersDraft.pageAccess,
-    );
-    Array.prototype.forEach.call(
-        appEl.querySelectorAll("[data-admin-permission-preset]"),
-        function(buttonEl) {
-          var isSelected = !!(
-            currentPreset &&
-            buttonEl.getAttribute("data-admin-permission-preset") ===
-              currentPreset.id
-          );
-          buttonEl.classList.toggle("is-selected", isSelected);
-          buttonEl.setAttribute("aria-pressed", isSelected ? "true" : "false");
-        },
-    );
-    var customStatusEl = appEl.querySelector(
-        ".central-admin-permission-custom-status",
-    );
-    if (customStatusEl) {
-      var hasAnyAccess = hasAnyAdminUserPageAccess_(
-          adminState.adminUsersDraft.pageAccess,
-      );
-      customStatusEl.hidden = !!currentPreset;
-      customStatusEl.textContent = hasAnyAccess ?
-        "Custom access" :
-        "Choose access";
-      customStatusEl.classList.toggle("is-live", hasAnyAccess);
-      customStatusEl.classList.toggle("is-warn", !hasAnyAccess);
-    }
   }
 
   function renderCollapsibleAdminSection_(config) {
@@ -18113,7 +17436,7 @@
 
   function renderChangeRequestListItem_(item) {
     var isPending = item.status === "pending";
-    var canReview = canReviewChangeRequests_();
+    var canReview = canReviewChangeRequests_(item.section);
     var isExpanded = adminState.changeRequestsExpandedId === item.id;
 
     return [
@@ -19536,6 +18859,7 @@
       return;
     }
 
+    if (adminState.currentPageId === "settings-team") return;
     if (isSettingsDataPageId_(adminState.currentPageId)) {
       loadSettingsIfNeeded_();
       return;
@@ -19798,6 +19122,8 @@
     if (!adminFirestore || !isActiveAdminUserRecord_()) {
       return;
     }
+    if (adminState.currentPageId === "settings" &&
+      getPageAccessLevel_("roomRules") === "none") return;
 
     if (adminState.settingsLoaded || adminState.settingsLoading) {
       return;
@@ -20038,10 +19364,6 @@
     adminState.settingsLoading = true;
     adminState.roomRulesLoading = true;
     adminState.roomRulesLoaded = false;
-    if (canManageAdminUsers_()) {
-      adminState.adminUsersLoading = true;
-      adminState.adminUsersLoaded = false;
-    }
     adminState.settingsLoadError = "";
     renderAdmin_();
 
@@ -20126,16 +19448,6 @@
                   adminState.settingsSundayMessage = String(nextMessage).trim();
                 }
 
-                if (canManageAdminUsers_()) {
-                  loadAdminUsers_(
-                      nextMessage && typeof nextMessage === "object" ?
-                        nextMessage.users :
-                        "",
-                  );
-                } else {
-                  resetAdminUsersState_();
-                }
-
                 renderAdmin_();
               });
         })
@@ -20144,7 +19456,6 @@
           adminState.settingsLoaded = true;
           adminState.roomRulesLoading = false;
           adminState.roomRulesLoaded = true;
-          adminState.adminUsersLoading = false;
           adminState.settingsLoadError = error && error.message ?
             error.message :
             "Unable to load the current settings.";
@@ -20507,7 +19818,7 @@
 
     if (
       !Object.prototype.hasOwnProperty.call(pageAccess, "hub") &&
-      sundayPermission !== "none"
+      Object.prototype.hasOwnProperty.call(pageAccess, "sundaySettings")
     ) {
       return sundayPermission;
     }
@@ -22396,17 +21707,6 @@
     };
   }
 
-  function createEmptyAdminUserDraft_() {
-    return {
-      inviteId: "",
-      uid: "",
-      email: "",
-      displayName: "",
-      active: true,
-      pageAccess: createAdminUserDraftPageAccess_("none"),
-    };
-  }
-
   function createEmptySundayDraft_() {
     return {
       date_override_enabled: false,
@@ -22458,14 +21758,6 @@
     adminState.roomRulesEditingId = "";
     adminState.roomRulesError = "";
     adminState.roomRulesMessage = "";
-  }
-
-  function resetAdminUsersDraft_() {
-    adminState.adminUsersDraft = createEmptyAdminUserDraft_();
-    adminState.adminUsersEditingUid = "";
-    adminState.adminUsersEditingInviteId = "";
-    adminState.adminUsersError = "";
-    adminState.adminUsersMessage = "";
   }
 
   function resetHubState_() {
@@ -22563,18 +21855,7 @@
   }
 
   function resetAdminUsersState_() {
-    clearAdminUserEditorCloseTimer_();
-    adminState.adminUsersLoaded = false;
-    adminState.adminUsersLoading = false;
-    adminState.adminUsersSaving = false;
-    adminState.adminUsersItems = [];
-    adminState.adminUsersDraft = createEmptyAdminUserDraft_();
-    adminState.adminUsersEditingUid = "";
-    adminState.adminUsersEditingInviteId = "";
-    adminState.adminUsersEditorOpen = false;
-    adminState.adminUsersEditorEntering = false;
-    adminState.adminUsersError = "";
-    adminState.adminUsersMessage = "";
+    teamEditor = null;
   }
 
   function updateHubSettingsDraftField_(fieldName, nextValue) {
@@ -27412,7 +26693,6 @@
       !hasPendingRoomRulesChanges_() &&
       !hasPendingAdminUsersChanges_()) {
       adminState.settingsLoaded = false;
-      adminState.adminUsersLoaded = false;
     }
 
     if (pageId === "wayfinder" && previousPageId !== "wayfinder") {
@@ -27474,9 +26754,7 @@
   }
 
   function hasPendingAdminUsersChanges_() {
-    return !!adminState.adminUsersEditingUid ||
-      !!adminState.adminUsersEditingInviteId ||
-      hasAdminUserDraftContent_(adminState.adminUsersDraft);
+    return !!teamEditor && teamEditor.dirty();
   }
 
   function hasPendingStatusBannerChanges_() {
@@ -29219,6 +28497,7 @@
     var requestItem = adminState.changeRequestsItems.find(function(item) {
       return item.id === requestId;
     });
+    if (!requestItem || !canReviewChangeRequests_(requestItem.section)) return;
     var summary = requestItem && requestItem.summary ?
       requestItem.summary :
       "this change request";
@@ -29349,105 +28628,6 @@
     });
   }
 
-  function createAdminUserDraftPageAccess_(defaultPermission) {
-    var permission = normalizeAdminPermissionValue_(defaultPermission);
-    var nextPageAccess = {};
-
-    getManagedAdminPageConfigs_().forEach(function(pageConfig) {
-      nextPageAccess[pageConfig.key] = permission;
-    });
-
-    return nextPageAccess;
-  }
-
-  function getManagedAdminPageConfigs_() {
-    return [
-      {key: "hub", label: "Hub"},
-      {key: "bulletin", label: "Print Mode"},
-      {key: "studio", label: "Studio"},
-      {key: "planner", label: "Promotion Planner"},
-      {key: "keywordManager", label: "Keyword Manager"},
-      {key: "approvals", label: "Central Approvals"},
-      {key: "reporting", label: "Central Reporting"},
-      {key: "scoreboard", label: "Central Scoreboard"},
-      {key: "reportingFinance", label: "Reporting stewardship"},
-      {key: "settings", label: "Settings"},
-      {key: "integrations", label: "Integrations"},
-      {key: "wayfinder", label: "Wayfinder"},
-      {key: "thisSunday", label: "Sunday"},
-      {key: "quickLinks", label: "Quick Links"},
-      {key: "statusBanner", label: "Status Banner"},
-      {key: "resources", label: "Resources"},
-      {key: "campaigns", label: "Campaigns"},
-      {key: "nextSteps", label: "Next Steps"},
-      {key: "serveNeeds", label: "Serve Needs"},
-      {key: "events", label: "Events"},
-      {key: "roomRules", label: "Room Rules"},
-      {key: "changeRequests", label: "Change Requests"},
-      {key: "users", label: "Admin Users"},
-      {key: "roles", label: "Roles"},
-    ];
-  }
-
-  function getAdminUserAccessPresetById_(presetId) {
-    var normalizedId = String(presetId || "").trim();
-    return ADMIN_USER_ACCESS_PRESETS.find(function(preset) {
-      return preset.id === normalizedId;
-    }) || null;
-  }
-
-  function createAdminUserPresetPageAccess_(presetId) {
-    var preset = getAdminUserAccessPresetById_(presetId);
-    var nextPageAccess = createAdminUserDraftPageAccess_("none");
-    if (!preset) {
-      return nextPageAccess;
-    }
-
-    getManagedAdminPageConfigs_().forEach(function(pageConfig) {
-      var key = pageConfig.key;
-      if (key === "reportingFinance") return;
-      if (key === "users" || key === "roles") {
-        nextPageAccess[key] = preset.administration;
-        return;
-      }
-
-      if (key === "changeRequests") {
-        nextPageAccess[key] = preset.changeRequests;
-        return;
-      }
-
-      if (key === "wayfinder") {
-        nextPageAccess[key] = preset.wayfinder;
-        return;
-      }
-
-      nextPageAccess[key] = preset.permission;
-    });
-
-    return normalizeAdminUserPageAccess_(nextPageAccess);
-  }
-
-  function getAdminUserAccessPreset_(pageAccess) {
-    var normalizedPageAccess = normalizeAdminUserPageAccess_(pageAccess);
-    normalizedPageAccess.keywordManager = getKeywordManagerPermissionOption_(
-        normalizedPageAccess.keywordManager,
-    );
-    return ADMIN_USER_ACCESS_PRESETS.find(function(preset) {
-      var presetPageAccess = createAdminUserPresetPageAccess_(preset.id);
-      presetPageAccess.keywordManager = getKeywordManagerPermissionOption_(
-          presetPageAccess.keywordManager,
-      );
-      return areAdminValuesEqual_(normalizedPageAccess, presetPageAccess);
-    }) || null;
-  }
-
-  function getAdminUserAccessibleDestinationCount_(pageAccess) {
-    var normalizedPageAccess = normalizeAdminUserPageAccess_(pageAccess);
-    return getManagedAdminPageConfigs_().filter(function(pageConfig) {
-      return normalizedPageAccess[pageConfig.key] !== "none";
-    }).length;
-  }
-
   function getAdminUserPageAccessLevel_(pageAccess, pageAccessKey) {
     var source = pageAccess || {};
 
@@ -29495,398 +28675,6 @@
     }
 
     return permission === "propose" ? "view" : permission;
-  }
-
-  function normalizeAdminUserPageAccess_(pageAccess) {
-    var nextPageAccess = createAdminUserDraftPageAccess_("none");
-    var source = pageAccess && typeof pageAccess === "object" ?
-      pageAccess :
-      {};
-
-    Object.keys(source).forEach(function(key) {
-      nextPageAccess[key] = normalizeAdminPermissionValue_(source[key]);
-    });
-
-    if (!Object.prototype.hasOwnProperty.call(source, "integrations")) {
-      nextPageAccess.integrations = normalizeAdminPermissionValue_(
-          source.settings,
-      );
-    }
-
-    if (!Object.prototype.hasOwnProperty.call(source, "bulletin")) {
-      nextPageAccess.bulletin = normalizeAdminPermissionValue_(
-          source.settings,
-      );
-    }
-
-    if (!Object.prototype.hasOwnProperty.call(source, "studio")) {
-      nextPageAccess.studio = normalizeAdminPermissionValue_(
-          source.settings,
-      );
-    }
-
-    if (!Object.prototype.hasOwnProperty.call(source, "planner")) {
-      nextPageAccess.planner = normalizeAdminPermissionValue_(
-          Object.prototype.hasOwnProperty.call(source, "studio") ?
-            source.studio :
-            source.settings,
-      );
-    }
-
-    nextPageAccess.keywordManager = getAdminUserPageAccessLevel_(
-        source, "keywordManager",
-    );
-
-    return nextPageAccess;
-  }
-
-  function normalizeAdminUserItem_(item) {
-    var source = item || {};
-
-    return {
-      recordType: String(source.recordType || "user").trim() || "user",
-      inviteId: String(source.inviteId || "").trim(),
-      uid: String(source.uid || "").trim(),
-      email: String(source.email || "").trim().toLowerCase(),
-      displayName: String(source.displayName || "").trim(),
-      photoUrl: String(source.photoUrl || "").trim(),
-      active: source.active === true,
-      roleIds: Array.isArray(source.roleIds) ? source.roleIds.slice() : [],
-      pageAccess: normalizeAdminUserPageAccess_(source.pageAccess),
-      scoreboardMinistries: Array.isArray(source.scoreboardMinistries) ? source.scoreboardMinistries : [],
-      inviteStatus: String(source.inviteStatus || "").trim().toLowerCase(),
-      inviteExpiresAt: String(source.inviteExpiresAt || "").trim(),
-      inviteSentAt: String(source.inviteSentAt || "").trim(),
-    };
-  }
-
-  function sortAdminUsersItems_(items) {
-    return (Array.isArray(items) ? items.slice() : [])
-        .sort(function(leftItem, rightItem) {
-          var leftLabel = String(
-              leftItem && (leftItem.displayName || leftItem.email || leftItem.uid) || "",
-          ).toLowerCase();
-          var rightLabel = String(
-              rightItem && (rightItem.displayName || rightItem.email || rightItem.uid) || "",
-          ).toLowerCase();
-
-          return leftLabel.localeCompare(rightLabel);
-        });
-  }
-
-  function getAdminUserPermissionValue_(userItem, pageAccessKey) {
-    return getAdminUserPageAccessLevel_(
-        userItem && userItem.pageAccess,
-        pageAccessKey,
-    );
-  }
-
-  function getAdminUserDraftPermissionValue_(pageAccessKey) {
-    return getAdminUserPageAccessLevel_(
-        adminState.adminUsersDraft && adminState.adminUsersDraft.pageAccess,
-        pageAccessKey,
-    );
-  }
-
-  function getAdminUserSaveButtonLabel_() {
-    if (adminState.adminUsersEditingInviteId) {
-      return "Update & Resend Invite";
-    }
-
-    if (adminState.adminUsersEditingUid) {
-      return "Save Admin User";
-    }
-
-    return String(
-        adminState.adminUsersDraft &&
-        adminState.adminUsersDraft.uid ||
-        "",
-    ).trim() ?
-      "Add Admin User" :
-      "Send Invite";
-  }
-
-  function getAdminUserSaveBusyLabel_() {
-    if (adminState.adminUsersEditingInviteId) {
-      return "Resending...";
-    }
-
-    return adminState.adminUsersEditingUid ?
-      "Saving..." :
-      "Sending...";
-  }
-
-  function loadAdminUsers_(nextMessage) {
-    if (!canManageAdminUsers_()) {
-      return;
-    }
-
-    adminState.adminUsersLoading = true;
-    adminState.adminUsersLoaded = false;
-    adminState.adminUsersError = "";
-    renderAdmin_();
-
-    callListAdminUsersEndpoint_()
-        .then(function(result) {
-          var items = sortAdminUsersItems_(
-              (Array.isArray(result && result.items) ? result.items : [])
-                  .map(normalizeAdminUserItem_),
-          );
-
-          adminState.adminUsersLoading = false;
-          adminState.adminUsersLoaded = true;
-          adminState.adminUsersItems = items;
-          if (nextMessage) {
-            adminState.adminUsersMessage = String(nextMessage).trim();
-          }
-          renderAdmin_();
-        })
-        .catch(function(error) {
-          adminState.adminUsersLoading = false;
-          adminState.adminUsersLoaded = true;
-          adminState.adminUsersItems = [];
-          adminState.adminUsersError = error && error.message ?
-            error.message :
-            "Unable to load the admin users.";
-          renderAdmin_();
-        });
-  }
-
-  function startEditingAdminUser_(docId, recordType) {
-    var normalizedRecordType = String(recordType || "user").trim() || "user";
-    var nextItem = adminState.adminUsersItems.find(function(item) {
-      if (normalizedRecordType === "invite") {
-        return item.recordType === "invite" && item.inviteId === docId;
-      }
-
-      return item.recordType !== "invite" && item.uid === docId;
-    });
-
-    if (!nextItem) {
-      return;
-    }
-
-    adminState.adminUsersEditingUid =
-      normalizedRecordType === "invite" ? "" : nextItem.uid;
-    adminState.adminUsersEditingInviteId =
-      normalizedRecordType === "invite" ? nextItem.inviteId : "";
-    clearAdminUserEditorCloseTimer_();
-    adminState.adminUsersEditorOpen = true;
-    adminState.adminUsersEditorEntering = true;
-    adminState.adminUsersDraft = {
-      inviteId: nextItem.inviteId || "",
-      uid: nextItem.uid || "",
-      email: nextItem.email || "",
-      displayName: nextItem.displayName || "",
-      active: !!nextItem.active,
-      scoreboardMinistries: nextItem.scoreboardMinistries.join(", "),
-      pageAccess: normalizeAdminUserPageAccess_(nextItem.pageAccess),
-    };
-    adminState.adminUsersError = "";
-    adminState.adminUsersMessage =
-      "Editing " + (nextItem.displayName || nextItem.email || "admin user") + ".";
-    renderAdmin_();
-  }
-
-  function buildAdminUserPayload_() {
-    var draft = adminState.adminUsersDraft || createEmptyAdminUserDraft_();
-    return {
-      inviteId: String(
-          adminState.adminUsersEditingInviteId ||
-          draft.inviteId ||
-          "",
-      ).trim(),
-      uid: String(draft.uid || "").trim(),
-      email: String(draft.email || "").trim().toLowerCase(),
-      displayName: String(draft.displayName || "").trim(),
-      active: !!draft.active,
-      scoreboardMinistries: String(draft.scoreboardMinistries || "").split(",").map(function(s) { return s.trim(); }).filter(Boolean),
-      pageAccess: normalizeAdminUserPageAccess_(draft.pageAccess),
-    };
-  }
-
-  function hasAdminUserDraftContent_(draft) {
-    var payload = buildComparableAdminUserDraft_(draft);
-    return !areAdminValuesEqual_(
-        payload,
-        buildComparableAdminUserDraft_(createEmptyAdminUserDraft_()),
-    );
-  }
-
-  function buildComparableAdminUserDraft_(draft) {
-    var payload = draft || {};
-    var pageAccess = normalizeAdminUserPageAccess_(payload.pageAccess);
-
-    return {
-      inviteId: String(payload.inviteId || "").trim(),
-      uid: String(payload.uid || "").trim(),
-      email: String(payload.email || "").trim().toLowerCase(),
-      displayName: String(payload.displayName || "").trim(),
-      active: !!payload.active,
-      scoreboardMinistries: String(payload.scoreboardMinistries || "").trim(),
-      pageAccess: pageAccess,
-    };
-  }
-
-  function hasAnyAdminUserPageAccess_(pageAccess) {
-    var normalizedPageAccess = normalizeAdminUserPageAccess_(pageAccess);
-
-    return getManagedAdminPageConfigs_().some(function(pageConfig) {
-      return getAdminUserPageAccessLevel_(
-          normalizedPageAccess,
-          pageConfig.key,
-      ) !== "none";
-    });
-  }
-
-  function saveAdminUser_() {
-    if (!canManageAdminUsers_()) {
-      adminState.adminUsersError =
-        "Your current access level cannot manage admin users.";
-      renderAdmin_();
-      return;
-    }
-
-    var payload = buildAdminUserPayload_();
-
-    if (!payload.uid && !payload.email) {
-      adminState.adminUsersError =
-        "Enter an email address before continuing.";
-      renderAdmin_();
-      return;
-    }
-
-    if (payload.active && !hasAnyAdminUserPageAccess_(payload.pageAccess)) {
-      adminState.adminUsersError = [
-        "Choose at least one permission before sending an active admin invite.",
-        "An active account with every permission set to No Access cannot use",
-        "the admin dashboard.",
-      ].join(" ");
-      renderAdmin_();
-      return;
-    }
-
-    if (
-      adminState.user &&
-      payload.uid === adminState.user.uid &&
-      getAdminUserPageAccessLevel_(payload.pageAccess, "users") !== "admin"
-    ) {
-      adminState.adminUsersError =
-        "Keep your own Users permission at Admin so you do not lock yourself out of this screen.";
-      renderAdmin_();
-      return;
-    }
-
-    adminState.adminUsersSaving = true;
-    adminState.adminUsersError = "";
-    adminState.adminUsersMessage = "";
-    renderAdmin_();
-
-    callUpsertAdminUserEndpoint_(payload)
-        .then(function(result) {
-          completePendingAdminActionFeedback_();
-          adminState.adminUsersSaving = false;
-          adminState.adminUsersMessage = result && result.message ?
-            result.message :
-            "Admin user saved.";
-
-          if (adminState.user &&
-            result &&
-            result.recordType !== "invite" &&
-            result.uid === adminState.user.uid) {
-            loadAdminUserDoc_();
-          }
-
-          loadAdminUsers_(adminState.adminUsersMessage);
-          clearAdminUserEditorCloseTimer_();
-          adminUserEditorCloseTimer = window.setTimeout(function() {
-            adminUserEditorCloseTimer = null;
-            closeAdminUserEditor_({skipConfirm: true});
-          }, ADMIN_ACTION_SUCCESS_RESET_MS);
-        })
-        .catch(function(error) {
-          clearPendingAdminActionFeedback_();
-          adminState.adminUsersSaving = false;
-          adminState.adminUsersError = error && error.message ?
-            error.message :
-            "Unable to save the admin user.";
-          renderAdmin_();
-        });
-  }
-
-  function deleteAdminUser_(docId, recordType) {
-    var normalizedRecordType = String(recordType || "user").trim() || "user";
-    var targetId = String(docId || "").trim();
-
-    if (!canManageAdminUsers_() || !targetId) {
-      return;
-    }
-
-    var targetItem = adminState.adminUsersItems.find(function(item) {
-      if (normalizedRecordType === "invite") {
-        return item.recordType === "invite" && item.inviteId === targetId;
-      }
-
-      return item.recordType !== "invite" && item.uid === targetId;
-    }) || null;
-    var label = targetItem &&
-      (targetItem.displayName || targetItem.email || targetItem.uid) ?
-      (targetItem.displayName || targetItem.email || targetItem.uid) :
-      (normalizedRecordType === "invite" ? "this admin invite" : "this admin user");
-
-    openDeleteConfirm_({
-      title: normalizedRecordType === "invite" ?
-        "Delete Admin Invite" :
-        "Delete Admin User",
-      message: normalizedRecordType === "invite" ?
-        "Delete the pending admin invite for " + label + "?" :
-        "Delete the admin dashboard access record for " + label + "?",
-      confirmLabel: normalizedRecordType === "invite" ?
-        "Delete Invite" :
-        "Delete User",
-      onConfirm: function() {
-          adminState.adminUsersSaving = true;
-          adminState.adminUsersError = "";
-          adminState.adminUsersMessage = "";
-          renderAdmin_();
-
-          callDeleteAdminUserEndpoint_({
-            uid: normalizedRecordType === "invite" ? "" : targetId,
-            inviteId: normalizedRecordType === "invite" ? targetId : "",
-            email: targetItem && targetItem.email ? targetItem.email : "",
-            recordType: normalizedRecordType,
-          })
-              .then(function(result) {
-                adminState.adminUsersSaving = false;
-                adminState.adminUsersMessage = result && result.message ?
-                  result.message :
-                  (normalizedRecordType === "invite" ?
-                    "Admin invite deleted." :
-                    "Admin user deleted.");
-
-                if (
-                  (normalizedRecordType === "invite" &&
-                    adminState.adminUsersEditingInviteId === targetId) ||
-                  (normalizedRecordType !== "invite" &&
-                    adminState.adminUsersEditingUid === targetId)
-                ) {
-                  clearAdminUserEditorCloseTimer_();
-                  adminState.adminUsersEditorOpen = false;
-                  adminState.adminUsersEditorEntering = false;
-                  resetAdminUsersDraft_();
-                }
-
-                loadAdminUsers_(adminState.adminUsersMessage);
-              })
-              .catch(function(error) {
-                adminState.adminUsersSaving = false;
-                adminState.adminUsersError = error && error.message ?
-                  error.message :
-                  "Unable to delete the admin user.";
-                renderAdmin_();
-              });
-      },
-    });
   }
 
   function callListAdminUsersEndpoint_() {
@@ -30693,7 +29481,8 @@
       return false;
     }
 
-    if (page.id === "notifications") {
+    if (page.id === "settings-team") return canManageAdminUsers_();
+    if (page.id === "notifications" || page.id === "domino") {
       return true;
     }
 
@@ -30722,6 +29511,15 @@
     }
 
     var pageAccess = adminState.userDocData.pageAccess || {};
+    if ((pageAccessKey === "scoreboard" || pageAccessKey === "reportingFinance") &&
+      adminState.userDocData.accountType === "staff" &&
+      (!pageAccess[pageAccessKey] || pageAccess[pageAccessKey] === "none")) return "view";
+    if (pageAccessKey === "annualPlanner" && !Object.hasOwn(pageAccess, pageAccessKey)) {
+      return getPageAccessLevel_("planner");
+    }
+    if (pageAccessKey === "pushNotifications" && !Object.hasOwn(pageAccess, pageAccessKey)) {
+      return pageAccess.settings === "admin" ? "admin" : "none";
+    }
     if (pageAccessKey === "keywordManager") {
       return getKeywordManagerPermissionOption_(
           getAdminUserPageAccessLevel_(pageAccess, pageAccessKey),
@@ -30793,9 +29591,15 @@
       getPageAccessLevel_("changeRequests") !== "none";
   }
 
-  function canReviewChangeRequests_() {
-    var permission = getPageAccessLevel_("changeRequests");
-    return permission === "approve" || permission === "admin";
+  function canReviewChangeRequests_(section) {
+    var level = getPageAccessLevel_("changeRequests");
+    if (level !== "approve" && level !== "admin") return false;
+    var scopes = adminState.userDocData.reviewSections;
+    if (scopes == null) return true;
+    if (!Array.isArray(scopes) || !scopes.length) return false;
+    if (!arguments.length) return true;
+    var aliases = {hubSettings: "hub", hubSunday: "hub", settingsSunday: "settings"};
+    return scopes.includes(aliases[section] || section);
   }
 
   function getPrimaryContentActionConfig_(permission) {

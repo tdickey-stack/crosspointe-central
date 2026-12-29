@@ -74,11 +74,13 @@ test("workspace links preserve legacy permission fallbacks and staff Admin acces
     {href: "/studio", label: "Studio"},
     {href: "/planner", label: "Planner"},
     {href: "/annual-planner", label: "Annual Planner"},
+    {href: "/keyword-manager", label: "Keyword Manager"},
+    {href: "/domino", label: "Domino Calendar"},
   ]);
   assert.deepEqual(core.getWorkspaceDestinations_(
       {email: "volunteer@example.com"},
       {active: true, pageAccess: {studio: "edit", planner: "none"}},
-  ), [{href: "/studio", label: "Studio"}]);
+  ), [{href: "/studio", label: "Studio"}, {href: "/domino", label: "Domino Calendar"}]);
   assert.deepEqual(core.getWorkspaceDestinations_(
       {email: "alex@crosspointe.tv"},
       {active: false, pageAccess: {settings: "admin"}},
@@ -89,12 +91,12 @@ test("current home menu exposes Approvals only with active explicit access", () 
   const volunteer = {email: "volunteer@example.com"};
   assert.deepEqual(core.getWorkspaceDestinations_(volunteer,
       {active: true, pageAccess: {approvals: "view"}}),
-  [{href: "/approvals", label: "Approvals"}]);
+  [{href: "/approvals", label: "Approvals"}, {href: "/domino", label: "Domino Calendar"}]);
   assert.deepEqual(core.getWorkspaceDestinations_(volunteer,
-      {active: true, pageAccess: {studio: "none", planner: "edit", approvals: "edit"}}),
+      {active: true, pageAccess: {studio: "none", planner: "edit", keywordManager: "none", approvals: "edit"}}),
   [{href: "/planner", label: "Planner"},
     {href: "/annual-planner", label: "Annual Planner"},
-    {href: "/approvals", label: "Approvals"}]);
+    {href: "/approvals", label: "Approvals"}, {href: "/domino", label: "Domino Calendar"}]);
   for (const record of [
     {active: false, pageAccess: {approvals: "admin"}},
     {active: true, pageAccess: {settings: "admin"}},
@@ -103,6 +105,21 @@ test("current home menu exposes Approvals only with active explicit access", () 
     assert.equal(core.getWorkspaceDestinations_(volunteer, record)
         .some(({href}) => href === "/approvals"), false);
   }
+});
+
+test("current home menu separates Planner grants and offers Domino to active profiles", () => {
+  const user = {email: "volunteer@example.com"};
+  const routes = pageAccess => core.getWorkspaceDestinations_(user, {active: true, pageAccess})
+      .map(({href}) => href);
+  assert.deepEqual(routes({planner: "edit", annualPlanner: "none", keywordManager: "none", studio: "none"}), [
+    "/planner", "/domino",
+  ]);
+  assert.deepEqual(routes({annualPlanner: "view", planner: "none", keywordManager: "none", studio: "none"}), [
+    "/annual-planner", "/domino",
+  ]);
+  assert.deepEqual(routes({keywordManager: "view"}), ["/keyword-manager", "/domino"]);
+  assert.deepEqual(routes(), ["/domino"]);
+  assert.deepEqual(routes({annualPlanner: "none"}), ["/domino"]);
 });
 
 test("workspace dismissal restores focus only for an explicit keyboard close", () => {

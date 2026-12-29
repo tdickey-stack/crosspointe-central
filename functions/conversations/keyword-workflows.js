@@ -1,3 +1,4 @@
+import {getSmsKeywordsPageAccess_} from "../team-permissions.js";
 import {canEditKeywords} from "./keyword-access.js";
 import {newsletterConfigured} from "../social-optin/config.js";
 import {routeKey} from "./sermon-routes.js";
@@ -68,6 +69,7 @@ function key(item) {
 
 export function canSetUpSms(pages, env) {
   return env.KEYWORD_SMS_CREATION === "true" && canEditKeywords(pages) &&
+    getSmsKeywordsPageAccess_(pages) === "admin" &&
     (Object.hasOwn(pages, "integrations") ? pages.integrations :
       pages.settings) === "admin";
 }

@@ -164,6 +164,11 @@ import {createKeywordAnalytics,
   keywordAccess} from "./conversations/keyword-analytics.js";
 import {createKeywordLink} from "./conversations/keyword-activity.js";
 import {getKeywordManagerPageAccess_} from "./conversations/keyword-access.js";
+import {
+  accountTypeForWrite_, applyStaffPageAccess_, canReviewSection_,
+  getAnnualPlannerPageAccess_, getPushNotificationsPageAccess_,
+  getSmsKeywordsPageAccess_, reviewSectionsForWrite_,
+} from "./team-permissions.js";
 import {createAutomatedWorkflows} from
   "./conversations/automated-workflows.js";
 import {createSmsReader} from "./conversations/keyword-sms.js";
@@ -756,6 +761,7 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "embeds", label: "Central Embeds"},
   {key: "studio", label: "Studio"},
   {key: "planner", label: "Promotion Planner"},
+  {key: "annualPlanner", label: "Annual Planner"},
   {key: "keywordManager", label: "Keyword Manager"},
   {key: "approvals", label: "Central Approvals"},
   {key: "scoreboard", label: "Central Scoreboard"},
@@ -763,6 +769,8 @@ const MANAGED_ADMIN_PAGE_CONFIGS = [
   {key: "reportingFinance", label: "Reporting stewardship"},
   {key: "settings", label: "Settings"},
   {key: "integrations", label: "Integrations"},
+  {key: "pushNotifications", label: "Push notifications"},
+  {key: "smsKeywords", label: "SMS keywords"},
   {key: "wayfinder", label: "Wayfinder"},
   {key: "thisSunday", label: "Sunday"},
   {key: "quickLinks", label: "Quick Links"},
@@ -1856,6 +1864,8 @@ export const listAdminUsers = onRequest(
         response.set("Cache-Control", "no-store");
         response.status(200).json({
           ok: true,
+          // Older list handlers cannot persist independent Planner grants.
+          permissionsVersion: 2,
           items: userSnapshot.docs
               .map((docSnapshot) => normalizeManagedAdminUserResponse_(
                   docSnapshot,
@@ -3520,6 +3530,13 @@ export const reviewChangeRequest = onRequest(
           );
         }
 
+        if (!canReviewSection_(reviewer.reviewSections, requestData.section)) {
+          throw createChangeRequestError_(
+              "change-request-review-forbidden",
+              "Your review access does not include this content section.",
+          );
+        }
+
         let message = "";
 
         if (decision === "approve") {
@@ -4758,7 +4775,7 @@ async function fetchCentralGmailAccessToken_(gmailConfig) {
 
 function buildCentralAdminInviteEmailText_(inviteData) {
   const invite = inviteData || {};
-  const permissionLines = buildAdminInvitePermissionSummary_(invite.pageAccess)
+  const permissionLines = buildAdminInvitePermissionSummary_(invite.pageAccess, invite)
       .map((entry) => {
         return "- " + entry.label + ": " + entry.permissionLabel;
       });
@@ -4786,7 +4803,7 @@ function buildCentralAdminInviteEmailText_(inviteData) {
 
 function buildCentralAdminInviteEmailHtml_(inviteData) {
   const invite = inviteData || {};
-  const permissionRows = buildAdminInvitePermissionSummary_(invite.pageAccess)
+  const permissionRows = buildAdminInvitePermissionSummary_(invite.pageAccess, invite)
       .map((entry) => {
         return [
           entry.label,
@@ -4832,30 +4849,87 @@ function buildCentralAdminInviteEmailHtml_(inviteData) {
   });
 }
 
-function buildAdminInvitePermissionSummary_(pageAccess) {
+function buildAdminInvitePermissionSummary_(pageAccess, invite = {}) {
   const source = pageAccess && typeof pageAccess === "object" ?
-    pageAccess :
-    {};
-
-  return MANAGED_ADMIN_PAGE_CONFIGS.map((config) => {
-    let permission = normalizePreviewPermissionValue_(source[config.key]);
-    if (config.key === "keywordManager") {
+    pageAccess : {};
+  const labels = {
+    hub: "Homepage", bulletin: "Print Mode", embeds: "Website Embeds",
+    studio: "Studio", planner: "Promotion Planner",
+    annualPlanner: "Annual Planner",
+    approvals: "Creative Approvals", scoreboard: "Scoreboard",
+    reporting: "Reporting",
+    settings: "Site settings", integrations: "Integrations", roomRules: "Rooms",
+    users: "Team administrator", pushNotifications: "Send push notifications",
+    smsKeywords: "Manage SMS keywords",
+  };
+  const rows = MANAGED_ADMIN_PAGE_CONFIGS.filter((config) => {
+    return !["roles", "reportingFinance"].includes(config.key);
+  }).map((config) => {
+    const key = config.key;
+    let permission = normalizePreviewPermissionValue_(source[key]);
+    if (key === "keywordManager") {
       permission = getKeywordManagerPageAccess_(source);
-      if (canPublishPreviewWithPermission_(permission)) {
-        permission = "edit";
-      } else if (permission === "propose") {
-        permission = "view";
+    }
+    if (key === "annualPlanner") {
+      permission = getAnnualPlannerPageAccess_(source);
+    }
+    if (key === "pushNotifications") {
+      permission = getPushNotificationsPageAccess_(source);
+    }
+    if (key === "smsKeywords") {
+      permission = getSmsKeywordsPageAccess_(source);
+      if (!canPublishPreviewWithPermission_(
+          getKeywordManagerPageAccess_(source),
+      ) ||
+        (hasManagedAdminPageAccessKey_(source, "integrations") ?
+          source.integrations : source.settings) !== "admin") {
+        permission = "none";
       }
     }
-    return {
-      key: config.key,
-      label: config.label,
-      permission: permission,
-      permissionLabel: config.key === "wayfinder" && permission === "view" ?
-        "User" :
-        (ADMIN_PERMISSION_LABELS[permission] || permission),
-    };
+    const editor = canPublishPreviewWithPermission_(permission);
+    let permissionLabel = editor ? "Publisher" :
+      permission === "propose" ? "Contributor" :
+      permission === "view" ? "Viewer" :
+      (ADMIN_PERMISSION_LABELS[permission] || "Viewer");
+    let label = labels[key] || config.label;
+    if (["planner", "annualPlanner"].includes(key)) {
+      permissionLabel = permission === "view" ? "Viewer" : "Editor";
+    } else if (key === "studio") {
+      permissionLabel = permission === "admin" ? "Library Manager" :
+        permission === "view" ? "Viewer" : "Designer";
+    } else if (["bulletin", "keywordManager"].includes(key)) {
+      permissionLabel = editor ? "Editor" : "Viewer";
+    } else if (key === "embeds") {
+      permissionLabel = editor ? "Publisher" : "Viewer";
+    } else if (key === "approvals") {
+      permissionLabel = permission === "admin" ? "Manager" :
+        editor ? "Sender" : "Reviewer";
+    } else if (key === "reporting") {
+      permissionLabel = permission === "admin" ? "Manager" :
+        editor ? "Reporter" : "Viewer";
+    } else if (key === "scoreboard") {
+      permissionLabel = editor && Array.isArray(invite.scoreboardMinistries) &&
+        invite.scoreboardMinistries.length ? "Ministry Editor" : "Viewer";
+    } else if (key === "wayfinder") {
+      permissionLabel = permission === "admin" ? "Manager" : "User";
+    } else if (["settings", "integrations", "roomRules"].includes(key)) {
+      if (permission === "admin") permissionLabel = "Manager";
+    } else if (key === "changeRequests") {
+      const reviewer = ["approve", "admin"].includes(permission) &&
+        (invite.reviewSections == null || invite.reviewSections.length > 0);
+      label = reviewer ? "Review content changes" : "Change Requests inbox";
+      permissionLabel = reviewer ? "Reviewer" : "Viewer";
+    } else if (["users", "pushNotifications", "smsKeywords"].includes(key)) {
+      if (permission !== "admin") permission = "none";
+      permissionLabel = "Admin";
+    }
+    return {key, label, permission, permissionLabel};
   }).filter((entry) => entry.permission !== "none");
+  if (["approve", "admin"].includes(source.planner)) {
+    rows.push({key: "externalBriefs", label: "Send external briefs",
+      permission: source.planner, permissionLabel: "Enabled"});
+  }
+  return rows;
 }
 
 function buildCentralAdminInviteUrl_(request, inviteId, token) {
@@ -8028,6 +8102,7 @@ async function verifyChangeRequestReviewerAccess_(decodedToken) {
   }
 
   return {
+    reviewSections: userSnapshot.get("reviewSections"),
     uid: String(decodedToken.uid || "").trim(),
     email: email,
     displayName: String(
@@ -8053,7 +8128,7 @@ function getPreviewPublishPermission_(pageAccess, section) {
     );
     if (
       !hasManagedAdminPageAccessKey_(source, "hub") &&
-      sundayPermission !== "none"
+      hasManagedAdminPageAccessKey_(source, "sundaySettings")
     ) {
       return sundayPermission;
     }
@@ -8181,7 +8256,7 @@ async function verifyPlannerBriefSenderAccess_(decodedToken) {
 }
 
 /**
- * Verifies that a request comes from an active Settings Admin.
+ * Verifies that an active account can send push notifications.
  * @param {object} request HTTP request.
  * @return {Promise<{uid: string, email: string}>} Sender identity.
  */
@@ -8206,9 +8281,8 @@ async function verifyPushNotificationSender_(request) {
   const userSnapshot = await firestore
       .doc(getCentralAdminUserDocPath_(decodedToken.uid))
       .get();
-  const permission = userSnapshot.exists ? getManagedAdminSectionPermission_(
+  const permission = userSnapshot.exists ? getPushNotificationsPageAccess_(
       userSnapshot.get("pageAccess") || {},
-      "settings",
   ) : "none";
 
   if (!isAllowedCentralAdminEmail_(email) ||
@@ -8216,7 +8290,7 @@ async function verifyPushNotificationSender_(request) {
     userSnapshot.get("active") !== true ||
     permission !== "admin") {
     const error = new Error(
-        "Settings Admin access is required to send push notifications.",
+        "Push notifications access is required to send push notifications.",
     );
     error.statusCode = 403;
     throw error;
@@ -8389,9 +8463,16 @@ async function upsertAdminUserRecord_(manager, requestBody, request) {
       existingData.photoUrl ||
       "",
   ).trim();
-  const nextPageAccess = normalizeManagedAdminPageAccessForWrite_(
-      payload.pageAccess,
-      existingData.pageAccess,
+  const nextAccountType = accountTypeForWrite_(payload, existingData.accountType);
+  const nextReviewSections = reviewSectionsForWrite_(
+      payload, existingData.reviewSections,
+  );
+  const nextPageAccess = applyStaffPageAccess_(
+      normalizeManagedAdminPageAccessForWrite_(
+          payload.pageAccess,
+          existingData.pageAccess,
+      ),
+      nextAccountType,
   );
   const nextRoleIds = Array.isArray(existingData.roleIds) ?
     existingData.roleIds :
@@ -8415,6 +8496,8 @@ async function upsertAdminUserRecord_(manager, requestBody, request) {
     scoreboardMinistries: scoreboardMinistriesForWrite_(
         payload, existingData.scoreboardMinistries,
     ),
+    accountType: nextAccountType,
+    reviewSections: nextReviewSections,
     pageAccess: nextPageAccess,
     createdAt: existingData.createdAt ||
       admin.firestore.FieldValue.serverTimestamp(),
@@ -8485,9 +8568,16 @@ async function upsertPendingAdminInvite_(
   const existingData = inviteSnapshot && inviteSnapshot.exists ?
     inviteSnapshot.data() || {} :
     {};
-  const nextPageAccess = normalizeManagedAdminPageAccessForWrite_(
-      payload.pageAccess,
-      existingData.pageAccess,
+  const nextAccountType = accountTypeForWrite_(payload, existingData.accountType);
+  const nextReviewSections = reviewSectionsForWrite_(
+      payload, existingData.reviewSections,
+  );
+  const nextPageAccess = applyStaffPageAccess_(
+      normalizeManagedAdminPageAccessForWrite_(
+          payload.pageAccess,
+          existingData.pageAccess,
+      ),
+      nextAccountType,
   );
   const nextDisplayName = String(
       requestedDisplayName ||
@@ -8512,6 +8602,8 @@ async function upsertPendingAdminInvite_(
     ),
     displayName: nextDisplayName,
     active: payload.active !== false,
+    accountType: nextAccountType,
+    reviewSections: nextReviewSections,
     pageAccess: nextPageAccess,
     status: "pending",
     inviteTokenHash: hashCentralOpaqueToken_(rawToken),
@@ -8539,6 +8631,10 @@ async function upsertPendingAdminInvite_(
       inviteExpiresAt: inviteExpiresAt,
       invitedByName: String(manager && manager.displayName || "").trim(),
       invitedByEmail: String(manager && manager.email || "").trim(),
+      scoreboardMinistries: scoreboardMinistriesForWrite_(
+          payload, existingData.scoreboardMinistries,
+      ),
+      reviewSections: nextReviewSections,
       pageAccess: nextPageAccess,
     });
 
@@ -8740,7 +8836,16 @@ async function claimAdminInvite_(decodedToken, requestBody) {
       userSnapshot.data() || {} :
       {};
 
+    const accountType = accountTypeForWrite_(
+        inviteData, existingUserData.accountType,
+    );
+    const reviewSections = reviewSectionsForWrite_(
+        inviteData, existingUserData.reviewSections,
+    );
+
     transaction.set(userRef, {
+      accountType,
+      reviewSections,
       uid: String(decodedToken.uid || "").trim(),
       email: email,
       displayName: String(
@@ -8761,11 +8866,11 @@ async function claimAdminInvite_(decodedToken, requestBody) {
       roleIds: Array.isArray(existingUserData.roleIds) ?
         existingUserData.roleIds :
         [],
-      pageAccess: normalizeManagedAdminPageAccessForWrite_(
+      pageAccess: applyStaffPageAccess_(normalizeManagedAdminPageAccessForWrite_(
           inviteData.pageAccess,
           existingUserData.pageAccess,
           inviteData.pageAccess || {},
-      ),
+      ), accountType),
       createdAt: existingUserData.createdAt ||
         admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -8873,7 +8978,7 @@ async function retirePendingAdminInviteByEmail_(email, uid, manager) {
 function normalizeManagedAdminPageAccessForWrite_(
     pageAccess,
     existingPageAccess,
-    legacyKeywordPageAccess = existingPageAccess,
+    legacyPageAccess = existingPageAccess,
 ) {
   const source = pageAccess && typeof pageAccess === "object" ?
     pageAccess :
@@ -8883,30 +8988,63 @@ function normalizeManagedAdminPageAccessForWrite_(
       {...existingPageAccess} :
       {};
 
+  const legacySource = legacyPageAccess &&
+    typeof legacyPageAccess === "object" ? legacyPageAccess : null;
+  const settingsFallbackKeys = [
+    "hub", "resources", "nextSteps", "campaigns", "serveNeeds", "thisSunday",
+    "roomRules", "users", "integrations", "bulletin", "embeds", "studio",
+  ];
+
   MANAGED_ADMIN_PAGE_KEYS.forEach((key) => {
-    if (key === "keywordManager") {
+    if (["keywordManager", "annualPlanner", "pushNotifications", "smsKeywords"]
+        .includes(key)) {
       // Missing access from an older form keeps the record's previous access.
       // A legacy claim uses the invitation's fallback for a new recipient.
       const accessSource = hasManagedAdminPageAccessKey_(source, key) ? source :
         (hasManagedAdminPageAccessKey_(existingPageAccess, key) ?
-          existingPageAccess : legacyKeywordPageAccess);
-      nextPageAccess[key] = getKeywordManagerPageAccess_(accessSource);
+          existingPageAccess : legacyPageAccess);
+      const resolver = {
+        keywordManager: getKeywordManagerPageAccess_,
+        annualPlanner: getAnnualPlannerPageAccess_,
+        pushNotifications: getPushNotificationsPageAccess_,
+        smsKeywords: getSmsKeywordsPageAccess_,
+      }[key];
+      nextPageAccess[key] = resolver(accessSource);
       return;
     }
     let value = source[key];
-    if (!Object.prototype.hasOwnProperty.call(source, key)) {
-      if (["reporting", "scoreboard", "reportingFinance"].includes(key)) {
-        value = nextPageAccess[key];
+    if (!hasManagedAdminPageAccessKey_(source, key)) {
+      if (hasManagedAdminPageAccessKey_(existingPageAccess, key)) {
+        // Partial older forms must not remove an unrelated explicit grant.
+        value = existingPageAccess[key];
+      } else if (legacySource) {
+        const sunday = normalizePreviewPermissionValue_(
+            legacySource.sundaySettings,
+        );
+        if (key === "hub" &&
+          !hasManagedAdminPageAccessKey_(legacySource, "hub") &&
+          hasManagedAdminPageAccessKey_(legacySource, "sundaySettings") &&
+          sunday !==
+            normalizePreviewPermissionValue_(legacySource.settings)) {
+          // This legacy profile has different Homepage and Sunday grants.
+          // Materializing hub would override its separate Sunday permission.
+          delete nextPageAccess.hub;
+          nextPageAccess.sundaySettings = legacySource.sundaySettings;
+          return;
+        }
+        if (hasManagedAdminPageAccessKey_(legacySource, key)) {
+          value = legacySource[key];
+        } else if (key === "planner") {
+          value = hasManagedAdminPageAccessKey_(legacySource, "studio") ?
+            legacySource.studio : legacySource.settings;
+        } else if (settingsFallbackKeys.includes(key)) {
+          value = legacySource.settings;
+        }
       } else if (key === "planner") {
-        value = Object.prototype.hasOwnProperty.call(source, "studio") ?
-          source.studio :
-          source.settings;
-      } else if (
-        key === "integrations" ||
-        key === "bulletin" ||
-        key === "embeds" ||
-        key === "studio"
-      ) {
+        value = hasManagedAdminPageAccessKey_(source, "studio") ?
+          source.studio : source.settings;
+      } else if (["integrations", "bulletin", "embeds", "studio"]
+          .includes(key)) {
         value = source.settings;
       }
     }
@@ -8920,7 +9058,10 @@ function assertActiveManagedAdminPageAccess_(payload) {
   if (payload.active === false) return;
   // Require an actual grant in the submitted form. An omitted permission
   // preserved from an existing record must not validate an empty submission.
-  const pageAccess = normalizeManagedAdminPageAccessForWrite_(payload.pageAccess);
+  const pageAccess = applyStaffPageAccess_(
+      normalizeManagedAdminPageAccessForWrite_(payload.pageAccess),
+      accountTypeForWrite_(payload),
+  );
   if (!MANAGED_ADMIN_PAGE_KEYS.some((key) => pageAccess[key] !== "none")) {
     throw createAdminUserManagementError_(
         "invalid-admin-permissions",
@@ -8944,11 +9085,13 @@ function normalizeManagedAdminUserResponse_(docSnapshot) {
     active: data.active === true,
     roleIds: Array.isArray(data.roleIds) ? data.roleIds : [],
     scoreboardMinistries: data.scoreboardMinistries || [],
-    pageAccess: normalizeManagedAdminPageAccessForWrite_(
+    accountType: accountTypeForWrite_(data),
+    reviewSections: reviewSectionsForWrite_(data),
+    pageAccess: applyStaffPageAccess_(normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
-        undefined,
         data.pageAccess,
-    ),
+        data.pageAccess,
+    ), data.accountType),
   };
 }
 
@@ -8967,11 +9110,13 @@ function normalizeManagedAdminInviteResponse_(docSnapshot) {
     active: data.active !== false,
     roleIds: [],
     scoreboardMinistries: data.scoreboardMinistries || [],
-    pageAccess: normalizeManagedAdminPageAccessForWrite_(
+    accountType: accountTypeForWrite_(data),
+    reviewSections: reviewSectionsForWrite_(data),
+    pageAccess: applyStaffPageAccess_(normalizeManagedAdminPageAccessForWrite_(
         data.pageAccess,
-        undefined,
         data.pageAccess,
-    ),
+        data.pageAccess,
+    ), data.accountType),
     inviteStatus: String(data.status || "pending").trim().toLowerCase(),
     inviteExpiresAt: serializeAdminTimestampForJson_(data.inviteExpiresAt),
     inviteSentAt: serializeAdminTimestampForJson_(

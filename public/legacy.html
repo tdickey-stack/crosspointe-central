@@ -164,6 +164,10 @@
                 return loadFirebaseScript_("/print-mode-qr.js?v=1").catch(function() {
                   console.warn("Print Mode QR generator could not load.");
                 }).then(function() {
+                  return loadFirebaseScript_("/central-team.js?v=1").catch(function() {
+                    console.warn("Team & Permissions could not load.");
+                  });
+                }).then(function() {
                   return loadFirebaseScript_("/admin.js");
                 });
               }
@@ -180,7 +184,7 @@
     <link rel="stylesheet" href="/wayfinder-chat.css">
     <script defer src="/central-analytics.js"></script>
     <script defer src="/event-editor.js"></script>
-    <script defer src="/app.js"></script>
+    <script defer src="/app.js?v=2"></script>
     <script defer src="/push-notifications.js"></script>
     <script defer src="/wayfinder-chat.js"></script>
   </head>

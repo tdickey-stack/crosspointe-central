@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from "react";
 import {centralNavigation} from "./navigation.mjs";
 
-export function CentralHeader({profile, editing}) {
+export function CentralHeader({profile, user, editing}) {
   const [open, setOpen] = useState(false);
   const menu = useRef(null);
   const toggle = useRef(null);
@@ -36,7 +36,7 @@ export function CentralHeader({profile, editing}) {
         Menu
       </button>
       <div className="central-destinations" id="central-destinations" hidden={!open}>
-        {centralNavigation(profile).map(({title,links}) => <section key={title}>
+        {centralNavigation(profile, user).map(({title,links}) => <section key={title}>
           <h2>{title}</h2>
           {links.map(([label, href]) => <a key={href} href={href}>{label}</a>)}
         </section>)}

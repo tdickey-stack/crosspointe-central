@@ -1532,6 +1532,13 @@ b {
   .ap-sidebar nav span {
     font-size: 22px;
   }
+  .ap-sidebar nav .ap-domino-link {
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .ap-sidebar nav .ap-domino-link span {
+    display: none;
+  }
   .ap-nav-label,
   .ap-sidebar-bottom {
     display: none;

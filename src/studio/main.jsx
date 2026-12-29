@@ -13,6 +13,7 @@ import {ProjectGallery} from "./project-gallery.jsx";
 import {duplicateStudioProject} from "./duplicate-project.js";
 import {loadStudioExports} from "./export-loader.js";
 import {createClient as createApprovalsClient} from "../approvals/client.mjs";
+import {canOpenCentralAdmin, workspacePermission} from "../shared/workspace-access.mjs";
 import {studioApprovalsAccess} from "./approvals.js";
 import {StudioApprovalDialog} from "./approval-dialog.jsx";
 import {StudioApprovalStatus} from "./approval-status.jsx";
@@ -591,7 +592,7 @@ function StatusPill({children, tone = ""}) {
   );
 }
 
-function StudioNavigationMenu({userData}) {
+function StudioNavigationMenu({userData, canOpenAdmin}) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef(null);
 
@@ -631,9 +632,11 @@ function StudioNavigationMenu({userData}) {
           aria-label="Central navigation"
         >
           <a href="/" onClick={() => setOpen(false)}>Central</a>
-          <a href="/admin" onClick={() => setOpen(false)}>Admin</a>
-          <a href="/planner" onClick={() => setOpen(false)}>Planner</a>
+          {canOpenAdmin && <a href="/admin" onClick={() => setOpen(false)}>Admin</a>}
+          {workspacePermission(userData?.pageAccess, "planner") !== "none" && <a href="/planner" onClick={() => setOpen(false)}>Planner</a>}
+          {workspacePermission(userData?.pageAccess, "annualPlanner") !== "none" && <a href="/annual-planner" onClick={() => setOpen(false)}>Annual Planner</a>}
           {studioApprovalsAccess(userData).canOpen && <a href="/approvals" onClick={() => setOpen(false)}>Approvals</a>}
+          <a href="/domino" onClick={() => setOpen(false)}>Domino Calendar</a>
         </nav>
       ) : null}
     </div>
@@ -641,10 +644,11 @@ function StudioNavigationMenu({userData}) {
 }
 
 function StudioHeader({authState, view, onHome, saveState}) {
+  const canOpenAdmin = canOpenCentralAdmin(authState.user, authState.userData);
   return (
     <header className="studio-app-header">
       <div className="studio-header-leading">
-        <StudioNavigationMenu userData={authState.userData} />
+        <StudioNavigationMenu userData={authState.userData} canOpenAdmin={canOpenAdmin} />
         <StudioLogo />
       </div>
       <div className="studio-header-context">
@@ -676,9 +680,9 @@ function StudioHeader({authState, view, onHome, saveState}) {
             <small>{authState.permission} access</small>
           </div>
         </div>
-        <a className="studio-icon-button" href="/admin" title="Central Admin">
+        {canOpenAdmin && <a className="studio-icon-button" href="/admin" title="Central Admin">
           Admin
-        </a>
+        </a>}
       </div>
     </header>
   );
@@ -4884,6 +4888,8 @@ function EventStudioEditor({
   canManageLogoLibrary,
   onBusyChange,
   approvalClient,
+  canOpenAdmin,
+  pageAccess,
   canOpenApprovals,
   canCreateApprovals,
 }) {
@@ -5233,17 +5239,25 @@ function EventStudioEditor({
                   <span aria-hidden="true">⌂</span>
                   Central
                 </a>
-                <a href="/admin" role="menuitem" onClick={() => setMenuOpen(false)}>
+                {canOpenAdmin && <a href="/admin" role="menuitem" onClick={() => setMenuOpen(false)}>
                   <span aria-hidden="true">⚙</span>
                   Admin
-                </a>
-                <a href="/planner" role="menuitem" onClick={() => setMenuOpen(false)}>
+                </a>}
+                {workspacePermission(pageAccess, "planner") !== "none" && <a href="/planner" role="menuitem" onClick={() => setMenuOpen(false)}>
                   <span aria-hidden="true">□</span>
                   Planner
-                </a>
+                </a>}
+                {workspacePermission(pageAccess, "annualPlanner") !== "none" && <a href="/annual-planner" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  <span aria-hidden="true">▦</span>
+                  Annual Planner
+                </a>}
                 {canOpenApprovals && <a href="/approvals" role="menuitem" onClick={() => setMenuOpen(false)}>
                   <span aria-hidden="true">✓</span>Approvals
                 </a>}
+                <a href="/domino" role="menuitem" onClick={() => setMenuOpen(false)}>
+                  <span aria-hidden="true">▦</span>
+                  Domino Calendar
+                </a>
                 <div className="studio-event-menu-divider" />
                 <button
                   type="button"
@@ -6300,6 +6314,8 @@ function StudioWorkspace({authState}) {
               .toLowerCase() === "admin"
           }
           approvalClient={approvalClient}
+          canOpenAdmin={canOpenCentralAdmin(authState.user, authState.userData)}
+          pageAccess={authState.userData?.pageAccess}
           canOpenApprovals={approvalsAccess.canOpen}
           canCreateApprovals={approvalsAccess.canCreate}
         />

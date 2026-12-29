@@ -1,5 +1,6 @@
 /* eslint-disable require-jsdoc */
 
+import {applyStaffPageAccess_} from "../team-permissions.js";
 import {listWorkflowOptions, readWorkflowOption} from "./workflow-source.js";
 import {creativeTrackerSources} from "./creative-sources.js";
 import {ReportingError, createReportingStore} from "./store.js";
@@ -43,7 +44,9 @@ export function getAccess(snapshot, actor) {
     throw new ReportingError(403, "reporting-active-profile-required",
         "An active Central access record is required to open reporting.");
   }
-  const permissions = user.pageAccess || {};
+  const permissions = applyStaffPageAccess_(
+      user.pageAccess || {}, user.accountType,
+  );
   const reportingView = viewLevels.includes(permissions.reporting);
   const scoreboardView = viewLevels.includes(permissions.scoreboard);
   const edit = editLevels.includes(permissions.reporting);

@@ -772,3 +772,17 @@ test("ordering is optional and rejects malformed numbers or subtitles",
       assert.equal("part" in published, false);
       assert.equal("subtitle" in published, false);
     });
+
+test("writing preserves indentation, spacing and blank lines through release",
+    async () => {
+      const {change, publicList} = fixture();
+      const prose = "  First  **line**\n\n\n\tSecond _line_\n";
+      const day = {...other.days[0], body: prose, reflect: prose,
+        respond: prose};
+      const draft = await change({...other, description: prose, days: [day]},
+          "draft");
+      await change(draft.plan, "publish");
+      const [live] = (await publicList()).plans;
+      assert.equal(live.description, prose);
+      assert.deepEqual(live.days, [day]);
+    });

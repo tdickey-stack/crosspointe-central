@@ -1,0 +1,47 @@
+.read-writing {margin-top:16px}
+.read-format {
+  display:flex;align-items:center;gap:3px;flex-wrap:wrap;padding:4px 7px;
+  background:#25262c;border:1px solid #44464f;border-radius:9px 9px 0 0;margin-top:6px
+}
+.read-format button {
+  min-width:32px;min-height:32px;padding:4px 7px;border-radius:5px;font-size:15px;
+  color:#e9e9ec
+}
+.read-format span {font-size:12px;font-weight:600}
+.read-format button:enabled:hover,.read-format button:focus-visible {background:#494950;color:white}
+.read-format small {margin-left:auto;font-size:11px;font-variant-numeric:tabular-nums}
+.read-writing textarea {border-radius:0 0 9px 9px;margin-top:0;border-top:0;white-space:pre-wrap;tab-size:4}
+.read-import {max-width:1040px;margin:auto;scroll-margin-top:90px;padding-bottom:12px}
+.read-import>h2 {font-size:26px;line-height:1.25}
+.read-import>.hint {font-size:14px;max-width:75ch}
+.import-source,.import-review {display:grid;gap:16px;margin:22px 0;align-items:start;grid-template-columns:minmax(0,1fr)}
+.import-source {grid-template-columns:minmax(0,1.55fr) minmax(270px,1fr)}
+.import-source textarea {margin:14px 0 10px;min-height:240px;tab-size:4}
+.read-import input[hidden] {display:none}
+.import-source aside h3 {font-size:16px;margin:0}
+.import-source aside p {font-size:13px;line-height:1.6;margin-top:12px}
+.import-source b {color:#fafafa}
+.import-source pre {background:#141518;padding:14px;margin:15px 0;white-space:pre-wrap;font:12px/1.55 ui-monospace,monospace;border-radius:9px}
+.read-import .text {color:var(--soft)}
+.read-import .import-title {display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
+.read-import .import-title>label {display:flex;gap:12px;align-items:center;font-size:15px;margin:0}
+.read-import .import-title input[type=checkbox] {flex:none;accent-color:var(--red);width:18px;height:18px;cursor:pointer}
+.read-import .import-title input[type=checkbox]:disabled {cursor:default}
+.read-import .import-title small {display:block;margin-top:3px;font-weight:500}
+.read-import .read-order {display:flex;gap:12px}
+.read-import .read-order label {width:70px;margin:0;font-size:12px}
+.read-import .read-order input {padding:6px 10px}
+.read-import summary {cursor:pointer;color:var(--soft);font-size:13px;font-weight:650;padding:10px 0}
+.read-import details {margin-top:10px;border-top:1px solid var(--line)}
+.read-import details details {margin-inline-start:12px}
+.read-import details p {white-space:pre-wrap;line-height:1.65;color:#dfdfe3;margin:10px 0;max-width:72ch}
+.read-import h4 {margin:18px 0 4px;font-size:12px;letter-spacing:.1em;text-transform:uppercase}
+.read-import .notice {display:block;margin:12px 0;font-size:14px}
+.read-import footer .bar {padding:12px 22px;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:13px}
+@media(max-width:760px) {
+  .import-source {grid-template-columns:minmax(0,1fr)}
+  .read-import footer .bar {padding:10px 14px}
+  .read-import .bar .primary {width:100%;justify-content:center}
+  .read-format button {min-height:37px;min-width:34px}
+  .read-format small {font-size:10px}
+}

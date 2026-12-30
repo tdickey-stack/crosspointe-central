@@ -6,6 +6,7 @@ import base from "./style.css";
 import editor from "./devotionals.css";
 import admin from "./admin-devotionals.css";
 import artwork from "./devotional-artwork.css";
+import writing from "./devotional-writing.css";
 
 function AdminEditor({user, canEdit, setEditing, close, initialSection}) {
   const [busy, setBusy] = useState("");
@@ -19,7 +20,7 @@ function AdminEditor({user, canEdit, setEditing, close, initialSection}) {
 export function mountDevotionals(host, options) {
   const shadow = host.attachShadow({mode:"open"});
   const styles = document.createElement("style");
-  styles.textContent = (base + "\n" + editor + "\n" + artwork).replaceAll(":root", ":host")
+  styles.textContent = (base + "\n" + editor + "\n" + artwork + "\n" + writing).replaceAll(":root", ":host")
     .replace(/@media\s*(?=\(max-width:)/g, "@container ") + "\n" + admin;
   const container = document.createElement("div");
   shadow.append(styles, container);

@@ -3,6 +3,7 @@ import {DayFields,Overview,Posts,ReadIcon,Reply} from "./DevotionalFields.jsx";
 import {CopyLink,DevotionalPreview} from "./DevotionalPreview.jsx";
 import {PlanBrowser,PlanStatus,Publishing} from "./DevotionalPublishing.jsx";
 import {PlanStats} from "./PlanStats.jsx";
+import {DevotionalImport} from "./DevotionalImport.jsx";
 import {browsePlans,duplicatePlan,editablePlan,liveTitle,maxDays,moveDay,newDay,newPlan,
   nextPosition,nextReading,planPath,planTitle,planUrl,queuedTitle,saveDevotional,scheduleInput,seriesPosition} from "./devotionals.mjs";
 import {scheduledTime} from "./scheduled.mjs";
@@ -63,6 +64,7 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
   const [start,setStart] = useState(()=>editablePlan(current || upcoming[0] || plans[0] || newPlan()));
   const [plan,setPlan] = useState(start);
   const [browsing,setBrowsing] = useState(false);
+  const [importing,setImporting] = useState(false);
   const [manualSlug,setManualSlug] = useState(false);
   const [section,setSection] = useState(["publishing","reply","posts"].includes(initialSection) ? initialSection : "overview");
   const [preview,setPreview] = useState(previewFor(section));
@@ -79,9 +81,9 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
   const disabled = !canEdit || !!busy;
   const following = canEdit && plan.revision && !unsaved ? nextPosition(plan,plans) : null;
   useEffect(()=>{
-    setEditing(unsaved);
+    setEditing(unsaved || importing);
     return ()=>setEditing(false);
-  },[unsaved,setEditing]);
+  },[unsaved,importing,setEditing]);
 
   function leave() {
     return !busy && (!unsaved || confirm("Discard unsaved changes to this devotional?"));
@@ -154,6 +156,15 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
       setNotice({error:true,text:error.message || "Couldn’t save this devotional. Try again."});
     } finally {setBusy("");}
   }
+  if (importing && canEdit) return <div className="read-editor">
+    <DevotionalImport {...{plans,request,busy,setBusy}} close={()=>setImporting(false)}
+      onSaved={result=>setCatalog(state=>({plans:[result.plan,...state.plans],currentId:result.currentId}))}
+      onDone={saved=>{
+        setImporting(false);
+        open(saved[0]);
+        setNotice({text:saved.length+(saved.length===1?" draft created.":" drafts created.")+" Review your covers and READ replies before scheduling."});
+      }}/>
+  </div>;
   return <div className="read-editor">
     <div className="read-toolbar">
       <button className="text all-words" disabled={!!busy} onClick={()=>{if (leave()) close();}}>← Central Admin</button>
@@ -161,6 +172,12 @@ export function PlanEditor({catalog,mode,request,close,setEditing,busy,setBusy,i
         All plans ({plans.length}) {browsing?"▴":"▾"}
       </button>
       {canEdit && <>
+        <button className="km-action" disabled={!!busy} onClick={()=>{
+          if (unsaved) return setNotice({error:true,text:"Save your draft or reset the publish time before importing."});
+          setBrowsing(false);
+          setNotice(null);
+          setImporting(true);
+        }}>Import plans</button>
         {plan.revision>0 && <button className="km-action" disabled={!!busy || changed}
           onClick={()=>open(duplicatePlan(plan,plans))}>Duplicate</button>}
         <button className="km-action" disabled={!!busy || !plan.revision && !unsaved} onClick={()=>open(newPlan())}>＋ New devotional</button>

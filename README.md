@@ -101,6 +101,38 @@ original artwork is 2056 × 765 px. Leave the left half clear for text and
 keep the subject away from the edges on the right. Central stores an
 optimized WebP and attaches it to the plan when you save.
 
+**Import plans** accepts a full Google Docs paste, a downloaded Word document
+(.docx), plain text or Markdown. The file is read in the browser. Review the
+readings and the proposed Week and Part numbers before creating drafts. Only
+the selected plans are saved. Calendar dates in the document never cause a
+release. Add covers, review the default READ reply and schedule each plan
+separately. Existing plans are skipped. If saving stops halfway through, check
+All plans and review the document again to pick up the remaining drafts.
+
+Use Heading 1 for the series and subtitle, separated by a vertical bar, and
+Heading 2 for each day. A dated heading like **Sunday, January 3 • Courage
+Over Fear** also works. For plain text, repeat this pattern for each plan.
+
+```text
+Plan: Unashamed | Courage Over Fear
+Week: 1
+Part: 1
+An optional introduction.
+
+Day 1: Courage Over Fear
+Read: Acts 21:27–40
+Reflect: What stands out about Paul's response?
+Respond: Name someone you could encourage this week.
+```
+
+Week and Part are optional. Separate multiple passages with semicolons.
+An optional **Thought** line can follow Read. Use **Additional Reading**
+for supplemental references. Non-Scripture sources there appear as text.
+The introduction, thought, reflection and response support `**bold**`,
+`_italics_`, `++underline++`, `~~strikethrough~~` and bullets. The editing
+fields show the markers. The preview and reader show the formatted text.
+The social reply stays plain text.
+
 **Publishing** uses America/Chicago time. Scheduling freezes a copy of the
 plan, reply and post assignments. Later draft saves leave the scheduled copy
 alone. Reschedule to replace it. The API and READ webhook compare the

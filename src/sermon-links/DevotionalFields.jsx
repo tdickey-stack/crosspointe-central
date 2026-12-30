@@ -4,6 +4,7 @@ import {key} from "./domain.mjs";
 import {socialChannels} from "./workflows.mjs";
 import {maxPosts,planTitle,planUrl,postRows,positionTaken,secureUrl,seriesPosition,suggestedId} from "./devotionals.mjs";
 import {DevotionalArtwork} from "./DevotionalArtwork.jsx";
+import {WritingField} from "./DevotionalWriting.jsx";
 
 const icons = {
   publishing:"M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h4m-4 3h7",
@@ -48,7 +49,7 @@ export function Overview({plan,plans=[],patch,go,manualSlug,setManualSlug,reques
     {following && <button type="button" className="text read-following" onClick={createNext}>
       ＋ Start {seriesPosition(following)} with blank days
     </button>}
-    <Field label="Introduction" rows={3} maxLength={2000} value={plan.description} change={description=>patch({description})}/>
+    <WritingField label="Introduction" rows={4} maxLength={2000} value={plan.description} change={description=>patch({description})}/>
     <Field label="Plan URL slug" maxLength={80} readOnly={!!plan.revision} spellCheck={false}
       placeholder="your-plan" value={plan.id} change={id=>{setManualSlug(true);patch({id:id.toLowerCase()});}}/>
     <small>{planUrl(plan.id)}<br/>{plan.revision ? "The URL stays the same when you edit this plan." :
@@ -129,11 +130,11 @@ export function DayFields({plan,index,patch,move,remove}) {
     </div>
     <Field label="Day title" value={day.title} maxLength={160} placeholder="Name this day" change={title=>edit({title})}/>
     <Passages refs={day.refs} change={refs=>edit({refs})}/>
-    <Field label="Devotional thought (optional)" rows={7} maxLength={12000} value={day.body} change={body=>edit({body})}
+    <WritingField label="Devotional thought (optional)" rows={4} maxLength={12000} value={day.body} change={body=>edit({body})}
       placeholder="What do you want the reader to notice?"/>
-    <Field label="Reflect" rows={3} maxLength={4000} value={day.reflect} change={reflect=>edit({reflect})}
+    <WritingField label="Reflect" rows={9} maxLength={4000} value={day.reflect} change={reflect=>edit({reflect})}
       placeholder="What can the reader reflect on today?"/>
-    <Field label="Respond" rows={3} maxLength={4000} value={day.respond} change={respond=>edit({respond})}
+    <WritingField label="Respond" rows={5} maxLength={4000} value={day.respond} change={respond=>edit({respond})}
       placeholder="Give the reader one action to take today."/>
     <Links links={day.links} change={links=>edit({links})}/>
   </>;

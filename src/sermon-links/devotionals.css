@@ -111,9 +111,10 @@
 .read-cover::before {content:"";z-index:-1;background:linear-gradient(90deg,#161412,#161412b3 44%,#1614120a 82%)}
 .read-cover>div {padding:16px;max-width:82%}
 .read-cover b {font-size:9px}
-.read-cover strong {display:block;font-size:clamp(22px,2.4vw,30px);line-height:1.1;letter-spacing:-.045em;margin:6px 0}
-.read-cover p {max-width:88%;font-size:11px;line-height:1.45;color:#fafafa}
-.read-cover strong,.read-cover p {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.read-cover>div>strong {display:block;font-size:clamp(22px,2.4vw,30px);line-height:1.1;letter-spacing:-.045em;margin:6px 0}
+.read-cover p {max-width:88%;font-size:11px;line-height:1.45;color:#fafafa;white-space:pre-wrap}
+.read-cover>div>strong,.read-cover p {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.read-card p strong {font-weight:700}
 .read-mini-days {display:flex;gap:6px;padding:13px 13px 8px;position:relative;overflow:auto;scrollbar-width:thin}
 .read-mini-days button {
   flex:1;min-width:68px;color:var(--muted);background:#f7f5f2;padding:8px;

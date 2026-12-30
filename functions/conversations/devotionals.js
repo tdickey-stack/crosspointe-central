@@ -9,9 +9,11 @@ const prefix = "https://central.crosspointe.tv/bible?devotional=";
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const postKey = (item) => routeKey(item?.platform, item?.mediaId);
 
-function text(value, max, field, required = false) {
-  const result = typeof value === "string" ?
-    value.replace(/\r\n?/g, "\n").trim() : "";
+function text(value, max, field, required = false, prose = false) {
+  const normalized = typeof value === "string" ?
+    value.replace(/\r\n?/g, "\n") : "";
+  const trimmed = normalized.trim();
+  const result = prose && trimmed ? normalized : trimmed;
   if ((value !== undefined && typeof value !== "string") ||
       (required && !result) || result.length > max ||
       /[\p{Cc}]/u.test(result.replace(/[\n\t]/g, ""))) {
@@ -60,9 +62,9 @@ function validateDay(day, publish) {
   }));
   return {id, refs, links,
     title: text(day.title, 160, "the day title", publish),
-    body: text(day.body, 12000, "the devotional thought"),
-    reflect: text(day.reflect, 4000, "the reflection", publish),
-    respond: text(day.respond, 4000, "the response", publish)};
+    body: text(day.body, 12000, "the devotional thought", false, true),
+    reflect: text(day.reflect, 4000, "the reflection", publish, true),
+    respond: text(day.respond, 4000, "the response", publish, true)};
 }
 
 // Whitelist every level of the public response, even for data read from
@@ -97,7 +99,8 @@ function content(plan, publish) {
   }
   return {id, title: text(plan.title, 160, "the plan title", publish),
     ...seriesFields(plan),
-    description: text(plan.description, 2000, "the description"), days,
+    description: text(plan.description, 2000, "the description", false, true),
+    days,
     artwork: plan.artwork === "/devotionals/unashamed.webp" ? plan.artwork :
       link(plan.artwork, false)};
 }

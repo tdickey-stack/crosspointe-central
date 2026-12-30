@@ -1,4 +1,5 @@
 import {trackPlanDays, trackPlanStart} from "./devotional-metrics.mjs";
+import {DevotionalText as Text} from "./devotional-text.mjs";
 import React, {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {ScriptureReader, PassageReader, PassageTranslation,
@@ -94,7 +95,7 @@ function Cover({plan, go, feature = false}) {
       <span className="dv-kicker">{position && position + " · "}{plan.days.length}-day devotional</span>
       <h2>{plan.title}</h2>
       {plan.subtitle && <strong className="dv-subtitle">{plan.subtitle}</strong>}
-      {plan.description && <p>{plan.description}</p>}
+      {plan.description && <Text value={plan.description}/>}
       {feature && <RouteLink go={go} href={href} className="dv-start">
         {label}<Icon name="arrow" />
       </RouteLink>}
@@ -160,9 +161,6 @@ function Library({catalog, go}) {
   </>;
 }
 
-function Text({value}) {
-  return value.split(/\n\s*\n/).map((paragraph,i) => <p key={i}>{paragraph}</p>);
-}
 function Plan({plan, plans, number, go, reader}) {
   const [done, setDone] = useState(() => readProgress(plan).done);
   const index = number - 1;

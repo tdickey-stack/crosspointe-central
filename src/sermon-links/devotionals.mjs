@@ -250,7 +250,7 @@ export function planSubmission(plan,plans,publish) {
     invalid("posts","A selected post is assigned to another plan. Uncheck it before saving.");
   }
   return {id,revision,title:plan.title.trim(),subtitle,week:plan.week ?? null,part:plan.part ?? null,
-    description:plan.description.trim(),artwork,
+    description:plan.description,artwork,
     days,reply,button,posts:plan.posts};
 }
 

@@ -82,7 +82,7 @@
 .dv-cover.dv-long h2 {font-size:clamp(24px,5.8cqw,58px);max-width:46%;}
 .dv-cover .dv-subtitle {max-width:42%;font-size:clamp(1rem,2.35cqw,1.5rem);
   line-height:1.22;letter-spacing:-.02em;font-weight:720;text-wrap:balance;}
-.dv-cover p {max-width:40%;font-weight:520;line-height:1.52;white-space:pre-line;text-wrap:pretty;
+.dv-cover p {max-width:40%;font-weight:520;line-height:1.52;white-space:pre-wrap;text-wrap:pretty;
   font-size:clamp(.92rem,1.65cqw,1.13rem); margin:0;color:inherit;}
 .dv-cover .dv-subtitle+p {margin-top:9px;}
 .dv-cover .dv-start { background:#fff5e4;color:#221f1d;border-radius:10px;padding:12px 19px;margin-top:21px;}
@@ -138,9 +138,9 @@
   width:38px;height:38px;flex:none;}
 .dv-ref>svg {margin-left:auto;color:var(--red);}
 .dv-copy,.dv-respond,.dv-reflect {margin-top:25px;}
-.dv-chapter p {font:400 var(--dv-prose)/1.66 Georgia,serif;white-space:pre-line;
+.dv-chapter p {font:400 var(--dv-prose)/1.66 Georgia,serif;white-space:pre-wrap;
   margin:0;text-wrap:pretty;}
-.dv-chapter p+p { margin-top:1em; }
+.dv-shell p strong {font-weight:700;}
 .dv-reflect {padding:21px 24px;background:var(--tint);border-radius:14px;}
 .dv-label+p {margin-top:7px;}
 .dv-extra {margin:10px 14px 0 0;}

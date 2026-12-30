@@ -11,6 +11,9 @@ import * as workflows from "../src/sermon-links/workflows.mjs";
 import * as domain from "../src/sermon-links/domain.mjs";
 import * as scheduled from "../src/sermon-links/scheduled.mjs";
 import * as editor from "../src/sermon-links/devotionals.mjs";
+import * as prose from "../src/devotional-text.mjs";
+import * as paste from "../src/sermon-links/devotional-paste.mjs";
+import * as bulk from "../src/sermon-links/devotional-import.mjs";
 
 const {newPlan,editablePlan,planSubmission,saveDevotional,postRows} = editor;
 const facebook = {platform:"facebook",mediaId:"1_2",caption:"Facebook post",publishedAt:"",url:"https://facebook.com/1"};
@@ -27,16 +30,19 @@ function component(name,react=React,imports={}) {
   const jsx = readFileSync(new URL("../src/sermon-links/"+name+".jsx",import.meta.url),"utf8");
   const {code} = transformSync(jsx,{loader:"jsx",format:"cjs"});
   const modules = {react,"./scheduled.mjs":scheduled,"./workflows.mjs":workflows,"./devotionals.mjs":editor,"./domain.mjs":domain,
+    "../devotional-text.mjs":prose,"./devotional-paste.mjs":paste,"./devotional-import.mjs":bulk,
     "../../functions/scripture.js":scripture,"../../functions/conversations/social-link.js":socialLink,...imports};
   const module = {exports:{}};
   new Function("module","require",code)(module,id=>modules[id]);
   return module.exports;
 }
-const fields = component("DevotionalFields",React,{"./DevotionalArtwork.jsx":component("DevotionalArtwork")});
+const writing = component("DevotionalWriting");
+const importing = component("DevotionalImport");
+const fields = component("DevotionalFields",React,{"./DevotionalArtwork.jsx":component("DevotionalArtwork"),"./DevotionalWriting.jsx":writing});
 const preview = component("DevotionalPreview");
 const publishing = component("DevotionalPublishing");
 const {PlanEditor} = component("Devotionals",React,{"./DevotionalFields.jsx":fields,"./DevotionalPreview.jsx":preview,
-  "./DevotionalPublishing.jsx":publishing,"./PlanStats.jsx":component("PlanStats")});
+  "./DevotionalPublishing.jsx":publishing,"./PlanStats.jsx":component("PlanStats"),"./DevotionalImport.jsx":importing});
 const render = (Component,props)=>renderToStaticMarkup(React.createElement(Component,props));
 
 test("READ links to Central Admin and cannot be created as a normal keyword or SMS action",async()=>{
@@ -448,4 +454,151 @@ test("suggested order accounts for queued editions and skips a filled slot witho
   assert.equal(copyId.length,80);
   assert.match(copyId,/-week-1-part-1-2$/);
   assert.notEqual(copyId,editor.suggestedId({...long,part:2},[]));
+});
+
+test("formatting controls toggle words and whole lines, leaving blank lines intact",()=>{
+  const {formatSelection:format} = writing;
+  const apply = (value,mark,start=0,end=value.length)=>{
+    const edit = format(value,start,end,mark);
+    return value.slice(0,edit.start)+edit.text+value.slice(edit.end);
+  };
+  const content = "Stay  here\n\n  Even now";
+  for (const marker of ["**","_","++","~~","• "]) {
+    assert.equal(apply(apply(content,marker),marker),content);
+  }
+  assert.equal(apply("Hear this","**",5,9),"Hear **this**");
+  assert.equal(apply("Hear **this**","**",7,11),"Hear this");
+  assert.equal(apply("First\nSecond","• ",0,6),"• First\nSecond");
+  assert.equal(format("",0,0,"++").left,2);
+  const html = render(fields.DayFields,{plan:next,index:0});
+  for (const name of ["Bold","Italic","Underline","Bulleted list","Strikethrough"]) {
+    assert.ok(html.includes('aria-label="'+name+'"'));
+  }
+  const previewHtml = render(preview.DevotionalPreview,{index:0,preview:"Central",plan:{...next,
+    days:[{...next.days[0],reflect:"**Be**  _still_\n\n\n++today++\n<script>bad()</script>",respond:"~~before~~"}]}});
+  assert.match(previewHtml,/<strong>Be<\/strong>  <em>still<\/em>\n\n\n<u>today<\/u>/);
+  assert.match(previewHtml,/<s>before<\/s>/);
+  assert.doesNotMatch(previewHtml,/<script>/);
+});
+
+test("Google Docs formatting, manual breaks, empty paragraphs and styled labels survive conversion",()=>{
+  const el = (localName,childNodes,style={})=>({nodeType:1,localName,style,
+    childNodes:childNodes.map(node=>typeof node==="string"?{nodeValue:node,nodeType:3}:node)});
+  const p = (...children)=>el("p",children);
+  const root = el("div",[
+    el("h1",["Test | Title"]),el("h2",["Day 1: First"]),
+    p(el("span",["Read:"],{fontWeight:"700"})," Romans 1:16"),
+    p(el("strong",["Reflect: "]),"One  two",el("br",[]),el("em",["Three"])),
+    p(el("br",[])),p(el("span",["Four"],{textDecorationLine:"underline"})),
+    p(el("b",["Respond:"])," ",el("span",["Now"],{fontWeight:"700",fontStyle:"italic"})),
+    el("script",["ignore this"]),el("img",[]),
+  ]);
+  const text = paste.clipboardBlocks(root,true);
+  const [row] = bulk.parseDocument(text);
+  assert.deepEqual(row.errors,[]);
+  assert.equal(row.plan.days[0].reflect,"One  two\n_Three_\n\n++Four++");
+  assert.equal(row.plan.days[0].respond,"**_Now_**");
+  assert.equal(paste.normalizeBreaks("a\r\nb\vc\u00a0\u00a0d\u2029e"),"a\nb\nc  d\n\ne");
+});
+
+test("bulk import honors dated headings and additional readings without rewriting the first plan",()=>{
+  const day = (title,ref="John 1:1")=>[
+    title,"**Read:** "+ref,"**Reflect:** First  thought.","","Second thought.",
+    "•  One","•  Two","**Respond:** Go.","CrossPointe Church | Sundays at 9:00 & 10:30 AM",
+  ].join("\n");
+  const source = [
+    "Grace | The beginning","MARCH 1, 2027 • 1-DAY DEVOTIONAL","Introduction",day("Monday, March 1  •  The Word"),
+    "Grace | The next step","MARCH 2–3, 2027 • 2-DAY DEVOTIONAL","Next introduction.",
+    day("Tuesday, March 2 • Witness","Acts 21:27–22:22\nAdditional Reading: Romans 1:16 and Psalm 23"),
+    day("Wednesday, March 3 • Listen","Revelation 2:8–11\nAdditional Reading: An early Christian letter, Chapter 9"),
+  ].join("\r\n\r\n");
+  const existing = [{...current,title:"Grace",week:1,part:1,subtitle:"The Beginning"}];
+  const rows = bulk.prepareImport(source,existing);
+  const [first,second] = bulk.reviewImport(rows,existing);
+  assert.equal(first.eligible,false);
+  assert.equal(second.selected,true);
+  assert.equal(second.dates,"MARCH 2–3, 2027");
+  assert.equal(second.plan.id,"grace-week-1-part-2");
+  assert.equal(second.plan.days.length,2);
+  const [one,two] = second.plan.days;
+  assert.deepEqual(one.refs,["Acts 21:27–22:22","Romans 1:16","Psalms 23"]);
+  assert.equal(one.body,"");
+  assert.match(one.reflect,/First  thought\.\n\nSecond thought\.\n•  One\n•  Two/);
+  assert.match(one.respond,/Sundays at 9:00/);
+  assert.match(two.body,/Christian letter, Chapter 9/);
+  assert.match(second.notes[0],/Kept/);
+  assert.deepEqual(second.plan.posts,[]);
+  assert.equal(second.plan.scheduledAt,"");
+  assert.equal(second.plan.publishedAt,"");
+  const screen = render(importing.ImportReview,{review:[first,second]});
+  assert.match(screen,/Skipped.*The next step.*Review readings/s);
+  assert.match(render(PlanEditor,{catalog:{plans:[],currentId:"",canEdit:true}}),/Import plans/);
+  assert.doesNotMatch(render(PlanEditor,{catalog:{plans:[current],currentId:current.id,canEdit:false}}),/Import plans/);
+});
+
+test("invalid references, incomplete days, conflicting positions and duplicate batches are blocked",()=>{
+  assert.throws(()=>bulk.parseDocument("Some loose text"),/Line 1/);
+  assert.throws(()=>bulk.parseDocument("Plan: Grace\nWeek: zero"),/Line 2/);
+  const bad = bulk.example.replace("Acts 21:27–40","Psalms 999").replace("Respond:","Reply:");
+  const review = bulk.reviewImport(bulk.prepareImport([bad,bulk.example,bulk.example].join("\n"),[]),[]);
+  assert.equal(review[0].eligible,false);
+  assert.match(review[0].errors.join(" "),/passage.*Respond/);
+  assert.equal(review[1].selected,true);
+  assert.equal(review[2].eligible,false);
+  const other = bulk.example.replace("Courage to Speak","Other");
+  const pair = bulk.prepareImport(bulk.example+"\n"+other,[]);
+  assert.match(bulk.reviewImport(pair,[])[1].errors.join(" "),/uses Week 1/);
+  const twoParts = bulk.prepareImport(bulk.example+"\n"+bulk.example.replace("Part: 1","Part: 2"),[]);
+  assert.ok(bulk.reviewImport(twoParts,[]).every(item=>item.selected));
+  assert.equal(bulk.reviewImport(pair,[])[0].plan.days[0].reflect,"What stands out about Paul’s response?\n\nWhat would you have asked for?");
+});
+
+test("a month imports as new drafts only, with skips and safe retry after a partial failure",async()=>{
+  const source = Array.from({length:8},(_,i)=>"# Grace | Plan "+(i+1)+"\n"+
+    Array.from({length:i%2?4:3},(_,j)=>"## Day "+(j+1)+": Reading\nRead: John 1:1\nReflect: Why?\nRespond: Pray.").join("\n")).join("\n");
+  const rows = bulk.prepareImport(source,[]);
+  const saved = [],save = async body=>{
+    assert.equal(body.operation,"draft");
+    assert.equal(body.plan.revision,0);
+    assert.equal(body.scheduledAt,undefined);
+    assert.deepEqual(body.plan.posts,[]);
+    return {plan:{...body.plan,revision:1,hasDraft:true},currentId:""};
+  };
+  rows[1].selected = false;
+  const record = result=>saved.push(result.plan);
+  await assert.rejects(bulk.createDrafts(bulk.reviewImport(rows,[]),[],body=>{
+    if (saved.length===2) throw Error("Network interrupted");
+    return save(body);
+  },record),/Network interrupted/);
+  assert.equal(saved.length,2);
+  const retry = bulk.reviewImport(rows,saved);
+  assert.equal(retry.filter(item=>item.selected).length,5);
+  await bulk.createDrafts(retry,saved,save,record);
+  assert.equal(new Set(saved.map(p=>p.id)).size,7);
+  assert.equal(new Set(saved.flatMap(p=>p.days.map(day=>day.id))).size,24);
+  assert.equal(saved.at(-1).id,"grace-week-4-part-2");
+  assert.equal(bulk.reviewImport(rows,saved).some(item=>item.selected),false);
+});
+
+test("Word headings and inline styles become the same reviewable source as a paste",async()=>{
+  const word = (localName,children=[],textContent="")=>({localName,children,textContent,
+    getAttribute:key=>key==="w:val"?textContent:"",
+    getElementsByTagNameNS:(_,name)=>children.flatMap(node=>[
+      ...(node.localName===name?[node]:[]),...node.getElementsByTagNameNS(_,name),
+    ])});
+  const run = (text,mark)=>word("r",[word("rPr",mark?[word(mark)]:[]),word("t",[],text)]);
+  const h = (number,text)=>word("p",[word("pPr",[word("pStyle",[],"Heading"+number)]),run(text,"b")]);
+  const doc = word("document",[h(1,"Grace | First steps"),h(2,"A new day"),
+    word("p",[run("Read: ","b"),run("Romans 1:16")]),
+    word("p",[run("Reflect: ","b"),run("Fill in __________.","i")]),
+    word("p",[run("Respond: ","b"),run("Pray","u")])]);
+  const [row] = bulk.parseDocument(paste.wordBlocks(doc));
+  assert.deepEqual(row.errors,[]);
+  assert.equal(row.plan.days[0].respond,"++Pray++");
+  assert.match(render(prose.DevotionalText,{value:row.plan.days[0].reflect}),/<em>Fill in __________\.<\/em>/);
+  assert.equal(await paste.documentText(new File(["Hello\r\nworld"],"test.md")),"Hello\nworld");
+  await assert.rejects(paste.documentText(new File([],"unsafe.pdf")),/Choose a Word/);
+  const {zipSync,strToU8} = await import("fflate");
+  const bad = zipSync({"word/document.xml":strToU8("<!DOCTYPE x><x/>")});
+  await assert.rejects(paste.documentText(new File([bad],"bad.docx")),/Unsupported/);
 });

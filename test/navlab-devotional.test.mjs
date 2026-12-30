@@ -221,3 +221,15 @@ test("past series group week-only or part-only releases without changing individ
   assert.deepEqual(planLinks(library),[["opening",1],["part-2",1],["part-10",1],["week-2",1],["week-11",1]]);
   assert.doesNotMatch(library,/>Current</);
 });
+
+test("the reader keeps spacing, marks and harmless literal HTML in devotional prose",async()=>{
+  const day = {...seedPlan.days[0],body:"**_Nested_**",reflect:"  Focus  here\n\n\n++Look++",
+    respond:"_Pray_ <img src=x onerror='example'>"};
+  const render = await readerFixture([{...seedPlan,description:"**Start** now",days:[day]}]);
+  const html = render(planURL(seedPlan.id,1));
+  assert.match(html,/<strong>Start<\/strong> now/);
+  assert.match(html,/<strong><em>Nested<\/em><\/strong>/);
+  assert.match(html,/  Focus  here\n\n\n<u>Look<\/u>/);
+  assert.match(html,/<em>Pray<\/em> &lt;img/);
+  assert.doesNotMatch(html,/<img src=x/);
+});

@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from "react";
 import {parsePassage} from "../../functions/scripture.js";
+import {DevotionalText} from "../devotional-text.mjs";
 import {socialExample} from "../../functions/conversations/social-link.js";
 import {passageUrl, planUrl, secureUrl, seriesPosition, validArtwork} from "./devotionals.mjs";
 
@@ -62,7 +63,7 @@ function CentralPreview({plan,index,openDay}) {
         <b>{[seriesPosition(plan),plan.days.length+"-day devotional"].filter(Boolean).join(" · ")}</b>
         <strong>{plan.title || "Your devotional"}</strong>
         {plan.subtitle && <span className="read-subtitle">{plan.subtitle}</span>}
-        <p>{plan.description}</p>
+        <DevotionalText value={plan.description}/>
       </div>
     </div>
     <div className="read-mini-days" ref={days} role="group" aria-label="Preview day">
@@ -78,9 +79,9 @@ function CentralPreview({plan,index,openDay}) {
           <CopyLink key={passage.code} url={passageUrl(passage.code)} label={passage.label}/>
         </div>;
       })}
-      {day.body?.trim() && <p>{day.body}</p>}
-      {day.reflect && <><h4>Reflect</h4><p>{day.reflect}</p></>}
-      {day.respond && <><h4>Respond</h4><p>{day.respond}</p></>}
+      {day.body?.trim() && <DevotionalText value={day.body}/>}
+      {day.reflect && <><h4>Reflect</h4><DevotionalText value={day.reflect}/></>}
+      {day.respond && <><h4>Respond</h4><DevotionalText value={day.respond}/></>}
       {day.links.map(({label,url},i)=>secureUrl(url) && <a key={i} href={url} target="_blank" rel="noopener noreferrer">{label || url} ↗</a>)}
     </article>}
   </div>;
